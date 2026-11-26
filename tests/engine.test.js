@@ -407,3 +407,118 @@ test('Store: localStorage save/restore (holiday_heist_v1), TV projection key, ex
   const bad = memStorage(); bad.setItem('holiday_heist_v1', '{not json');
   assert.equal(E.createStore({ storage: bad, decks: D }).getState().phase, 'welcome');
 });
+
+/* ======================= v1.1.0: Final-Jeopardy trivia, history navigation, TV-dock actions ======================= */
+test('v1.1.0 Trivia stages: wager (era+category only) → question (no answer) → answer', () => {
+  const s = E.createInitialState(); E.loadSample(s); s.phase = 'trivia';
+  E.triviaSelect(s, D, 'm02');
+  const q = D.TRIVIA.find(x => x.id === 'm02');
+  assert.equal(s.trivia.stage, 'wager');
+  let v = E.publicView(s, D);
+  assert.equal(v.trivia.stage, 'wager'); assert.equal(v.trivia.eraLabel, 'Holiday Movies'); assert.equal(v.trivia.topic, 'Elves, Santas & Grinches');
+  assert.equal(v.trivia.period, '2000s');
+  const blob1 = JSON.stringify(v);
+  assert.equal(v.trivia.q, undefined); assert.equal(v.trivia.a, undefined); assert.equal(v.trivia.source, undefined);
+  for (const leak of [q.q, q.a, q.source, 'candy corns']) assert.ok(!blob1.includes(leak), 'stage 1 leaks ' + leak);
+  E.triviaShowQuestion(s); v = E.publicView(s, D);
+  assert.equal(v.trivia.stage, 'question'); assert.equal(v.trivia.q, q.q); assert.equal(v.trivia.a, undefined);
+  const blob2 = JSON.stringify(v); for (const leak of [q.a, q.source, 'candy corns']) assert.ok(!blob2.includes(leak), 'stage 2 leaks ' + leak);
+  E.triviaHideQuestion(s); assert.equal(E.publicView(s, D).trivia.q, undefined, 'step back hides the question again');
+  E.triviaShowQuestion(s); E.triviaReveal(s); v = E.publicView(s, D);
+  assert.equal(v.trivia.stage, 'answer'); assert.equal(v.trivia.a, q.a); assert.equal(v.trivia.source, q.source); assert.equal(v.trivia.revealed, true);
+  E.triviaHide(s); v = E.publicView(s, D); assert.equal(v.trivia.stage, 'question'); assert.equal(v.trivia.a, undefined);
+  assert.throws(() => E.triviaShowQuestion(E.createInitialState()), /Deal a question/);
+});
+
+test('v1.1.0 Trivia categories: every card has a category; old saves without a stage keep working', () => {
+  for (const q of D.TRIVIA) { assert.ok(E.triviaTopic(q).length > 2, q.id); }
+  assert.equal(E.triviaTopic({ era: 'custom', q: 'x' }), 'Family Lore');
+  const s = E.createInitialState(); s.phase = 'trivia'; s.trivia.currentId = 'c01'; delete s.trivia.stage;
+  assert.equal(E.publicView(s, D).trivia.stage, 'question'); s.trivia.revealed = true; assert.equal(E.publicView(s, D).trivia.stage, 'answer');
+});
+
+test('v1.1.0 Trivia Prev/Next history: step back, step forward, deal new without losing history', () => {
+  const st = E.createStore({ decks: D });
+  st.dispatch('setPhase', 'trivia');
+  const a = st.dispatch('triviaForward').id, b = st.dispatch('triviaForward').id, c = st.dispatch('triviaForward').id;
+  assert.deepEqual(st.getState().trivia.used, [a, b, c]);
+  st.dispatch('triviaReveal'); // reveal c, then go back
+  assert.equal(st.dispatch('triviaPrev'), b); assert.equal(st.getState().trivia.currentId, b);
+  assert.equal(st.getState().trivia.stage, 'wager', 'revisiting starts hidden (no spoilers)');
+  assert.equal(st.dispatch('triviaPrev'), a);
+  assert.throws(() => st.dispatch('triviaPrev'), /first question/);
+  assert.equal(E.publicView(st.getState(), D).trivia.number, 1);
+  assert.equal(st.dispatch('triviaForward').id, b, 'forward replays history before dealing');
+  assert.equal(st.dispatch('triviaForward').id, c);
+  assert.deepEqual(st.getState().trivia.used, [a, b, c], 'no new deal while replaying');
+  const d = st.dispatch('triviaForward').id;
+  assert.ok(![a, b, c].includes(d)); assert.deepEqual(st.getState().trivia.used, [a, b, c, d]);
+  assert.equal(st.dispatch('triviaPrev'), c);
+  st.undo(); assert.equal(st.getState().trivia.currentId, d, 'undo works across navigation');
+});
+
+test('v1.1.0 Price Prev/Next history keeps each item\'s whiteboard guesses and re-hides the price', () => {
+  const st = E.createStore({ decks: D });
+  st.dispatch('loadSample'); st.dispatch('setPhase', 'price');
+  const t = st.getState().teams.map(x => x.id);
+  const a = st.dispatch('priceForward').id;
+  st.dispatch('priceSetGuess', t[0], 5); st.dispatch('priceSetGuess', t[1], '$7.50');
+  st.dispatch('priceReveal');
+  const b = st.dispatch('priceForward').id; assert.notEqual(a, b);
+  assert.deepEqual(st.getState().price.guesses, {}, 'new item starts with blank guesses');
+  st.dispatch('priceSetGuess', t[2], 12);
+  assert.equal(st.dispatch('pricePrev'), a);
+  const s = st.getState();
+  assert.equal(s.price.revealed, false); assert.equal(s.price.result, null);
+  assert.deepEqual(s.price.guesses, { [t[0]]: 5, [t[1]]: 7.5 });
+  assert.equal(E.publicView(s, D).price.price, undefined, 'price hidden again after stepping back');
+  assert.throws(() => st.dispatch('pricePrev'), /first item/);
+  assert.equal(st.dispatch('priceForward').id, b); assert.deepEqual(st.getState().price.guesses, { [t[2]]: 12 });
+  assert.deepEqual(st.getState().price.used, [a, b]);
+  const c = st.dispatch('priceForward', '1970s'); assert.equal(c.decade, '1970s'); assert.deepEqual(st.getState().price.used, [a, b, c.id]);
+  st.dispatch('priceReveal'); st.dispatch('priceHide'); assert.equal(E.publicView(st.getState(), D).price.price, undefined);
+});
+
+test('v1.1.0 TV dock actions: LCR round/roller, auction gift stepping, turn stepping, presenter stepping, scenes', () => {
+  const st = E.createStore({ decks: D });
+  st.dispatch('loadSample'); st.dispatch('setPhase', 'lcr');
+  let s = st.getState(); const r0 = s.lcr.rollerId;
+  assert.notEqual(st.dispatch('lcrNextRoller'), r0);
+  st.dispatch('lcrAddPot', 3); st.dispatch('lcrSetRound', 2); s = st.getState();
+  assert.equal(s.lcr.round, 2); assert.equal(s.lcr.done, false);
+  assert.throws(() => st.dispatch('lcrSetRound', 4), /Rounds/);
+  // auction stepping cycles through wrapped gifts only
+  st.dispatch('setPhase', 'auction');
+  const g1 = st.dispatch('auctionStep', 1).id, g2 = st.dispatch('auctionStep', 1).id;
+  assert.notEqual(g1, g2); assert.equal(st.dispatch('auctionStep', -1).id, g1);
+  assert.equal(st.dispatch('auctionStep', -1).id, st.getState().gifts[st.getState().gifts.length - 1].id, 'wraps around');
+  // presenter stepping
+  st.dispatch('setPhase', 'truths');
+  const t = st.getState().teams;
+  assert.equal(st.dispatch('truthsStep', 1), t[0].id); assert.equal(st.getState().truths.playerId, t[0].memberIds[0]);
+  assert.equal(st.dispatch('truthsStep', 1), t[1].id); assert.equal(st.dispatch('truthsStep', -1), t[0].id);
+  // turn stepping in Steal & Shield
+  s = st.getState();
+  const st2 = E.createStore({ decks: D }); st2.dispatch('loadSample');
+  st2.getState().players.forEach((p, i) => { st2.dispatch('auctionSelect', st2.getState().gifts[i].id); st2.dispatch('auctionSetLeader', p.id); st2.dispatch('auctionSell', { bid: 0 }); });
+  st2.dispatch('setPhase', 'swap');
+  assert.throws(() => st2.dispatch('turnStep', -1), /first turn/);
+  st2.dispatch('turnStep', 1); assert.equal(st2.getState().swap.idx, 1);
+  st2.dispatch('turnStep', -1); assert.equal(st2.getState().swap.idx, 0);
+  // scenes toggle reaches the TV projection; it is a transient (not an undo step)
+  const depth = st2.undoDepth(); st2.dispatch('setScenes', false);
+  assert.equal(E.publicView(st2.getState(), D).settings.scenes, false); assert.equal(st2.undoDepth(), depth);
+  assert.equal(E.publicView(E.createInitialState(), D).settings.scenes, true, 'scenes on by default');
+});
+
+test('v1.1.0 Store.adopt: a second window picks up saved changes without echoing them back', () => {
+  const mem = memStorage();
+  const host = E.createStore({ storage: mem, decks: D }), tv = E.createStore({ storage: mem, decks: D });
+  let echoes = 0; tv.subscribe((st, meta) => { if (meta.action !== 'external') echoes++; });
+  host.dispatch('loadSample'); host.dispatch('setPhase', 'trivia'); host.dispatch('triviaSelect', 'c13');
+  const before = mem._m[E.STORAGE_KEY];
+  tv.adopt();
+  assert.equal(tv.getState().trivia.currentId, 'c13'); assert.equal(echoes, 0); assert.equal(mem._m[E.STORAGE_KEY], before);
+  tv.dispatch('triviaShowQuestion'); host.adopt(); assert.equal(host.getState().trivia.stage, 'question');
+  assert.ok(tv.canUndo(), 'undo history is shared through storage');
+});

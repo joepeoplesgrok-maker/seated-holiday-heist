@@ -69,9 +69,9 @@
       ['★', '<b>3 quick rounds.</b> The last person holding chips wins the <b>entire Center Pot</b>.']
     ] },
     trivia: { kicker: 'Level 2 · Round A', title: 'Christmas Trivia', icon: 'ornament', items: [
-      ['TEAM', 'Cross-generational <b>teams</b> — 1950s–70s classics, holiday movies &amp; modern hits.'],
-      ['1–5', 'Before each question your team <b>wagers 1 to 5 chips</b>.'],
-      ['✎', '<b>Confer quietly</b> and write your answer on the <b>whiteboard</b>.'],
+      ['ERA', 'Final-Jeopardy style: first you see only the <b>era &amp; category</b> — 1950s–70s classics, holiday movies or modern hits.'],
+      ['1–5', 'Your team <b>locks in a 1–5 chip wager up front</b>, before the question appears.'],
+      ['✎', 'Then see the question, <b>confer quietly</b> and write your answer on the <b>whiteboard</b>.'],
       ['×2', 'Get it right and you <b>double your wager</b>. Wrong answers lose the wager.']
     ] },
     price: { kicker: 'Level 2 · Round B', title: 'Vintage Price Is Right', icon: 'tag', items: [
@@ -160,7 +160,7 @@
     welcome: 'Everyone starts with 5 chips · Stay seated — runners handle dice, chips &amp; gifts',
     lobby: 'Find your seat · Teams pair up across generations for Level 2',
     lcr: '1 = Left · 2 = Right · 3 = Center Pot · 4–6 = Keep · last one holding chips wins the pot',
-    trivia: 'Wager 1–5 chips · confer quietly · write it on the whiteboard · right = double your wager',
+    trivia: 'See the era &amp; category · lock in a 1–5 chip wager · then the question · whiteboard answers · right = double',
     price: 'Original US retail price · closest WITHOUT going over wins · over = BUST',
     truths: 'Two truths, one made-up memory · fool the room to double your wager',
     auction: 'Highest bid wins &amp; opens it right away · 0 chips = free leftover gift',
@@ -182,9 +182,132 @@
     return h + '</div>';
   }
 
+  /* ---------- v1.1.0 festive backdrop scenes (inline SVG, 100% offline) ----------
+   * Illustrations hug the corners, sides and lower horizon; a soft evergreen scrim keeps the
+   * centre (where every card sits) dark and high-contrast. Scene choice is deterministic. */
+  var SCENE_KEYS = ['trees', 'snowman', 'hearth', 'cabin', 'candy', 'aurora'];
+  var SCENE_NAMES = { trees: 'Christmas Pines', snowman: 'Snowman Meadow', hearth: 'Cozy Hearth', cabin: 'Starry Cabin & Sleigh', candy: 'Candy Canes & Holly', aurora: 'Northern Lights' };
+  function hashStr(x) { var h = 2166136261; x = String(x || ''); for (var i = 0; i < x.length; i++) { h ^= x.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function sceneFor(v) {
+    var base = { welcome: 'trees', lobby: 'hearth', lcr: 'candy', trivia: 'snowman', price: 'hearth', truths: 'cabin', auction: 'trees', swap: 'aurora', lastcall: 'aurora', recap: 'snowman' }[v.phase] || 'trees';
+    var start = SCENE_KEYS.indexOf(base);
+    // per question / item: seeded by the round + its place in the dealt history, so Prev/Next always changes scene
+    var item = v.phase === 'trivia' ? v.trivia : v.phase === 'price' ? v.price : null;
+    if (item && item.number) return SCENE_KEYS[(start + (hashStr(v.phase) % 2) + item.number) % SCENE_KEYS.length];
+    if (v.phase === 'truths' && v.truths && v.truths.teamId) { var ti = 0; v.teams.forEach(function (t, i) { if (t.id === v.truths.teamId) ti = i; }); return SCENE_KEYS[(start + ti) % SCENE_KEYS.length]; }
+    return base;
+  }
+  function star5(cx, cy, r, fill, extra) {
+    var p = []; for (var i = 0; i < 10; i++) { var a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; p.push((cx + rr * Math.cos(a)).toFixed(1) + ',' + (cy + rr * Math.sin(a)).toFixed(1)); }
+    return '<polygon points="' + p.join(' ') + '" fill="' + fill + '"' + (extra || '') + '/>';
+  }
+  function pine(cx, base, h, opts) {
+    opts = opts || {}; var w = h * 0.62, g = '', col = opts.color || '#1f6b4a', dark = opts.dark || '#14513a';
+    for (var t = 0; t < 3; t++) {
+      var top = base - h + t * h * 0.26, bot = top + h * 0.42, half = w * (0.5 + t * 0.25) / 1.5;
+      g += '<path d="M' + cx + ' ' + top.toFixed(1) + ' L' + (cx + half).toFixed(1) + ' ' + bot.toFixed(1) + ' L' + (cx - half).toFixed(1) + ' ' + bot.toFixed(1) + 'Z" fill="' + (t % 2 ? dark : col) + '"/>';
+      g += '<path d="M' + (cx - half * 0.9).toFixed(1) + ' ' + (bot - 2).toFixed(1) + ' Q' + cx + ' ' + (bot + 10).toFixed(1) + ' ' + (cx + half * 0.9).toFixed(1) + ' ' + (bot - 2).toFixed(1) + '" stroke="#eef6ff" stroke-opacity=".55" stroke-width="5" fill="none"/>';
+    }
+    g += '<rect x="' + (cx - h * 0.045) + '" y="' + (base - h * 0.06) + '" width="' + (h * 0.09) + '" height="' + (h * 0.1) + '" fill="#6b4423"/>';
+    if (opts.lit) {
+      var cols = ['#ff5a6b', '#f6c75a', '#7fd3ff', '#ff9ad1', '#9dffb8'];
+      for (var k = 0; k < 9; k++) {
+        var yy = base - h * 0.78 + (k / 9) * h * 0.7, spread = (yy - (base - h)) / h * w * 0.55, xx = cx + ((k * 37) % 100 / 100 - 0.5) * spread * 1.4;
+        g += '<circle cx="' + xx.toFixed(1) + '" cy="' + yy.toFixed(1) + '" r="' + (h * 0.06).toFixed(1) + '" fill="url(#sc-glow)" opacity=".75"/><circle cx="' + xx.toFixed(1) + '" cy="' + yy.toFixed(1) + '" r="' + (h * 0.022).toFixed(1) + '" fill="' + cols[k % cols.length] + '"/>';
+      }
+      g += '<circle cx="' + cx + '" cy="' + (base - h) + '" r="' + (h * 0.14) + '" fill="url(#sc-glow)"/>' + star5(cx, base - h, h * 0.07, '#ffd772');
+    }
+    return g;
+  }
+  function snowHills(y, op) { return '<path d="M0 ' + y + ' Q 260 ' + (y - 46) + ' 520 ' + (y - 8) + ' T 1060 ' + (y - 12) + ' T 1600 ' + (y - 30) + ' V900 H0Z" fill="url(#sc-snow)" opacity="' + (op || 0.42) + '"/>'; }
+  function flake(cx, cy, r, op) {
+    var g = '<g stroke="#d8f1ff" stroke-width="' + (r * 0.09).toFixed(1) + '" stroke-linecap="round" opacity="' + (op || 0.5) + '">';
+    for (var i = 0; i < 6; i++) { var a = i * Math.PI / 3, x2 = cx + r * Math.cos(a), y2 = cy + r * Math.sin(a), mx = cx + r * 0.55 * Math.cos(a), my = cy + r * 0.55 * Math.sin(a);
+      g += '<line x1="' + cx + '" y1="' + cy + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '"/>';
+      [-1, 1].forEach(function (sgn) { var b = a + sgn * 0.7; g += '<line x1="' + mx.toFixed(1) + '" y1="' + my.toFixed(1) + '" x2="' + (mx + r * 0.28 * Math.cos(b)).toFixed(1) + '" y2="' + (my + r * 0.28 * Math.sin(b)).toFixed(1) + '"/>'; }); }
+    return g + '</g>';
+  }
+  function snowman(cx, base, s) {
+    var g = '<ellipse cx="' + cx + '" cy="' + (base + 4) + '" rx="' + (78 * s) + '" ry="' + (12 * s) + '" fill="#0b2318" opacity=".35"/>';
+    g += '<circle cx="' + cx + '" cy="' + (base - 62 * s) + '" r="' + (64 * s) + '" fill="#f4f9ff"/><circle cx="' + cx + '" cy="' + (base - 165 * s) + '" r="' + (47 * s) + '" fill="#f7fbff"/><circle cx="' + cx + '" cy="' + (base - 238 * s) + '" r="' + (34 * s) + '" fill="#fbfdff"/>';
+    g += '<path d="M' + (cx - 38 * s) + ' ' + (base - 205 * s) + ' Q' + cx + ' ' + (base - 190 * s) + ' ' + (cx + 38 * s) + ' ' + (base - 205 * s) + ' L' + (cx + 40 * s) + ' ' + (base - 190 * s) + ' Q' + cx + ' ' + (base - 175 * s) + ' ' + (cx - 40 * s) + ' ' + (base - 190 * s) + 'Z" fill="#c8243b"/>';
+    g += '<rect x="' + (cx + 14 * s) + '" y="' + (base - 196 * s) + '" width="' + (14 * s) + '" height="' + (48 * s) + '" rx="' + (4 * s) + '" fill="#c8243b"/>';
+    g += '<rect x="' + (cx - 30 * s) + '" y="' + (base - 300 * s) + '" width="' + (60 * s) + '" height="' + (44 * s) + '" fill="#1a1a1a"/><rect x="' + (cx - 46 * s) + '" y="' + (base - 262 * s) + '" width="' + (92 * s) + '" height="' + (10 * s) + '" fill="#1a1a1a"/><rect x="' + (cx - 30 * s) + '" y="' + (base - 274 * s) + '" width="' + (60 * s) + '" height="' + (8 * s) + '" fill="#2f9e6f"/>';
+    g += '<circle cx="' + (cx - 12 * s) + '" cy="' + (base - 245 * s) + '" r="' + (4.5 * s) + '" fill="#1a1a1a"/><circle cx="' + (cx + 12 * s) + '" cy="' + (base - 245 * s) + '" r="' + (4.5 * s) + '" fill="#1a1a1a"/>';
+    g += '<path d="M' + cx + ' ' + (base - 236 * s) + ' l' + (34 * s) + ' ' + (6 * s) + ' l-' + (34 * s) + ' ' + (6 * s) + 'z" fill="#f08a24"/>';
+    g += '<path d="M' + (cx - 14 * s) + ' ' + (base - 222 * s) + ' Q' + cx + ' ' + (base - 214 * s) + ' ' + (cx + 14 * s) + ' ' + (base - 222 * s) + '" stroke="#1a1a1a" stroke-width="' + (3 * s) + '" fill="none" stroke-linecap="round"/>';
+    [0, 1, 2].forEach(function (k) { g += '<circle cx="' + cx + '" cy="' + (base - (150 - k * 22) * s) + '" r="' + (5 * s) + '" fill="#1a1a1a"/>'; });
+    g += '<path d="M' + (cx - 44 * s) + ' ' + (base - 170 * s) + ' l-' + (70 * s) + ' -' + (44 * s) + ' m' + (22 * s) + ' ' + (14 * s) + ' l-' + (10 * s) + ' -' + (22 * s) + ' M' + (cx + 44 * s) + ' ' + (base - 170 * s) + ' l' + (72 * s) + ' -' + (36 * s) + ' m-' + (24 * s) + ' ' + (12 * s) + ' l' + (6 * s) + ' -' + (24 * s) + '" stroke="#6b4423" stroke-width="' + (6 * s) + '" stroke-linecap="round" fill="none"/>';
+    return g;
+  }
+  function stocking(x, y, s, col) {
+    return '<path d="M' + x + ' ' + y + ' h' + (44 * s) + ' v' + (86 * s) + ' q0 ' + (34 * s) + ' -' + (34 * s) + ' ' + (34 * s) + ' h-' + (34 * s) + ' q-' + (22 * s) + ' 0 -' + (22 * s) + ' -' + (18 * s) + ' q0 -' + (18 * s) + ' ' + (24 * s) + ' -' + (18 * s) + ' h' + (12 * s) + 'z" fill="' + col + '"/><rect x="' + (x - 5 * s) + '" y="' + (y - 4 * s) + '" width="' + (54 * s) + '" height="' + (20 * s) + '" rx="' + (6 * s) + '" fill="#f4f9ff"/>';
+  }
+  function candyCane(x, base, h, flip) {
+    var r = 42, d = 'M' + x + ' ' + base + ' V' + (base - h) + ' a' + r + ' ' + r + ' 0 0 ' + (flip ? 0 : 1) + ' ' + (flip ? -2 * r : 2 * r) + ' 0 v' + 24;
+    return '<path d="' + d + '" stroke="#fbf5e8" stroke-width="30" fill="none" stroke-linecap="round"/><path d="' + d + '" stroke="#d62839" stroke-width="30" fill="none" stroke-dasharray="20 22" stroke-linecap="butt"/>';
+  }
+  function holly(cx, cy, s, rot) {
+    var leaf = 'M0 0 q 20 -18 46 -10 q -6 6 -2 14 q -10 2 -12 12 q -8 -6 -16 0 q -2 -10 -16 -16z';
+    return '<g transform="translate(' + cx + ' ' + cy + ') rotate(' + (rot || 0) + ') scale(' + s + ')"><path d="' + leaf + '" fill="#2f9e6f"/><path d="' + leaf + '" fill="#1f6b4a" transform="scale(-1 1)"/><circle cx="-6" cy="-6" r="8" fill="#d62839"/><circle cx="7" cy="-9" r="8" fill="#e0384f"/><circle cx="1" cy="4" r="8" fill="#c8243b"/></g>';
+  }
+  var SCENE_DEFS = '<defs><radialGradient id="sc-glow"><stop offset="0" stop-color="#fff6c8" stop-opacity=".9"/><stop offset=".45" stop-color="#f6c75a" stop-opacity=".35"/><stop offset="1" stop-color="#f6c75a" stop-opacity="0"/></radialGradient>' +
+    '<linearGradient id="sc-snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f8ff"/><stop offset="1" stop-color="#9fbccf"/></linearGradient>' +
+    '<radialGradient id="sc-fire" cx=".5" cy=".8" r=".7"><stop offset="0" stop-color="#fff2a8"/><stop offset=".4" stop-color="#ffb02e"/><stop offset="1" stop-color="#e0384f" stop-opacity="0"/></radialGradient>' +
+    '<linearGradient id="sc-aur1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#53d08a" stop-opacity="0"/><stop offset=".3" stop-color="#53d08a"/><stop offset=".65" stop-color="#7fd3ff"/><stop offset="1" stop-color="#b48cff" stop-opacity="0"/></linearGradient>' +
+    '<filter id="sc-blur" x="-10%" y="-50%" width="120%" height="200%"><feGaussianBlur stdDeviation="14"/></filter></defs>';
+  var SCENE_CACHE = {};
+  function sceneSVG(key) {
+    if (SCENE_CACHE[key]) return SCENE_CACHE[key];
+    var g = '';
+    if (key === 'trees') {
+      g = snowHills(830) + pine(120, 880, 420, { lit: true }) + pine(285, 885, 300, { color: '#2a7a56' }) + pine(40, 890, 250, { color: '#2a7a56' }) +
+        pine(1480, 880, 430, { lit: true }) + pine(1320, 885, 280, { color: '#2a7a56' }) + pine(1580, 890, 240, { color: '#2a7a56' }) +
+        '<g fill="#e0384f"><rect x="1370" y="842" width="56" height="44" rx="4"/><rect x="200" y="850" width="46" height="36" rx="4" fill="#2f9e6f"/></g><g fill="#e8c27a"><rect x="1394" y="842" width="8" height="44"/><rect x="219" y="850" width="8" height="36"/></g>';
+    } else if (key === 'snowman') {
+      g = snowHills(820, 0.5) + snowman(200, 868, 1.15) + pine(1440, 880, 330, { color: '#2a7a56' }) + pine(1560, 885, 250) + pine(1330, 890, 210, { color: '#2a7a56' }) +
+        flake(1250, 300, 46, 0.3) + flake(80, 340, 34, 0.28) + flake(1520, 520, 30, 0.3);
+    } else if (key === 'hearth') {
+      g = '<rect x="0" y="560" width="360" height="340" fill="#5a2e22"/><g stroke="#3d1d15" stroke-width="4" opacity=".7"><path d="M0 610 H360 M0 670 H360 M0 730 H360 M0 790 H360 M0 850 H360"/><path d="M60 560 V610 M180 560 V610 M300 560 V610 M120 610 V670 M240 610 V670 M60 670 V730 M180 670 V730 M300 670 V730"/></g>' +
+        '<rect x="-10" y="540" width="390" height="30" rx="6" fill="#3d2a1c"/><path d="M70 900 V720 Q180 640 290 720 V900Z" fill="#120806"/>' +
+        '<ellipse cx="180" cy="860" rx="140" ry="90" fill="url(#sc-fire)"/><path d="M130 880 Q120 820 160 780 Q150 830 185 830 Q175 770 215 735 Q225 800 245 820 Q255 850 235 880Z" fill="#ffb02e"/><path d="M160 880 Q160 840 185 815 Q190 850 210 845 Q220 865 205 880Z" fill="#fff2a8"/>' +
+        '<rect x="110" y="874" width="150" height="16" rx="8" fill="#6b4423"/>' +
+        stocking(40, 572, 0.9, '#c8243b') + stocking(150, 572, 0.9, '#2f9e6f') + stocking(260, 572, 0.9, '#c8243b') +
+        '<path d="M1600 520 Q1450 600 1300 560" stroke="#1f6b4a" stroke-width="22" fill="none" stroke-linecap="round"/>' + [1330, 1400, 1470, 1540].map(function (x, i) { return '<circle cx="' + x + '" cy="' + (566 + (i % 2) * 18) + '" r="9" fill="' + ['#ff5a6b', '#f6c75a', '#7fd3ff', '#ff9ad1'][i] + '"/><circle cx="' + x + '" cy="' + (566 + (i % 2) * 18) + '" r="26" fill="url(#sc-glow)" opacity=".6"/>'; }).join('') +
+        stocking(1350, 600, 0.85, '#2f9e6f') + stocking(1460, 590, 0.85, '#c8243b') +
+        '<rect x="1300" y="820" width="300" height="80" fill="#3d2a1c" opacity=".8"/><g transform="translate(1440 800)"><rect x="-10" y="0" width="20" height="40" fill="#fbf5e8"/><ellipse cx="0" cy="-8" rx="7" ry="12" fill="#ffd772"/><circle cx="0" cy="-8" r="34" fill="url(#sc-glow)"/></g>';
+    } else if (key === 'cabin') {
+      var st = ''; for (var i = 0; i < 46; i++) { var sx = (i * 263) % 1600, sy = 60 + (i * 97) % 300; if (sx > 380 && sx < 1220 && sy > 140) continue; st += '<circle cx="' + sx + '" cy="' + sy + '" r="' + (1.5 + (i % 3)) + '" fill="#fff6dc" opacity="' + (0.4 + (i % 4) * 0.15).toFixed(2) + '"/>'; }
+      g = st + '<circle cx="1200" cy="150" r="46" fill="#fff6dc" opacity=".55"/><circle cx="1220" cy="140" r="44" fill="#0e2a1f" opacity=".9"/>' +
+        '<g fill="#0a1912" opacity=".75" transform="translate(830 120) scale(.9)"><path d="M0 30 h70 q10 0 14 -14 l6 0 q-4 30 -26 30 h-64z"/><path d="M-6 40 h96" stroke="#0a1912" stroke-width="4"/><path d="M96 26 l40 -10 l4 -14 l6 12 l40 -6 l-36 18 l-4 12z"/><path d="M150 14 l36 -8 l4 -12 l6 10 l34 -4 l-32 16 l-4 10z"/></g>' +
+        snowHills(835, 0.5) +
+        '<g transform="translate(1250 650)"><rect x="0" y="80" width="240" height="140" fill="#5a3a24"/><path d="M-20 90 L120 0 L260 90Z" fill="#3d2a1c"/><path d="M-26 92 L120 -4 L266 92 L250 98 L120 14 L-10 98Z" fill="#f1f8ff"/><rect x="170" y="10" width="30" height="50" fill="#4a2f1d"/>' +
+        '<rect x="40" y="120" width="56" height="48" fill="#ffd772"/><circle cx="68" cy="144" r="60" fill="url(#sc-glow)" opacity=".8"/><rect x="140" y="140" width="50" height="80" fill="#3d2a1c"/><path d="M68 120 v48 M40 144 h56" stroke="#5a3a24" stroke-width="5"/>' +
+        '<circle cx="190" cy="-10" r="16" fill="#dfe8ee" opacity=".35"/><circle cx="205" cy="-40" r="22" fill="#dfe8ee" opacity=".25"/><circle cx="222" cy="-78" r="28" fill="#dfe8ee" opacity=".15"/></g>' +
+        pine(1130, 880, 230, { color: '#2a7a56' }) + pine(90, 880, 320) + pine(230, 888, 220, { color: '#2a7a56' });
+    } else if (key === 'candy') {
+      g = candyCane(70, 920, 380, false) + candyCane(190, 930, 240, false) + candyCane(1530, 920, 380, true) + candyCane(1410, 930, 250, true) +
+        holly(300, 860, 1.4, -10) + holly(1290, 860, 1.4, 12) +
+        '<g transform="translate(1480 370)"><circle r="78" fill="none" stroke="#1f6b4a" stroke-width="34"/><circle r="78" fill="none" stroke="#2f9e6f" stroke-width="14" stroke-dasharray="10 14"/>' +
+        [0, 1, 2, 3, 4, 5, 6, 7].map(function (k) { var a = k * Math.PI / 4; return '<circle cx="' + (78 * Math.cos(a)).toFixed(1) + '" cy="' + (78 * Math.sin(a)).toFixed(1) + '" r="9" fill="#d62839"/>'; }).join('') +
+        '<path d="M-10 70 l-34 34 l20 4 l10 20z M10 70 l34 34 l-20 4 l-10 20z" fill="#c8243b"/><circle cx="0" cy="74" r="12" fill="#e0384f"/></g>' +
+        holly(330, 470, 1, 30) + holly(1270, 520, 1, -30);
+    } else if (key === 'aurora') {
+      g = '<g filter="url(#sc-blur)" opacity=".55"><path d="M-50 260 C 300 120 520 330 820 210 S 1350 120 1650 230 L1650 330 C 1300 230 1050 380 800 300 S 300 250 -50 360Z" fill="url(#sc-aur1)"/>' +
+        '<path d="M-50 150 C 360 60 600 230 900 130 S 1400 70 1650 140 L1650 200 C 1350 150 1100 260 860 200 S 350 140 -50 230Z" fill="url(#sc-aur1)" opacity=".7"/></g>' +
+        '<path d="M0 900 L0 760 L140 650 L230 730 L360 610 L520 800 L620 900Z" fill="#cfe6f3" opacity=".28"/><path d="M980 900 L1100 760 L1240 640 L1330 720 L1460 600 L1600 740 L1600 900Z" fill="#cfe6f3" opacity=".28"/>' +
+        '<path d="M360 610 L400 660 L370 650 L340 668 L320 650Z M1460 600 L1500 650 L1470 640 L1440 660 L1420 640Z" fill="#f1f8ff" opacity=".5"/>' +
+        flake(110, 520, 70, 0.45) + flake(1490, 470, 80, 0.45) + flake(250, 340, 36, 0.3) + flake(1340, 330, 40, 0.3) + snowHills(860, 0.3);
+    }
+    var out = '<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' + SCENE_DEFS + g + '</svg>';
+    SCENE_CACHE[key] = out; return out;
+  }
+  function sceneHTML(key) { return '<div class="scene scene-' + key + '" data-scene="' + key + '" aria-hidden="true">' + sceneSVG(key) + '</div><div class="scene-scrim" aria-hidden="true"></div>'; }
+
   function renderTV(v) {
     var meta = PHASE_META[v.phase] || PHASE_META.welcome;
-    var h = '<div class="tv-stage phase-' + v.phase + '">';
+    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.scenes !== false ? ' has-scene' : '') + '">';
+    if (v.settings.scenes !== false) h += sceneHTML(sceneFor(v));
     h += '<div class="garland">' + lightsSVG(24) + '</div>';
     if (v.settings.snow) h += snowLayer();
     h += '<header class="tv-head"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + '</div><h1 class="tv-title">' + meta.title + '</h1></div></div>' + timerRing(v.timer) + '</header>';
@@ -281,7 +404,14 @@
     trivia: function (v) {
       var q = v.trivia;
       if (!q) return '<section class="qa"><div class="q-wait">' + ICON.ornament + '<div>Christmas Trivia</div><small>Teams — set your wagers (1–5 chips)!</small></div>' + teamStrip(v) + '</section>';
-      var h = '<section class="qa"><div class="q-meta"><span class="era era-' + q.era + '">' + esc(q.eraLabel) + '</span><span class="qnum">Question ' + q.number + '</span></div>';
+      if (q.stage === 'wager') {
+        // Stage 1 — Final-Jeopardy style: era + category only; question and answer stay off the TV
+        var wh = '<section class="qa jeop" data-stage="wager"><div class="jp-board era-b-' + q.era + '"><div class="jp-kicker">Question ' + q.number + ' · The Category Is…</div>';
+        wh += '<div class="jp-era">' + esc(q.eraLabel) + '</div><div class="jp-cat">' + esc(q.topic || 'Christmas Trivia') + '</div>' + (q.period ? '<div class="jp-period">Time period · <b>' + esc(q.period) + '</b></div>' : '');
+        wh += '<div class="jp-lock">' + ICON.chip + '<span>Lock in your wagers · <b>1–5 chips</b></span></div></div>';
+        return wh + teamStrip(v) + '</section>';
+      }
+      var h = '<section class="qa" data-stage="' + esc(q.stage || 'question') + '"><div class="q-meta"><span class="era era-' + q.era + '">' + esc(q.eraLabel) + '</span>' + (q.topic ? '<span class="q-topic">' + esc(q.topic) + '</span>' : '') + '<span class="qnum">Question ' + q.number + '</span></div>';
       h += '<div class="q-text">' + esc(q.q) + '</div>';
       if (q.choices && !q.revealed) h += '<div class="choices">' + q.choices.map(function (c, i) { var right = q.revealed && q.a.toLowerCase().indexOf(String(c).toLowerCase().replace(/^"|"$/g, '')) >= 0; return '<span class="' + (right ? 'right' : '') + '"><i>' + 'ABCD'[i] + '</i>' + esc(c) + '</span>'; }).join('') + '</div>';
       if (q.revealed) h += '<div class="answer reveal-in" data-answer><div class="ans-k">Answer</div><div class="ans">' + esc(q.a) + '</div>' + (q.fact ? '<div class="fact">' + esc(q.fact) + '</div>' : '') + '<div class="src">Source: ' + esc(q.source) + '</div></div>';
@@ -293,7 +423,7 @@
       if (!p) return '<section class="pir"><div class="q-wait">' + ICON.tag + '<div>Vintage Price Is Right</div><small>1950s–1980s originals · closest without going over</small></div>' + teamStrip(v) + '</section>';
       var r = p.result || {};
       var h = '<section class="pir"><div class="pir-card"><div class="pir-year"><span>' + p.year + '</span><small>' + esc(p.decade) + '</small></div><div class="pir-body"><div class="pir-name">' + esc(p.name) + '</div><div class="pir-desc">' + esc(p.desc) + '</div></div>';
-      if (p.revealed) h += '<div class="pir-price reveal-in" data-price><small>Original price</small><b>' + money(p.price) + '</b><div class="src">' + esc(p.note) + '<br>Source: ' + esc(p.source) + '</div></div>';
+      if (p.revealed) h += '<div class="pir-price reveal-in" data-price><small>Original price</small><b class="' + (money(p.price).length >= 9 ? 'len-l' : money(p.price).length >= 7 ? 'len-m' : '') + '">' + money(p.price) + '</b><div class="src">' + esc(p.note) + '<br>Source: ' + esc(p.source) + '</div></div>';
       else h += '<div class="pir-price hidden-ans"><small>Original price</small><b>$ ? ? ?</b><div class="src">Closest without going over!</div></div>';
       h += '</div>';
       if (p.revealed && r.allBust) h += '<div class="allbust">Everyone went over — BUST!</div>';
@@ -441,29 +571,66 @@
   }
   window.addEventListener('resize', function () { ['tvWrap', 'presentStage', 'tvPreview'].forEach(function (id) { var el = document.getElementById(id); if (el) fitTV(el); }); });
 
+  // v1.1.0: the TV owns a full store (same localStorage) so it can be operated on its own; it still
+  // RENDERS only store.publicView(), and stays in lock-step with an open Host via storage + BroadcastChannel.
+  var lastRaw = null, tvWrapEl = null;
+  function rawState() { try { return localStorage.getItem(E.STORAGE_KEY); } catch (e) { return null; } }
+  function syncFromStorage() { var raw = rawState(); if (!raw || raw === lastRaw) return; lastRaw = raw; store.adopt(); }
+  function tvRenderStage() {
+    var v = store.publicView(), prevFlash = lastView && lastView.flash ? lastView.flash.id : null;
+    lastView = v;
+    tvWrapEl.innerHTML = renderTV(v);
+    fitTV(tvWrapEl);
+    paintTimer(tvWrapEl, v.timer);
+    if (v.flash && v.flash.id !== prevFlash && prevFlash !== null) toast(tvWrapEl.querySelector('.tv-stage'), v.flash);
+  }
+  function tvRenderNow() {
+    var s = S(), fEl = document.activeElement, fKey = focusKey(fEl), fVal = null, fSel = null;
+    if (fKey && /INPUT|TEXTAREA/.test(fEl.tagName) && !/checkbox|radio|file|color/.test(fEl.type)) { fVal = fEl.value; try { fSel = [fEl.selectionStart, fEl.selectionEnd]; } catch (e) { fSel = null; } }
+    var dock = document.getElementById('tvDock'), drawer = document.getElementById('tvDrawer');
+    document.body.classList.toggle('dock-hidden', !!ui.dockHidden);
+    dock.className = 'tv-dock' + (ui.dockHidden ? ' collapsed' : '');
+    dock.innerHTML = dockHTML(s, 'tv');
+    drawer.hidden = !tvui.drawer; drawer.innerHTML = tvui.drawer ? drawerHTML(s) : '';
+    setDockH(dock);
+    tvRenderStage();
+    if (fKey) {
+      var nEl = null; try { nEl = document.querySelector(fKey); } catch (e) { nEl = null; }
+      if (nEl) { if (fVal != null && nEl.value !== fVal) nEl.value = fVal; nEl.focus({ preventScroll: true }); if (fSel && fSel[0] != null) try { nEl.setSelectionRange(fSel[0], fSel[1]); } catch (e) {} }
+    }
+  }
   function bootTV() {
     document.body.className = 'tv-mode';
     document.title = 'TV · The Seated Holiday Heist';
-    $app.innerHTML = '<div class="tv-wrap" id="tvWrap"></div><button class="tv-sound" id="tvSound" hidden>Tap for sound on this screen</button>';
-    var wrap = document.getElementById('tvWrap');
-    function render(v) {
-      if (!v) { wrap.innerHTML = renderTV(E.publicView(E.createInitialState(), D)); return; }
-      var prevFlash = lastView && lastView.flash ? lastView.flash.id : null;
-      lastView = v;
-      wrap.innerHTML = renderTV(v);
-      fitTV(wrap);
-      paintTimer(wrap, v.timer);
-      if (v.flash && v.flash.id !== prevFlash && prevFlash !== null) toast(wrap.querySelector('.tv-stage'), v.flash);
-    }
-    function readStored() { try { var raw = localStorage.getItem(E.TV_KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
-    render(readStored());
+    $app.innerHTML = '<div class="tv-area" id="tvArea"><div class="tv-wrap" id="tvWrap"></div></div><div class="tv-dock" id="tvDock"></div><aside class="tv-drawer" id="tvDrawer" hidden></aside><div id="hostToast" class="host-toast tv-toast"></div>';
+    tvWrapEl = document.getElementById('tvWrap');
+    store = E.createStore({ storage: window.localStorage, decks: D });
+    SFX.setMuted(S().settings.muted);
+    ui.dockHidden = params.get('dock') === '0';
+    lastRaw = rawState();
+    store.subscribe(function (st, meta) {
+      if (meta.action === 'external') { SFX.setMuted(S().settings.muted); render(); return; }
+      lastRaw = rawState();
+      broadcast();
+      sfxFor(meta.action, meta);
+      if (ui.quiet) tvRenderStage(); else render();
+    });
     if (bc) {
-      bc.onmessage = function (ev) { var m = ev.data || {}; if (m.type === 'view') render(m.view); };
+      bc.onmessage = function (ev) { var m = ev.data || {}; if (m.type === 'view') syncFromStorage(); else if (m.type === 'hello') broadcast(); };
       bc.postMessage({ type: 'hello' });
     }
-    window.addEventListener('storage', function (ev) { if (ev.key === E.TV_KEY && ev.newValue) { try { render(JSON.parse(ev.newValue)); } catch (e) {} } });
-    tvTimerLoop(function () { return lastView; }, wrap);
-    document.addEventListener('dblclick', function () { if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {}); });
+    window.addEventListener('storage', function (ev) { if (ev.key === E.STORAGE_KEY) syncFromStorage(); });
+    render();
+    bindEvents();
+    (function frame() {
+      var s = S();
+      if (s.timer.running && s.timer.endsAt <= Date.now()) { if (act('timerTick') === true) SFX.buzzer(); }
+      paintTimer(tvWrapEl, S().timer);
+      requestAnimationFrame(frame);
+    })();
+    document.getElementById('tvArea').addEventListener('dblclick', function () { if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {}); });
+    window.addEventListener('resize', function () { if (!ui.dockHidden) setDockH(document.getElementById('tvDock')); fitTV(tvWrapEl); });
+    window.__heist.store = store;
     window.__heist.tvView = function () { return lastView; };
   }
   function toast(stage, flash) {
@@ -509,12 +676,16 @@
   function bootHost() {
     store = E.createStore({ storage: window.localStorage, decks: D });
     SFX.setMuted(S().settings.muted);
+    lastRaw = rawState();
     store.subscribe(function (st, meta) {
+      if (meta.action === 'external') { SFX.setMuted(S().settings.muted); render(); return; } // a change made on the TV
+      lastRaw = rawState();
       broadcast();
       sfxFor(meta.action, meta);
       if (ui.quiet) refreshPreview(); else render();
     });
-    if (bc) bc.onmessage = function (ev) { if ((ev.data || {}).type === 'hello') broadcast(); };
+    if (bc) bc.onmessage = function (ev) { var m = ev.data || {}; if (m.type === 'hello') broadcast(); else if (m.type === 'view') syncFromStorage(); };
+    window.addEventListener('storage', function (ev) { if (ev.key === E.STORAGE_KEY) syncFromStorage(); });
     document.body.className = 'host-mode';
     render();
     store.persist(); broadcast();
@@ -546,6 +717,226 @@
     requestAnimationFrame(frame);
   }
 
+  /* =====================================================================
+   * v1.1.0 SINGLE-SCREEN TV CONTROL DOCK (used on ?view=tv and in Presentation Mode)
+   * Built from game state but shows NO answers, prices or lies — those stay in publicView until Reveal.
+   * ===================================================================== */
+  var tvui = { pop: null, popPhase: null, drawer: false };
+  function setDockH(el) {
+    var h = el && !ui.dockHidden ? Math.ceil(el.getBoundingClientRect().height) : 0;
+    document.documentElement.style.setProperty('--dock-h', h + 'px');
+  }
+  function parseTime(str) {
+    str = String(str || '').trim().toLowerCase();
+    var m = str.match(/^(\d{1,3}):([0-5]?\d)$/); if (m) return Number(m[1]) * 60 + Number(m[2]);
+    m = str.match(/^(\d{1,4})\s*s?$/); if (m) return Number(m[1]);
+    m = str.match(/^(\d{1,3})\s*m(?:in)?$/); if (m) return Number(m[1]) * 60;
+    return null;
+  }
+  function segBtn(label, on, attrs) { return '<button class="seg-b' + (on ? ' on' : '') + '" aria-pressed="' + !!on + '" ' + attrs + '>' + label + '</button>'; }
+  function uiBtn(label, name, cls, extra) { return '<button class="' + (cls || '') + '" data-ui="' + name + '"' + (extra || '') + '>' + label + '</button>'; }
+  function popBtn(label, pop, cls, id) { return '<button class="' + (cls || '') + (tvui.pop === pop ? ' on' : '') + '" data-ui="tvPop" data-pop="' + pop + '" aria-expanded="' + (tvui.pop === pop) + '"' + (id ? ' id="' + id + '"' : '') + '>' + label + ' ' + (tvui.pop === pop ? '▾' : '▴') + '</button>'; }
+  function triviaPrimaryLabel(s) {
+    if (!s.trivia.currentId) return 'Deal First Question →';
+    var st = E.triviaStage(s);
+    return st === 'wager' ? 'Show Question →' : st === 'question' ? 'Reveal Answer' : 'Next Question →';
+  }
+  function pricePrimaryLabel(s) { return !s.price.currentId ? 'Deal First Item →' : s.price.revealed ? 'Next Item →' : 'Reveal Price'; }
+  var DOCK = {
+    welcome: function (s) {
+      return btn('Start Game →', 'setPhase', ['lobby'], 'gold', ' id="dkStartGame"') + (s.players.length ? '' : btn('Load sample family', 'loadSample')) + uiBtn('Setup Drawer', 'tvDrawer', '', ' id="dkSetup2"');
+    },
+    lobby: function (s) {
+      return '<span class="dk-k">' + s.players.length + ' players · ' + s.teams.length + ' teams · ' + s.gifts.length + ' gifts</span>' + (s.players.length ? '' : btn('Load sample 12-player family', 'loadSample')) +
+        uiBtn('Edit Players · Teams · Gifts', 'tvDrawer', '', ' id="dkSetup2"') + btn('Next Round: Holiday Dice →', 'setPhase', ['lcr'], 'gold');
+    },
+    lcr: function (s) {
+      var L = s.lcr, h = '<span class="dk-seg" role="group" aria-label="Dice round">';
+      for (var r = 1; r <= 3; r++) h += r === L.round ? segBtn('Round ' + r, true, 'disabled') : btn('Round ' + r, 'lcrSetRound', [r], 'seg-b');
+      h += '</span><span class="dk-k">Pot <b data-dk-pot>' + L.pot + '</b></span>' + btn('−1', 'lcrAddPot', [-1], '', ' id="dkPotMinus"') + btn('+1', 'lcrAddPot', [1], '', ' id="dkPot1"') + btn('+3', 'lcrAddPot', [3], '', ' id="dkPot3"');
+      var roller = E.player(s, L.rollerId);
+      h += '<span class="dk-k">Rolling: <b>' + esc(roller ? roller.name : '—') + '</b></span>' + btn('Next Roller →', 'lcrNextRoller', null, '', ' id="dkNextRoller"' + (L.done ? ' disabled' : ''));
+      h += L.done ? btn('Next Round: Trivia →', 'setPhase', ['trivia'], 'gold') : popBtn('Award Pot to Winner', 'award', 'gold', 'dkAward');
+      return h;
+    },
+    trivia: function (s) {
+      var i = s.trivia.used.indexOf(s.trivia.currentId), st = s.trivia.currentId ? E.triviaStage(s) : null;
+      var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev" title="Previous question (←)"' + (i > 0 ? '' : ' disabled') + '>← Prev</button>';
+      h += uiBtn(triviaPrimaryLabel(s), 'tvPrimary', 'gold big', ' id="dkPrimary" title="Enter"');
+      if (st === 'question') h += btn('Hide Question', 'triviaHideQuestion', null, '', ' id="dkStepBack"');
+      if (st === 'answer') h += btn('Hide Answer', 'triviaHide', null, '', ' id="dkStepBack"');
+      h += '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next question (→)">Next →</button>';
+      h += '<span class="dk-seg" role="group" aria-label="Era filter">' + [['all', 'All'], ['classics', 'Classics'], ['movies', 'Movies'], ['modern', 'Modern']].map(function (e) { return btn(e[1], 'setEraFilter', [e[0]], 'seg-b' + ((s.trivia.eraFilter || 'all') === e[0] ? ' on' : '')); }).join('') + '</span>';
+      return h + popBtn('Wagers &amp; Scores', 'wagers', '', 'dkWagers');
+    },
+    price: function (s) {
+      var i = s.price.used.indexOf(s.price.currentId);
+      var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev" title="Previous item (←)"' + (i > 0 ? '' : ' disabled') + '>← Prev</button>';
+      h += uiBtn(pricePrimaryLabel(s), 'tvPrimary', 'gold big', ' id="dkPrimary" title="Enter"');
+      if (s.price.revealed) h += btn('Hide Price', 'priceHide', null, '', ' id="dkStepBack"');
+      h += '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next item (→)">Next →</button>';
+      h += '<span class="dk-seg" role="group" aria-label="Decade filter">' + [['all', 'All'], ['1950s', '50s'], ['1960s', '60s'], ['1970s', '70s'], ['1980s', '80s']].map(function (d) { return segBtn(d[1], (ui.priceDecade || 'all') === d[0], 'data-ui="tvDecade" data-v="' + d[0] + '"'); }).join('') + '</span>';
+      h += popBtn('Enter Team Guesses', 'guesses', s.price.currentId && !s.price.revealed ? 'gold-o' : '', 'dkGuesses');
+      if (s.price.revealed) h += btn('Auto-score', 'priceAutoScore', null, '', ' id="dkAutoScore"');
+      return h + popBtn('Wagers', 'wagers', '', 'dkWagers');
+    },
+    truths: function (s) {
+      var T = s.truths, t = E.team(s, T.teamId), r = t ? E.teamResult(s, t.id, 'truths:' + t.id) : null;
+      var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev">← Prev Presenter</button><button data-ui="tvStep" data-dir="1" id="dkNext">Next Presenter →</button>';
+      if (!t) return h;
+      h += uiBtn('Draw Prompt Idea', 'tvPrompt', '', ' id="dkPrompt"') + popBtn('Story Labels', 'labels', '', 'dkLabels');
+      h += '<span class="dk-seg" role="group" aria-label="Reveal the lie"><span class="dk-k">Reveal Lie</span>' + [0, 1, 2].map(function (k) { return '<button class="seg-b' + (T.revealed && T.lieIdx === k ? ' on' : '') + '" data-ui="tvRevealLie" data-i="' + k + '" id="dkLie' + (k + 1) + '"' + (T.revealed ? ' disabled' : '') + '>#' + (k + 1) + '</button>'; }).join('') + '</span>';
+      if (T.revealed && !r) h += btn('Fooled the Room (+wager)', 'truthsResult', [true], 'win', ' id="dkFooled"') + btn('Caught (−wager)', 'truthsResult', [false], 'lose', ' id="dkCaught"');
+      if (r) h += '<span class="pill ' + (r.win ? 'gold' : 'bad') + '">' + (r.win ? 'Fooled the room +' : 'Caught −') + r.wager + '</span>';
+      return h + popBtn('Wager', 'wagers', '', 'dkWagers');
+    },
+    auction: function (s) {
+      var A = s.auction, g = E.gift(s, A.giftId), wrapped = s.gifts.filter(function (x) { return x.status === 'wrapped'; });
+      var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev"' + (wrapped.length ? '' : ' disabled') + '>← Gift</button><button data-ui="tvStep" data-dir="1" id="dkNext"' + (wrapped.length ? '' : ' disabled') + '>' + (g ? 'Gift →' : 'Show First Gift →') + '</button>';
+      if (g && g.status === 'wrapped') {
+        h += '<span class="dk-k">Gift #' + g.num + ' · Bid <b data-dk-bid>' + A.bid + '</b></span>' + btn('−1', 'auctionBid', [-1, 'add'], '', ' id="dkBidMinus"') + btn('+1', 'auctionBid', [1, 'add'], '', ' id="dkBid1"') + btn('+2', 'auctionBid', [2, 'add'], '', ' id="dkBid2"') + btn('+5', 'auctionBid', [5, 'add'], '', ' id="dkBid5"');
+        h += '<select data-change="auctionSetLeader" id="dkLeader" aria-label="Leading bidder">' + playerOptions(s, A.leaderId, function (p) { return !E.giftOf(s, p.id); }, 'Leading bidder…') + '</select>';
+        h += '<input id="tvContents" class="dk-text" placeholder="What\'s inside?" aria-label="Unwrapped gift name">' + uiBtn('SOLD!', 'tvSell', 'gold big', ' id="dkSold"');
+      }
+      return h + uiBtn('Free Leftover', 'tvLeftover', '', ' id="dkLeftover"');
+    },
+    swap: function (s) { return turnDock(s, false); },
+    lastcall: function (s) { return turnDock(s, true); },
+    recap: function () {
+      return uiBtn('New Game', 'tvNewGame', 'danger', ' id="dkNewGame"') + uiBtn('Export Backup', 'export', '', ' id="dkExport"') + btn('Back to Board', 'setPhase', ['welcome'], 'gold', ' id="dkBoard"');
+    }
+  };
+  function turnDock(s, last) {
+    var active = last ? E.lastCallActive(s) : E.swapActive(s), ap = E.player(s, active), idx = last ? s.lastcall.idx : s.swap.idx;
+    var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev"' + (idx > 0 ? '' : ' disabled') + '>← Prev Turn</button>';
+    if (!ap) return h + '<span class="dk-k">' + (last ? 'Last Call is finished' : 'The circle is finished') + '</span>' + btn(last ? 'Recap →' : 'Last Call →', 'setPhase', [last ? 'recap' : 'lastcall'], 'gold');
+    h += '<span class="dk-k">Now: <b>' + esc(ap.name) + '</b> · ' + plural(ap.chips, 'chip') + '</span>';
+    h += popBtn('STEAL (3)', 'steal', 'gold', 'dkSteal');
+    if (!last) h += btn('SHIELD (5)', 'swapAction', ['shield', null, { override: ui.override }], 'ice', ' id="dkShield"');
+    h += btn('PASS', last ? 'lastCallAction' : 'swapAction', ['pass'], '', ' id="dkPass"');
+    return h + '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next turn = pass (→)">Next Turn →</button>';
+  }
+  function popHTML(s, pop) {
+    var h = '<div class="pop-head"><b>' + ({ wagers: 'Team wagers &amp; scoring', guesses: 'Whiteboard price guesses', labels: 'Story labels (shown on TV)', award: 'Award the Center Pot', steal: 'Steal a gift (3 chips → victim)' }[pop] || '') + '</b><button data-ui="tvPop" data-pop="" class="xs" aria-label="Close">✕</button></div>';
+    if (pop === 'wagers') {
+      var key = E.roundKey(s), scoring = s.phase !== 'truths';
+      if (!s.teams.length) return h + '<p class="muted">No teams yet — open Setup.</p>';
+      h += '<div class="pop-grid">' + s.teams.map(function (t) {
+        var r = E.teamResult(s, t.id, key), w = s.l2.wagers[t.id] || 1;
+        return '<div class="pw" style="--tc:' + esc(t.color) + '"><span class="pw-n"><span class="team-dot"></span>' + esc(t.name) + '</span><span class="dk-seg">' + [1, 2, 3, 4, 5].map(function (i) { return btn(String(i), 'setWager', [t.id, i], 'seg-b' + (w === i ? ' on' : ''), r ? ' disabled' : ''); }).join('') + '</span>' +
+          (r ? '<span class="pill ' + (r.win ? 'gold' : 'bad') + '">' + (r.win ? 'WIN +' : 'MISS −') + r.wager + '</span>' : scoring ? btn('Win', 'resolveTeam', [t.id, true], 'win xs') + btn('Miss', 'resolveTeam', [t.id, false], 'lose xs') : '') + '</div>';
+      }).join('') + '</div>';
+    } else if (pop === 'guesses') {
+      if (!s.price.currentId) return h + '<p class="muted">Deal an item first.</p>';
+      h += '<div class="pop-grid">' + s.teams.map(function (t) {
+        var g = s.price.guesses[t.id];
+        return '<label class="pw" style="--tc:' + esc(t.color) + '"><span class="pw-n"><span class="team-dot"></span>' + esc(t.name) + '</span><span class="dollar">$<input class="dk-guess" inputmode="decimal" value="' + (g != null ? g : '') + '" data-change="priceSetGuess" data-id="' + t.id + '" placeholder="0.00" aria-label="' + esc(t.name) + ' guess"' + (s.price.revealed ? ' disabled' : '') + '></span></label>';
+      }).join('') + '</div><p class="muted">Type each team\'s whiteboard number, then press Reveal Price. Closest without going over lights up — over is BUST.</p>';
+    } else if (pop === 'labels') {
+      h += '<div class="pop-grid">' + [0, 1, 2].map(function (i) { return '<input class="dk-text" placeholder="#' + (i + 1) + ' e.g. The 1978 blizzard" value="' + esc(s.truths.labels[i]) + '" maxlength="40" data-live="truthsSetLabel" data-id="' + i + '" aria-label="Memory ' + (i + 1) + ' label">'; }).join('') + '</div>';
+    } else if (pop === 'award') {
+      var sug = E.lcrSuggestWinner(s);
+      h += '<div class="pop-list">' + s.players.map(function (p) { return '<button data-ui="tvAward" data-pid="' + p.id + '" class="' + (p.id === sug ? 'gold' : '') + '">' + esc(p.name) + ' <small>' + (s.lcr.inPlay[p.id] || 0) + ' in front</small></button>'; }).join('') + '</div>';
+    } else if (pop === 'steal') {
+      var last = s.phase === 'lastcall', active = last ? E.lastCallActive(s) : E.swapActive(s);
+      h += '<div class="pop-list">' + s.players.filter(function (p) { return p.id !== active && E.giftOf(s, p.id); }).map(function (p) {
+        var g = E.giftOf(s, p.id), c = E.canSteal(s, active, p.id), dis = !c.ok && !(c.chips && ui.override);
+        return '<button class="tgt' + (g.frozen ? ' frozen' : '') + '" data-act="' + (last ? 'lastCallAction' : 'swapAction') + '" data-args="' + args(['steal', p.id, { override: ui.override }]) + '"' + (dis ? ' disabled title="' + esc(c.why) + '"' : '') + '><b>#' + g.num + ' ' + esc(g.contents || 'Gift') + '</b> <small>' + esc(p.name) + (g.frozen ? ' · FROZEN' : '') + '</small></button>';
+      }).join('') + '</div><label class="chk"><input type="checkbox" data-ui-change="override" ' + (ui.override ? 'checked' : '') + '> host override (chips differ)</label>';
+    }
+    return h;
+  }
+  function dockHTML(s, mode) {
+    if (tvui.popPhase !== s.phase) { tvui.pop = null; tvui.popPhase = s.phase; }
+    var hidden = !!ui.dockHidden, i = E.PHASES.indexOf(s.phase);
+    var tog = '<button data-ui="dockToggle" class="gm-handle dock-toggle" id="dkToggle" title="Show / hide the control bar (H)" aria-expanded="' + !hidden + '">' + (hidden ? 'Controls ▴' : 'Hide Bar ▾') + '</button>';
+    if (hidden) return tog;
+    var h = '<div class="dock-body gm-body">';
+    h += '<div class="dock-row dock-ctx"><div class="dock-grp dock-phase">' + btn('◀', 'setPhase', [E.PHASES[Math.max(0, i - 1)]], 'dk-ic', ' aria-label="Previous round"' + (i > 0 ? '' : ' disabled')) +
+      '<select data-ui-change="tvPhase" id="dkPhase" aria-label="Round">' + PHASE_NAV.map(function (p) { return '<option value="' + p[0] + '"' + (p[0] === s.phase ? ' selected' : '') + '>' + p[1] + '</option>'; }).join('') + '</select>' +
+      btn('▶', 'setPhase', [E.PHASES[Math.min(E.PHASES.length - 1, i + 1)]], 'dk-ic', ' aria-label="Next round"' + (i < E.PHASES.length - 1 ? '' : ' disabled')) + '</div>';
+    h += '<div class="dock-grp dock-actions">' + (DOCK[s.phase] || DOCK.welcome)(s) + '</div></div>';
+    h += '<div class="dock-row dock-tools"><div class="dock-grp dock-timer"><input id="tvTime" class="dk-time" inputmode="numeric" placeholder="0:45" aria-label="Timer — type seconds or m:ss, then Enter">' + uiBtn('Set', 'tvTimeSet', '', ' id="dkTimeSet"') +
+      (s.timer.running ? btn('Pause', 'timerPause', null, '', ' id="dkPause" title="Space"') : btn('Start', 'timerStart', null, 'go', ' id="dkStart" title="Space"')) + btn('Reset', 'timerReset', null, '', ' id="dkReset"') + btn('+15s', 'timerAdd', [15], '', ' id="dkPlus"') + btn('−10s', 'timerAdd', [-10], '', ' id="dkMinus"') +
+      [30, 45, 60, 90].map(function (p) { return '<button data-ui="tvPreset" data-secs="' + p + '" class="preset" id="dkPre' + p + '">' + p + 's</button>'; }).join('') + '</div>';
+    h += '<div class="dock-grp dock-sys">' + uiBtn('Rules <kbd>R</kbd>', 'tvRules', '', ' id="dkRules"') + btn(s.settings.muted ? 'Sound Off' : 'Sound On', 'setMuted', [!s.settings.muted]) + btn(s.settings.snow ? 'Snow On' : 'Snow Off', 'setSnow', [!s.settings.snow]) +
+      btn(s.settings.scenes !== false ? 'Scenes On' : 'Scenes Off', 'setScenes', [s.settings.scenes === false], '', ' id="dkScenes"') + uiBtn('Undo', 'undo', '', store.canUndo() ? '' : ' disabled') + uiBtn('Setup', 'tvDrawer', '', ' id="dkSetup"') +
+      (mode === 'tv' ? uiBtn('Host Console', 'tvHost', '', ' id="dkHost"') : uiBtn('Exit Presentation', 'present', '', ' id="dkExit"')) + tog + '</div></div>';
+    if (tvui.pop) h += '<div class="dock-pop" data-pop="' + tvui.pop + '">' + popHTML(s, tvui.pop) + '</div>';
+    return h + '</div>';
+  }
+  function drawerHTML(s) {
+    return '<div class="drawer-head"><b>Setup · Players, Teams &amp; Gifts</b><button data-ui="tvDrawer" id="dkDrawerClose" aria-label="Close setup">Close ✕</button></div><div class="drawer-body panel">' + PANELS.lobby(s) + '</div>';
+  }
+  function tvStep(dir) {
+    var s = S(), p = s.phase;
+    if (p === 'trivia') return dir < 0 ? act('triviaPrev') : act('triviaForward');
+    if (p === 'price') return dir < 0 ? act('pricePrev') : act('priceForward', ui.priceDecade && ui.priceDecade !== 'all' ? ui.priceDecade : undefined);
+    if (p === 'truths') return act('truthsStep', dir);
+    if (p === 'auction') return act('auctionStep', dir);
+    if (p === 'swap' || p === 'lastcall') return act('turnStep', dir);
+    if (p === 'lcr' && dir > 0) return act('lcrNextRoller');
+  }
+  function showQuestion() { if (act('triviaShowQuestion') && !S().timer.running) act('timerSet', 45, 'Confer & Write'); }
+  function tvPrimary() {
+    var s = S();
+    if (s.phase === 'trivia') {
+      if (!s.trivia.currentId) return act('triviaForward');
+      var st = E.triviaStage(s);
+      if (st === 'wager') return showQuestion();
+      if (st === 'question') return act('triviaReveal');
+      return act('triviaForward');
+    }
+    if (s.phase === 'price') {
+      if (!s.price.currentId || s.price.revealed) return tvStep(1);
+      return act('priceReveal');
+    }
+  }
+  // Keyboard on the TV (and in Presentation Mode). Ignored while typing in a field.
+  function tvKey(ev) {
+    var tg = ev.target || {}, tag = tg.tagName || '';
+    if (tg.id === 'tvTime' && ev.key === 'Enter') { ev.preventDefault(); UI.tvTimeSet(); return true; }
+    if (/INPUT|TEXTAREA|SELECT/.test(tag) || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+    var k = ev.key;
+    if (k === ' ' || k === 'Spacebar') { ev.preventDefault(); act(S().timer.running ? 'timerPause' : 'timerStart'); return true; }
+    if (k === 'ArrowLeft' || k === 'ArrowRight') { ev.preventDefault(); tvStep(k === 'ArrowLeft' ? -1 : 1); return true; }
+    if (k === 'Enter') { ev.preventDefault(); tvPrimary(); return true; }
+    if (k === 'h' || k === 'H') { ev.preventDefault(); UI.dockToggle(); return true; }
+    if ((k === 'r' || k === 'R') && IS_TV) { ev.preventDefault(); UI.tvRules(); return true; }
+    if (k === 'Escape' && (tvui.pop || tvui.drawer)) { tvui.pop = null; tvui.drawer = false; render(); return true; }
+    if (k === 'Escape' && IS_TV && S().tv.overlay) { act('setOverlay', null); return true; }
+    return false;
+  }
+  var TV_UI = {
+    dockToggle: function () { ui.dockHidden = !ui.dockHidden; ui.gmCollapsed = ui.dockHidden; render(); },
+    tvPop: function (el) { var p = el.getAttribute('data-pop'); tvui.pop = !p || tvui.pop === p ? null : p; tvui.popPhase = S().phase; render(); },
+    tvDrawer: function () { tvui.drawer = !tvui.drawer; render(); },
+    tvHost: function () { location.href = location.pathname + (params.has('nosw') ? '?nosw=1' : ''); },
+    tvMode: function () { location.href = location.pathname + '?view=tv' + (params.has('nosw') ? '&nosw=1' : ''); },
+    tvTimeSet: function () {
+      var el = document.getElementById('tvTime'), secs = parseTime(el && el.value);
+      if (!secs || secs > 3600) { showToast('Type seconds (45) or minutes:seconds (1:30), up to 60:00', true); return; }
+      if (el) el.value = '';
+      act('timerSet', secs, S().timer.label && !/^Custom/.test(S().timer.label) ? S().timer.label : 'Timer');
+    },
+    tvPreset: function (el) { act('timerSet', Number(el.getAttribute('data-secs')), S().timer.label || 'Timer'); },
+    tvStep: function (el) { tvStep(Number(el.getAttribute('data-dir'))); },
+    tvPrimary: function () { tvPrimary(); },
+    showQuestion: function () { showQuestion(); },
+    tvDecade: function (el) { ui.priceDecade = el.getAttribute('data-v'); render(); },
+    tvRevealLie: function (el) { if (act('truthsSetLie', Number(el.getAttribute('data-i')))) act('truthsReveal'); },
+    tvPrompt: function () { var p = D.TRUTH_PROMPTS[Math.floor(Math.random() * D.TRUTH_PROMPTS.length)]; act('truthsPrompt', p, true); },
+    tvSell: function () { var c = document.getElementById('tvContents'); act('auctionSell', { contents: c ? c.value : '', override: ui.override }); },
+    tvLeftover: function () {
+      var s = S(), broke = s.players.filter(function (p) { return p.chips === 0 && !E.giftOf(s, p.id); });
+      if (!broke.length) { showToast('Free leftovers are for 0-chip players without a gift', true); return; }
+      act('autoAssignLeftovers');
+    },
+    tvAward: function (el) { if (act('lcrAwardPot', el.getAttribute('data-pid'))) { tvui.pop = null; render(); } },
+    tvRules: function () { var s = S(); if (s.tv.overlay === 'rules') act('setOverlay', null); else act('showRules', E.defaultRuleCard(s.phase)); },
+    tvNewGame: function () { if (window.confirm('Start a brand-new game? (You can Undo once.)')) { store.reset(); showToast('New game'); } }
+  };
+
   /* ---------- host rendering ---------- */
   // v1.0.1 (QA M2): never rebuild the host DOM while a pointer is down (that swallowed the click on the
   // button being pressed), and keep the focused field, its in-progress text and caret across re-renders.
@@ -553,7 +944,7 @@
     if (!el || el === document.body || !el.getAttribute) return null;
     var keys = ['data-live', 'data-change', 'data-search', 'data-ui-change'];
     for (var i = 0; i < keys.length; i++) if (el.hasAttribute(keys[i])) return '[' + keys[i] + '="' + el.getAttribute(keys[i]) + '"]' + (el.hasAttribute('data-id') ? '[data-id="' + el.getAttribute('data-id') + '"]' : '');
-    return el.id ? '#' + el.id : null;
+    return el.id && /INPUT|TEXTAREA|SELECT/.test(el.tagName) ? '#' + el.id : null;
   }
   function refreshPreview() {
     if (ui.present) { var ps = document.getElementById('presentStage'); if (ps) { ps.innerHTML = renderTV(store.publicView()); fitTV(ps); } }
@@ -564,6 +955,7 @@
     if (ui.pointerDown && Date.now() - (ui.pointerAt || 0) < 3000) { ui.pendingRender = true; setTimeout(function () { if (ui.pendingRender) render(); }, 3050); return; }
     ui.pointerDown = false;
     ui.pendingRender = false;
+    if (IS_TV) return tvRenderNow();
     var s = S();
     var keepScroll = window.scrollY;
     var fEl = document.activeElement, fKey = focusKey(fEl), fVal = null, fSel = null;
@@ -579,6 +971,8 @@
     if (ui.rulesOpen) h += rulesModal(s);
     h += '<div id="hostToast" class="host-toast"></div>';
     $app.innerHTML = h;
+    document.body.classList.toggle('dock-hidden', !!(ui.present && ui.dockHidden));
+    setDockH(ui.present ? document.getElementById('presentDock') : null);
     refreshPreview();
     if (fKey) {
       var nEl = null; try { nEl = $app.querySelector(fKey); } catch (e) { nEl = null; }
@@ -597,11 +991,13 @@
     return '<header class="host-head"><div class="hh-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><b>The Seated Holiday Heist</b><small>Game Master Controls</small></div></div>' +
       '<div class="hh-tools">' +
       '<button class="gold" data-ui="launchTV" title="Open the TV display window">' + ICON.tv + '<span>Launch TV Display</span></button>' +
+      '<button data-ui="tvMode" id="tvModeBtn" title="Run everything from one TV screen (controls on the TV)"><span>TV Mode (Single Screen)</span></button>' +
       '<button data-ui="rules" title="Rules Cards (R)" id="rulesBtn">' + ICON.book + '<span>Rules Cards</span><kbd>R</kbd></button>' +
       '<button data-ui="present" class="' + (ui.present ? 'on' : '') + '" title="Single-screen presentation mode (P)"><span>' + (ui.present ? 'Exit Presentation' : 'Presentation Mode') + '</span></button>' +
       '<button data-ui="undo" ' + (store.canUndo() ? '' : 'disabled') + ' title="Undo (Ctrl+Z)"><span>Undo</span></button>' +
       '<button data-act="setMuted" data-args="' + args([!s.settings.muted]) + '" title="Sound effects" aria-pressed="' + !s.settings.muted + '"><span>' + (s.settings.muted ? 'Sound Off' : 'Sound On') + '</span></button>' +
       '<button data-act="setSnow" data-args="' + args([!s.settings.snow]) + '" title="Falling snow on TV"><span>' + (s.settings.snow ? 'Snow On' : 'Snow Off') + '</span></button>' +
+      '<button data-act="setScenes" data-args="' + args([s.settings.scenes === false]) + '" id="scenesBtn" title="Festive backdrop scenes on TV"><span>' + (s.settings.scenes !== false ? 'Scenes On' : 'Scenes Off') + '</span></button>' +
       '<div class="menu-wrap"><button data-ui="menu" aria-expanded="' + ui.menu + '"><span>Backup ▾</span></button>' + (ui.menu ? '<div class="menu"><button data-ui="export">Export JSON backup</button><label class="filebtn">Import JSON backup<input type="file" accept="application/json,.json" data-ui-change="import"></label><button data-ui="reset" class="danger">Reset Game…</button></div>' : '') + '</div>' +
       '</div></header>';
   }
@@ -643,19 +1039,11 @@
       '<button data-ui="closeRules" id="closeRules">Close (Esc)</button></div></div>';
   }
   function presentHTML(s) {
-    var rev = '';
-    if (s.phase === 'trivia' && s.trivia.currentId) rev = s.trivia.revealed ? btn('Next Question', 'triviaNext', null) : btn('Reveal Answer', 'triviaReveal', null, 'gold');
-    if (s.phase === 'price' && s.price.currentId) rev = s.price.revealed ? btn('Next Item', 'priceNext', null) : btn('Reveal Price', 'priceReveal', null, 'gold');
-    if (s.phase === 'truths' && s.truths.teamId && s.truths.lieIdx != null && !s.truths.revealed) rev = btn('Reveal Lie', 'truthsReveal', null, 'gold');
-    var i = E.PHASES.indexOf(s.phase);
-    return '<div class="present-stage" id="presentStage"></div><div class="gm-bar' + (ui.gmCollapsed ? ' collapsed' : '') + '">' +
-      '<button data-ui="gmToggle" class="gm-handle" title="Show / hide Game Master bar">GM ' + (ui.gmCollapsed ? '▴' : '▾') + '</button>' +
-      '<div class="gm-body">' + (i > 0 ? btn('◀ ' + PHASE_NAV[i - 1][1], 'setPhase', [E.PHASES[i - 1]]) : '') +
-      (s.timer.running ? btn('Pause', 'timerPause') : btn('Start', 'timerStart', null, 'go')) + btn('Reset', 'timerReset') + btn('+15s', 'timerAdd', [15]) +
-      (PRESETS[s.phase] || []).slice(0, 2).map(function (p) { return btn(p[0] + 's', 'timerSet', [p[0], p[1]], 'preset'); }).join('') + rev +
-      '<button data-ui="rules">Rules</button>' + (i < E.PHASES.length - 1 ? btn(PHASE_NAV[i + 1][1] + ' ▶', 'setPhase', [E.PHASES[i + 1]]) : '') +
-      '<button data-ui="present">Exit</button></div></div>';
+    // v1.1.0: Presentation Mode uses the same single-screen control dock as ?view=tv
+    return '<div class="present-stage" id="presentStage"></div><div class="tv-dock present-dock gm-bar' + (ui.dockHidden ? ' collapsed' : '') + '" id="presentDock">' + dockHTML(s, 'present') + '</div>' +
+      (tvui.drawer ? '<aside class="tv-drawer" id="tvDrawer">' + drawerHTML(s) + '</aside>' : '');
   }
+
 
   /* ---------- phase panels (host) ---------- */
   function playerOptions(s, sel, filter, placeholder) {
@@ -755,6 +1143,7 @@
       var all = D.TRIVIA.concat(s.trivia.custom);
       var h = '<h2>Level 2A · Christmas Trivia <small>' + s.trivia.used.length + ' of ' + all.length + ' used</small></h2>';
       h += '<div class="row"><select data-change="setEraFilter"><option value="all">Balanced mix (all eras)</option>' + Object.keys(D.ERAS).map(function (k) { return '<option value="' + k + '"' + (s.trivia.eraFilter === k ? ' selected' : '') + '>' + D.ERAS[k].label + '</option>'; }).join('') + (s.trivia.custom.length ? '<option value="custom"' + (s.trivia.eraFilter === 'custom' ? ' selected' : '') + '>Family (custom)</option>' : '') + '</select>' +
+        btn('← Prev', 'triviaPrev', null, '', ' id="prevTrivia"' + (s.trivia.used.indexOf(s.trivia.currentId) > 0 ? '' : ' disabled')) + btn('Next →', 'triviaForward', null, '', ' id="fwdTrivia"') +
         btn('Deal next question', 'triviaNext', null, 'gold', ' id="dealTrivia"') +
         '</div>' + picker('trivPick', 'triviaSelect', 'Search ' + all.length + ' questions…', groupsOf(all, function (x) { return D.ERAS[x.era] ? D.ERAS[x.era].label : 'Family (custom)'; }), function (x) { return x.id; }, function (x) { return x.q; }, s.trivia.used, q && q.id) + leftCounts(all, s.trivia.used, function (x) { return D.ERAS[x.era] ? D.ERAS[x.era].short : 'Family'; });
       if (q) {
@@ -762,8 +1151,11 @@
           (q.choices ? '<div class="hc-choices">' + q.choices.map(function (c, i) { return '<span>' + 'ABCD'[i] + '. ' + esc(c) + '</span>'; }).join('') + '</div>' : '') +
           '<div class="hc-a"><small>Answer</small><b>' + esc(q.a) + '</b></div>' + (q.fact ? '<div class="hc-fact">' + esc(q.fact) + '</div>' : '') +
           '<div class="hc-src">Source: ' + esc(q.source) + (q.url ? ' · <a href="' + esc(q.url) + '" target="_blank" rel="noopener">link</a>' : '') + '</div>' +
-          '<div class="row">' + (s.trivia.revealed ? btn('Hide answer on TV', 'triviaHide') : btn('Reveal Answer on TV', 'triviaReveal', null, 'gold', ' id="revealTrivia"')) + '</div></div>';
-      } else h += '<p class="muted">Deal a question — the TV shows only the question, era badge and timer until you click Reveal.</p>';
+          '<div class="row stage-row"><span class="pill stage-pill">TV: ' + ({ wager: 'Stage 1 · Era &amp; category (wagers)', question: 'Stage 2 · Question shown', answer: 'Stage 3 · Answer revealed' })[E.triviaStage(s)] + '</span>' +
+          (E.triviaStage(s) === 'wager' ? '<button data-ui="showQuestion" class="gold" id="showQuestion">Show Question →</button>' :
+            E.triviaStage(s) === 'question' ? btn('Reveal Answer on TV', 'triviaReveal', null, 'gold', ' id="revealTrivia"') + btn('Hide Question', 'triviaHideQuestion', null, '', ' id="hideQuestion"') :
+            btn('Next Question →', 'triviaForward', null, 'gold', ' id="nextTrivia"') + btn('Hide answer on TV', 'triviaHide')) + '</div></div>';
+      } else h += '<p class="muted">Deal a question — the TV first shows only the era &amp; category (wager time), then the question, and the answer only when you Reveal.</p>';
       h += wagerBlock(s, key);
       h += '<details class="custom-q"><summary>+ Add a custom family trivia question</summary><div class="grid2"><input id="cq" placeholder="Question"><input id="ca" placeholder="Answer"><input id="cf" placeholder="Fun fact (optional)"><input id="cs" placeholder="Source (optional, e.g. Grandma)"></div><button data-ui="addCustom" class="gold">Add question</button></details>';
       h += '<div class="row end">' + btn('Round B: Vintage Price Is Right →', 'setPhase', ['price'], 'gold') + '</div>';
@@ -774,6 +1166,7 @@
       var h = '<h2>Level 2B · Vintage Price Is Right <small>' + s.price.used.length + ' of ' + D.PRICE.length + ' used</small></h2>';
       var decs = ['1950s', '1960s', '1970s', '1980s'];
       h += '<div class="row"><select data-ui-change="priceDecade" aria-label="Decade for Next item"><option value="all">Balanced mix (all decades)</option>' + decs.map(function (d) { return '<option value="' + d + '"' + (ui.priceDecade === d ? ' selected' : '') + '>' + d + ' only</option>'; }).join('') + '</select>' +
+        btn('← Prev', 'pricePrev', null, '', ' id="prevPrice"' + (s.price.used.indexOf(s.price.currentId) > 0 ? '' : ' disabled')) + btn('Next →', 'priceForward', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, '', ' id="fwdPrice"') +
         btn('Next item', 'priceNext', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, 'gold', ' id="nextPrice"') + '</div>' +
         picker('pricePick', 'priceSelect', 'Search ' + D.PRICE.length + ' items…', groupsOf(D.PRICE, function (x) { return x.decade; }), function (x) { return x.id; }, function (x) { return x.year + ' · ' + x.name; }, s.price.used, it && it.id) + leftCounts(D.PRICE, s.price.used, function (x) { return x.decade; });
       if (it) {
@@ -906,7 +1299,7 @@
     closeRules: closeRules,
     rulesCard: function (el) { ui.rulesCard = el.getAttribute('data-card'); act('showRules', ui.rulesCard); },
     present: function () { ui.present = !ui.present; document.body.classList.toggle('presenting', ui.present); render(); },
-    gmToggle: function () { ui.gmCollapsed = !ui.gmCollapsed; render(); },
+    gmToggle: function () { TV_UI.dockToggle(); },
     undo: function () { if (store.undo()) showToast('Undone'); },
     menu: function () { ui.menu = !ui.menu; render(); },
     export: function () {
@@ -931,7 +1324,9 @@
     randPrompt: function () { var p = D.TRUTH_PROMPTS[Math.floor(Math.random() * D.TRUTH_PROMPTS.length)]; act('truthsPrompt', p, false); },
     sell: function () { var c = document.getElementById('contents'); act('auctionSell', { contents: c ? c.value : '', override: ui.override }); }
   };
+  Object.keys(TV_UI).forEach(function (k) { UI[k] = TV_UI[k]; });
   var UI_CHANGE = {
+    tvPhase: function (el) { if (el.value) act('setPhase', el.value); },
     import: function (el) {
       var f = el.files && el.files[0]; if (!f) return;
       var r = new FileReader();
@@ -981,9 +1376,10 @@
       CHANGE_MAP[k](el.getAttribute('data-id'), el.value, el);
     });
     document.addEventListener('keydown', function (ev) {
+      if ((IS_TV || ui.present) && tvKey(ev)) return;
       var typing = /INPUT|TEXTAREA|SELECT/.test((ev.target || {}).tagName || '');
       if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && !typing) { ev.preventDefault(); UI.undo(); return; }
-      if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || IS_TV) return;
       if (ev.key === 'r' || ev.key === 'R') { ev.preventDefault(); UI.rules(); }
       else if (ev.key === 'Escape') { if (ui.rulesOpen) closeRules(); else if (S().tv.overlay) act('setOverlay', null); else if (ui.present) UI.present(); }
       else if (ev.key === ' ') { ev.preventDefault(); act(S().timer.running ? 'timerPause' : 'timerStart'); }

@@ -50,6 +50,10 @@ test('Host ↔ TV live sync (BroadcastChannel + localStorage) and zero spoilers 
   await host.getByRole('tab', { name: '2A Trivia' }).click();
   await host.locator('select[data-change="triviaSelect"]').selectOption('m02');
   const q = D.TRIVIA.find((x) => x.id === 'm02');
+  // v1.1.0 stage 1: era + category only (Final-Jeopardy wager screen) — no question, no answer
+  await expect(tv.locator('.jp-cat')).toHaveText(q.topic);
+  expect(await tvHTML(tv)).not.toContain(q.q);
+  await host.locator('#showQuestion').click();
   await expect(tv.locator('.q-text')).toHaveText(q.q);
   await expect(host.locator('.hc-a b')).toHaveText(q.a); // host sees the answer privately
   for (const leak of ['candy corns', q.source, 'Partial credit']) expect(await tvHTML(tv)).not.toContain(leak);
@@ -215,6 +219,9 @@ test('End-to-end playthrough: Welcome → LCR → Trivia → Price → Truths �
   // ---- Level 2A Trivia
   await host.getByRole('button', { name: 'Start Level 2A: Trivia →' }).click();
   await host.locator('#dealTrivia').click();
+  await expect(tv.locator('.jp-board')).toBeVisible();
+  await host.locator('#showQuestion').click();
+  await expect(tv.locator('.q-text')).toBeVisible();
   st = await state(host);
   const t0 = st.teams[0], t1 = st.teams[1];
   const chips0 = st.teams.map((t) => t.memberIds.reduce((a, id) => a + st.players.find((p) => p.id === id).chips, 0));
@@ -319,6 +326,9 @@ test('Presentation (single-screen) mode hides spoilers; Undo (Ctrl+Z), persisten
   await host.locator('select[data-change="triviaSelect"]').selectOption('c13');
   await host.locator('body').press('p');
   await expect(host.locator('.present-stage .tv-stage')).toBeVisible();
+  await expect(host.locator('.present-stage .jp-board')).toBeVisible();
+  await host.locator('.gm-bar').getByRole('button', { name: 'Show Question' }).click();
+  await expect(host.locator('.present-stage .q-text')).toBeVisible();
   await expect(host.locator('.gm-bar')).toBeVisible();
   const visible = await host.locator('body').innerText();
   expect(visible).not.toContain('Bing Crosby');
@@ -417,6 +427,9 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
     expect(visible).toBeGreaterThan(2); expect(visible).toBeLessThan(150);
     const firstHit = await host.locator('#trivPick option[value]:not([value=""]):not([hidden])').first().getAttribute('value');
     await host.locator('#trivPick').selectOption(firstHit);
+    await expect(tv.locator('.jp-board')).toBeVisible();
+    expect(await tv.locator('.phase-trivia').innerText()).not.toContain(D.TRIVIA.find((x) => x.id === firstHit).q);
+    await host.locator('#showQuestion').click();
     await expect(tv.locator('.phase-trivia')).toContainText(/Grinch/i);
     await expect(search).toHaveValue('grinch'); // survives the re-render
     await search.fill('zzzz-no-such-question');
@@ -451,12 +464,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-0-1) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-1-0) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-0-1'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-0-1')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-1-0'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-1-0')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -487,7 +500,7 @@ async function seatOverlaps(tv) {
       }
     }
     const minFont = Math.min(...[...document.querySelectorAll('#tvWrap .circle .seat b')].map((b) => parseFloat(getComputedStyle(b).fontSize)));
-    return { count: seats.length, hits, outside, minFont };
+    return { count: seats.length, hits, outside, minFont, stageW: stage.width };
   });
 }
 
@@ -505,7 +518,8 @@ for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]
       const r = await seatOverlaps(tv);
       expect(r.hits, 'overlapping seats: ' + r.hits.join(', ')).toEqual([]);
       expect(r.outside, 'seats outside the 16:9 stage').toEqual([]);
-      expect(r.minFont, 'seat names stay legible').toBeGreaterThanOrEqual(size.width >= 1920 ? 11 : 8);
+      // v1.1.0: the control dock now shares the screen, so legibility is judged relative to the stage width
+      expect(r.minFont / r.stageW, 'seat names stay legible').toBeGreaterThanOrEqual(0.006);
       if (n === 12 && size.width === 1280) await tv.screenshot({ path: path.join(SCREENS_101, 'lcr-12p-tv-1280x720.png') });
       if (n === 16) await tv.screenshot({ path: path.join(SCREENS_101, `lcr-16p-tv-${size.width}x${size.height}.png`) });
       // the host's small TV preview uses the same measured ring
@@ -633,3 +647,385 @@ test('M3: host override Steal/Shield in the UI never inflates the chip total', a
   expect(s1.players.find((p) => p.id === actor).chips).toBe(0);
   await expect(host.locator('.log, .host-side').first()).toContainText('short');
 });
+
+/* ======================= v1.1.0: single-screen TV operation (no Host window) ======================= */
+const SCREENS_110 = path.join(SCREENS, 'v1_1_0');
+fs.mkdirSync(SCREENS_110, { recursive: true });
+async function soloTV(context, size = { width: 1280, height: 720 }) {
+  const tv = await context.newPage(); watch(tv, 'tv-solo');
+  await tv.setViewportSize(size);
+  await tv.goto('/?view=tv&nosw=1');
+  await tv.evaluate(() => localStorage.clear()); await tv.reload();
+  await expect(tv.locator('#tvDock .dock-body')).toBeVisible();
+  expect(context.pages().length, 'no separate Host window').toBe(1);
+  return tv;
+}
+async function soloSetup(tv) {
+  await tv.locator('#dkStartGame').click();
+  await expect(tv.locator('.phase-lobby')).toBeVisible();
+  await tv.locator('#tvDock').getByRole('button', { name: 'Load sample 12-player family' }).click();
+  await expect.poll(async () => (await state(tv)).players.length).toBe(12);
+}
+const goPhase = (tv, ph) => tv.locator('#dkPhase').selectOption(ph);
+const tvNum = (tv) => tv.locator('#tvWrap [data-tnum]').innerText();
+
+test('v1.1.0 TV-only: type a time (75 / 1:15) → Set → Start → +15s → Pause → Reset, presets and Space', async ({ context }) => {
+  const tv = await soloTV(context);
+  await tv.locator('#tvTime').fill('75'); await tv.locator('#dkTimeSet').click();
+  await expect.poll(async () => (await state(tv)).timer.duration).toBe(75);
+  await expect.poll(() => tvNum(tv)).toBe('1:15');
+  await tv.locator('#tvTime').fill('1:30'); await tv.locator('#tvTime').press('Enter');
+  await expect.poll(async () => (await state(tv)).timer.duration).toBe(90);
+  await tv.locator('#tvTime').fill('1:15'); await tv.locator('#tvTime').press('Enter');
+  await expect.poll(async () => (await state(tv)).timer.duration).toBe(75);
+  await tv.locator('#dkStart').click();
+  await expect.poll(async () => (await state(tv)).timer.running).toBe(true);
+  await tv.locator('#dkPlus').click();
+  const sec = await tv.evaluate(() => window.HeistEngine.timerState(window.__heist.store.getState().timer, Date.now()).sec);
+  expect(sec).toBeGreaterThan(80); expect(sec).toBeLessThanOrEqual(90);
+  await tv.locator('#dkPause').click();
+  await expect.poll(async () => (await state(tv)).timer.running).toBe(false);
+  await tv.locator('#dkReset').click();
+  const t = (await state(tv)).timer;
+  expect(t.running).toBe(false); expect(t.remaining).toBe(t.duration * 1000);
+  await expect.poll(() => tvNum(tv)).toBe(Math.floor(t.duration / 60) + ':' + String(t.duration % 60).padStart(2, '0'));
+  await tv.locator('#dkMinus').click();
+  expect((await state(tv)).timer.remaining).toBe((t.duration - 10) * 1000);
+  for (const p of [30, 45, 60, 90]) { await tv.locator('#dkPre' + p).click(); await expect.poll(async () => (await state(tv)).timer.duration).toBe(p); }
+  await tv.locator('#tvTime').fill('banana'); await tv.locator('#dkTimeSet').click();
+  await expect(tv.locator('#hostToast')).toContainText('Type seconds');
+  expect((await state(tv)).timer.duration).toBe(90);
+  // keyboard: Space toggles even right after clicking a dock button
+  await tv.locator('#tvArea').click({ position: { x: 20, y: 300 } });
+  await tv.keyboard.press('Space'); await expect.poll(async () => (await state(tv)).timer.running).toBe(true);
+  await tv.keyboard.press('Space'); await expect.poll(async () => (await state(tv)).timer.running).toBe(false);
+});
+
+test('v1.1.0 TV-only Trivia: Final-Jeopardy stages, Next → Prev → Next, answer hidden until Reveal', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  await goPhase(tv, 'trivia');
+  await expect(tv.locator('#dkPrimary')).toHaveText('Deal First Question →');
+  await tv.locator('#dkPrimary').click();
+  let st = await state(tv); const q1 = D.TRIVIA.find((x) => x.id === st.trivia.currentId);
+  // Stage 1: era + category only
+  await expect(tv.locator('.jp-cat')).toHaveText(q1.topic);
+  await expect(tv.locator('.jp-era')).toHaveText(D.ERAS[q1.era].label);
+  for (const leak of [q1.q, q1.a, q1.source]) expect(await tvHTML(tv)).not.toContain(leak);
+  await expect(tv.locator('#dkPrimary')).toHaveText('Show Question →');
+  await tv.waitForTimeout(700); await tv.mouse.move(640, 120);
+  await tv.screenshot({ path: path.join(SCREENS_110, 'tv-controls-trivia-wager-1280x720.png') });
+  // Next → Prev → Next across dealt history
+  await tv.locator('#dkNext').click();
+  const q2id = (await state(tv)).trivia.currentId; expect(q2id).not.toBe(q1.id);
+  await tv.locator('#dkPrev').click();
+  expect((await state(tv)).trivia.currentId).toBe(q1.id);
+  await expect(tv.locator('#dkPrev')).toBeDisabled();
+  await tv.locator('#dkNext').click();
+  st = await state(tv); expect(st.trivia.currentId).toBe(q2id); expect(st.trivia.used.length).toBe(2);
+  const q2 = D.TRIVIA.find((x) => x.id === q2id);
+  // lock in a wager from the TV
+  await tv.locator('#dkWagers').click();
+  await tv.locator('.dock-pop .pw').nth(0).getByRole('button', { name: '4', exact: true }).click();
+  expect((await state(tv)).l2.wagers[st.teams[0].id]).toBe(4);
+  await tv.locator('.dock-pop').getByRole('button', { name: 'Close' }).click();
+  // Stage 2 via Enter: question visible, answer + source still hidden; timer readied to 45s
+  await tv.locator('#tvArea').click({ position: { x: 20, y: 300 } });
+  await tv.keyboard.press('Enter');
+  await expect(tv.locator('.q-text')).toHaveText(q2.q);
+  expect((await state(tv)).timer.duration).toBe(45);
+  // (multiple-choice cards legitimately list the right option among the choices, so check the answer slot itself)
+  for (const leak of q2.choices ? [q2.source] : [q2.a, q2.source]) expect(await tvHTML(tv)).not.toContain(leak);
+  await expect(tv.locator('[data-answer]')).toHaveCount(0);
+  await expect(tv.locator('.hidden-ans')).toBeVisible();
+  await expect(tv.locator('#dkPrimary')).toHaveText('Reveal Answer');
+  await tv.waitForTimeout(700); await tv.mouse.move(640, 120);
+  await tv.screenshot({ path: path.join(SCREENS_110, 'tv-controls-trivia-unrevealed-1280x720.png') });
+  // Hide Question (mistake) → back to stage 1, then show again
+  await tv.locator('#dkStepBack').click(); await expect(tv.locator('.jp-board')).toBeVisible();
+  await tv.locator('#dkPrimary').click(); await expect(tv.locator('.q-text')).toHaveText(q2.q);
+  // Stage 3
+  await tv.locator('#dkPrimary').click();
+  await expect(tv.locator('[data-answer] .ans')).toHaveText(q2.a);
+  await expect(tv.locator('[data-answer] .src')).toContainText(q2.source);
+  await tv.locator('#dkWagers').click();
+  await tv.locator('.dock-pop .pw').nth(0).getByRole('button', { name: 'Win' }).click();
+  await expect(tv.locator('.ts.won')).toHaveCount(1);
+  await tv.locator('#dkWagers').click();
+  await tv.waitForTimeout(700); await tv.mouse.move(640, 120);
+  await tv.screenshot({ path: path.join(SCREENS_110, 'tv-controls-trivia-revealed-1280x720.png') });
+  // arrows: back to q1 (hidden again), forward to q2, then Next Question deals a new one in stage 1
+  await tv.keyboard.press('ArrowLeft');
+  expect((await state(tv)).trivia.currentId).toBe(q1.id); await expect(tv.locator('.jp-board')).toBeVisible();
+  await tv.keyboard.press('ArrowRight');
+  expect((await state(tv)).trivia.currentId).toBe(q2id);
+  await tv.locator('#dkNext').click();
+  st = await state(tv); expect(st.trivia.used.length).toBe(3); expect(st.trivia.stage).toBe('wager');
+  // era filter from the TV
+  await tv.locator('#tvDock').getByRole('button', { name: 'Modern', exact: true }).click();
+  await tv.locator('#dkNext').click();
+  const modernId = (await state(tv)).trivia.currentId;
+  expect(D.TRIVIA.find((x) => x.id === modernId).era).toBe('modern');
+});
+
+test('v1.1.0 TV-only Price Is Right: Next → Prev, type team guesses, Reveal → Closest + BUST', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  await goPhase(tv, 'price');
+  await tv.locator('#dkPrimary').click();
+  const first = (await state(tv)).price.currentId;
+  await tv.locator('#dkNext').click();
+  const second = (await state(tv)).price.currentId; expect(second).not.toBe(first);
+  await tv.locator('#dkPrev').click();
+  expect((await state(tv)).price.currentId).toBe(first);
+  const item = D.PRICE.find((p) => p.id === first);
+  const money = '$' + item.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  await tv.locator('#dkGuesses').click();
+  const guesses = [Math.max(0, item.price - 0.5).toFixed(2), (item.price + 5).toFixed(2), Math.max(0, item.price * 0.3).toFixed(2), ''];
+  const inputs = tv.locator('.dock-pop input.dk-guess');
+  for (let i = 0; i < 3; i++) { await inputs.nth(i).fill(guesses[i]); await inputs.nth(i).press('Tab'); }
+  await expect.poll(async () => Object.keys((await state(tv)).price.guesses).length).toBe(3);
+  expect(await tvHTML(tv)).not.toContain(money); expect(await tvHTML(tv)).not.toContain(item.source);
+  await expect(tv.locator('.ts-guess').nth(1)).toHaveText('$' + Number(guesses[1]).toLocaleString('en-US', { minimumFractionDigits: 2 }));
+  await tv.locator('#dkGuesses').click();
+  await tv.locator('#tvArea').click({ position: { x: 20, y: 300 } });
+  await tv.keyboard.press('Enter'); // Reveal Price
+  await expect(tv.locator('[data-price] b')).toHaveText(money);
+  await expect(tv.locator('.ts.winner')).toHaveCount(1);
+  await expect(tv.locator('.ts.bust')).toHaveCount(1);
+  await expect(tv.locator('.ts.winner .ts-res')).toHaveText('CLOSEST!');
+  await expect(tv.locator('.ts.bust .ts-res')).toHaveText('BUST');
+  await tv.waitForTimeout(700); await tv.mouse.move(640, 120);
+  await tv.screenshot({ path: path.join(SCREENS_110, 'tv-controls-price-1280x720.png') });
+  // going forward and back keeps the guesses but hides the price again
+  await tv.locator('#dkNext').click(); await tv.locator('#dkPrev').click();
+  expect(Object.keys((await state(tv)).price.guesses).length).toBe(3);
+  expect(await tvHTML(tv)).not.toContain(money);
+  // decade filter
+  await tv.locator('#tvDock').getByRole('button', { name: '70s', exact: true }).click();
+  await tv.locator('#dkNext').click(); await tv.locator('#dkNext').click();
+  const seventiesId = (await state(tv)).price.currentId;
+  expect(D.PRICE.find((p) => p.id === seventiesId).decade).toBe('1970s');
+});
+
+test('v1.1.0 TV-only Level 1 dice, Two Truths, Auction (bid + SOLD) and Steal & Shield', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  // ---- LCR
+  await goPhase(tv, 'lcr');
+  await expect(tv.locator('.circle .seat')).toHaveCount(12);
+  await tv.locator('#dkPot3').click(); await tv.locator('#dkPot1').click(); await tv.locator('#dkPotMinus').click();
+  await expect(tv.locator('[data-pot]')).toHaveText('3');
+  const r0 = (await state(tv)).lcr.rollerId;
+  await tv.locator('#dkNextRoller').click();
+  expect((await state(tv)).lcr.rollerId).not.toBe(r0);
+  await tv.waitForTimeout(700); await tv.mouse.move(640, 120);
+  await tv.screenshot({ path: path.join(SCREENS_110, 'tv-controls-lcr-1280x720.png') });
+  await tv.locator('#dkAward').click();
+  const winner = (await state(tv)).players[4];
+  await tv.locator('.dock-pop').getByRole('button', { name: new RegExp('^' + winner.name) }).click();
+  let st = await state(tv);
+  expect(st.lcr.winners).toEqual([{ round: 1, pid: winner.id, pot: 3 }]); expect(st.lcr.round).toBe(2); expect(st.lcr.pot).toBe(0);
+  await tv.locator('#tvDock').getByRole('button', { name: 'Round 3', exact: true }).click();
+  expect((await state(tv)).lcr.round).toBe(3);
+  // ---- Two Truths
+  await goPhase(tv, 'truths');
+  await tv.locator('#dkNext').click();
+  st = await state(tv); expect(st.truths.teamId).toBe(st.teams[0].id);
+  await tv.locator('#dkLabels').click();
+  const labs = tv.locator('.dock-pop input[data-live="truthsSetLabel"]');
+  for (const [i, t] of ['Snowed in', 'Met Santa', 'Burned the ham'].entries()) { await labs.nth(i).click(); await labs.nth(i).pressSequentially(t, { delay: 3 }); }
+  await tv.locator('#dkLie2').click();
+  await expect(tv.locator('.mem-l')).toHaveText(['Snowed in', 'Met Santa', 'Burned the ham']);
+  await expect(tv.locator('.mem').nth(1).locator('.mem-tag')).toHaveText('THE LIE');
+  await tv.locator('#dkFooled').click();
+  await expect(tv.locator('.outcome.fooled')).toBeVisible();
+  // ---- Auction
+  await goPhase(tv, 'auction');
+  await tv.locator('#dkNext').click();
+  st = await state(tv); expect(st.auction.giftId).toBeTruthy();
+  await tv.locator('#dkBid1').click(); await tv.locator('#dkBid2').click();
+  await expect(tv.locator('[data-dk-bid]')).toHaveText('3');
+  const buyer = st.players[0];
+  await tv.locator('#dkLeader').selectOption(buyer.id);
+  await tv.locator('#tvContents').fill('Yeti Mug');
+  await tv.locator('#dkSold').click();
+  st = await state(tv);
+  const sold = st.gifts.find((g) => g.ownerId === buyer.id);
+  expect(sold.contents).toBe('Yeti Mug'); expect(sold.soldFor).toBe(3); expect(st.players[0].chips).toBe(buyer.chips - 3);
+  await expect(tv.locator('#tvWrap')).toContainText('SOLD');
+  // give everybody a gift quickly, then Steal & Shield from the TV
+  await tv.evaluate(() => { const s = window.__heist.store; const g = s.getState(); g.players.forEach((p) => { const st2 = s.getState(); if (!st2.gifts.some((x) => x.ownerId === p.id)) { const w = st2.gifts.find((x) => x.status === 'wrapped'); s.dispatch('auctionSelect', w.id); s.dispatch('auctionSetLeader', p.id); s.dispatch('auctionSell', { bid: 0 }); } }); });
+  await goPhase(tv, 'swap');
+  st = await state(tv);
+  const actor = st.swap.order[0], victim = st.players.find((p) => p.id !== actor);
+  await tv.locator('#dkSteal').click();
+  await tv.locator('.dock-pop button.tgt').filter({ hasText: victim.name }).first().click();
+  st = await state(tv); expect(st.swap.lastAction.type).toBe('steal'); expect(st.swap.idx).toBe(1);
+  await tv.locator('#dkShield').click();
+  st = await state(tv); expect(st.swap.lastAction.type).toBe('shield'); expect(st.bank).toBeGreaterThanOrEqual(5);
+  await expect(tv.locator('.gb.frozen')).toHaveCount(1);
+  await tv.locator('#dkPass').click(); expect((await state(tv)).swap.idx).toBe(3);
+  await tv.locator('#dkPrev').click(); expect((await state(tv)).swap.idx).toBe(2);
+  await tv.keyboard.press('ArrowRight'); expect((await state(tv)).swap.idx).toBe(3);
+});
+
+for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+  test(`v1.1.0 TV dock at ${size.width}×${size.height}: zero overflow in every round with the dock visible; Hide Bar / H`, async ({ context }) => {
+    const tv = await soloTV(context, size);
+    await soloSetup(tv);
+    const measure = () => tv.evaluate(() => {
+      const wrap = document.getElementById('tvWrap').getBoundingClientRect(), dock = document.getElementById('tvDock').getBoundingClientRect();
+      const main = document.querySelector('#tvWrap .tv-main'), mr = main.getBoundingClientRect();
+      const kids = [...main.querySelectorAll('*')].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+      const doc = document.documentElement;
+      return { wrap: wrap.toJSON(), dockTop: dock.top, dockH: dock.height, over: Math.max(...kids.map((r) => r.bottom)) - mr.bottom, vw: doc.clientWidth, vh: doc.clientHeight, sw: doc.scrollWidth, sh: doc.scrollHeight };
+    });
+    for (const ph of ['welcome', 'lobby', 'lcr', 'trivia', 'price', 'truths', 'auction', 'swap', 'lastcall', 'recap']) {
+      await goPhase(tv, ph);
+      if (ph === 'trivia') { await tv.locator('#dkPrimary').click(); }
+      if (ph === 'price') { await tv.locator('#dkPrimary').click(); }
+      await tv.waitForTimeout(80);
+      const m = await measure();
+      expect(m.over, ph + ': stage content overflow').toBeLessThanOrEqual(2);
+      expect(m.wrap.bottom, ph + ': stage sits above the dock').toBeLessThanOrEqual(m.dockTop + 1);
+      expect(m.wrap.left).toBeGreaterThanOrEqual(-0.5); expect(m.wrap.right).toBeLessThanOrEqual(m.vw + 0.5);
+      expect(m.sw, ph + ': no page scroll').toBeLessThanOrEqual(m.vw); expect(m.sh).toBeLessThanOrEqual(m.vh);
+      expect(m.dockH, 'dock stays low-profile').toBeLessThanOrEqual(size.width >= 1920 ? 110 : 130);
+      expect(m.wrap.width / m.vw, 'stage keeps most of the screen').toBeGreaterThan(0.8);
+    }
+    // trivia stage 2 + 3 also fit
+    await goPhase(tv, 'trivia');
+    for (let i = 0; i < 2; i++) { await tv.locator('#dkPrimary').click(); await tv.waitForTimeout(60); expect((await measure()).over).toBeLessThanOrEqual(2); }
+    // Hide Bar → pure display: full 16:9 stage, only a faint Controls tab remains
+    await tv.locator('#dkToggle').click();
+    await expect(tv.locator('#tvDock .dock-body')).toHaveCount(0);
+    await expect(tv.locator('#dkToggle')).toHaveText('Controls ▴');
+    const hidden = await measure();
+    expect(hidden.wrap.width).toBeCloseTo(Math.min(hidden.vw, hidden.vh * 16 / 9), 0);
+    expect(await tv.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--dock-h').trim())).toBe('0px');
+    await tv.keyboard.press('h');
+    await expect(tv.locator('#tvDock .dock-body')).toBeVisible();
+    await tv.keyboard.press('H');
+    await expect(tv.locator('#tvDock .dock-body')).toHaveCount(0);
+    await tv.locator('#dkToggle').click();
+    await expect(tv.locator('#tvDock .dock-body')).toBeVisible();
+  });
+}
+
+test('v1.1.0 dual-screen still in sync both ways; TV dock changes reach the Host; R toggles Rules on the TV', async ({ context }) => {
+  const host = await openHost(context);
+  const tv = await openTV(context, { width: 1280, height: 720 });
+  await expect(tv.locator('#tvDock .dock-body')).toBeVisible();
+  await setupSample(host);
+  await host.getByRole('tab', { name: '2A Trivia' }).click();
+  await host.locator('select[data-change="triviaSelect"]').selectOption('c13');
+  await expect(tv.locator('.jp-board')).toBeVisible();
+  const q = D.TRIVIA.find((x) => x.id === 'c13');
+  expect(await tvHTML(tv)).not.toContain(q.q); expect(await tvHTML(tv)).not.toContain(q.a);
+  // TV dock → Host
+  await tv.locator('#dkPrimary').click();
+  await expect.poll(async () => (await state(host)).trivia.stage).toBe('question');
+  await expect(host.locator('#revealTrivia')).toBeVisible();
+  await tv.locator('#dkNext').click();
+  const newId = (await state(tv)).trivia.currentId;
+  await expect.poll(async () => (await state(host)).trivia.currentId).toBe(newId);
+  // Host → TV
+  await host.locator('#prevTrivia').click();
+  await expect.poll(async () => (await state(tv)).trivia.currentId).toBe('c13');
+  await host.locator('#showQuestion').click();
+  await expect(tv.locator('.q-text')).toHaveText(q.q);
+  expect(await tvHTML(tv)).not.toContain(q.a);
+  await host.locator('#revealTrivia').click();
+  await expect(tv.locator('[data-answer] .ans')).toHaveText(q.a);
+  // undo from the TV dock is shared
+  await tv.locator('#tvDock').getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(async () => (await state(host)).trivia.stage).toBe('question');
+  // Rules Card toggle with R on the TV
+  await tv.locator('#tvArea').click({ position: { x: 20, y: 300 } });
+  await tv.keyboard.press('r');
+  await expect(tv.locator('[data-overlay="rules"]')).toBeVisible();
+  await expect(tv.locator('[data-overlay="rules"]')).toContainText('era & category');
+  await expect.poll(async () => (await state(host)).tv.overlay).toBe('rules');
+  await tv.keyboard.press('r');
+  await expect(tv.locator('[data-overlay="rules"]')).toHaveCount(0);
+  // the Host header offers TV Mode (single screen)
+  await expect(host.locator('#tvModeBtn')).toBeVisible();
+});
+
+test('v1.1.0 Setup drawer on the TV edits players without leaving TV view; Recap actions', async ({ context }) => {
+  const tv = await soloTV(context);
+  await tv.locator('#dkSetup').click();
+  await expect(tv.locator('#tvDrawer')).toBeVisible();
+  await tv.locator('#tvDrawer #quickAdd').fill('Grandma Rose (grand), Uncle Mike (adult), Emma (kid), Noah (kid)');
+  await tv.locator('#tvDrawer').getByRole('button', { name: 'Add players' }).click();
+  await expect(tv.locator('#tvDrawer .roster .rr')).toHaveCount(4);
+  await tv.locator('#tvDrawer #giftClue').fill('Cozy Caffeinated Ceramic');
+  await tv.locator('#tvDrawer').getByRole('button', { name: 'Add gift' }).click();
+  expect((await state(tv)).gifts.length).toBe(1);
+  const name = tv.locator('#tvDrawer input[data-change="renamePlayer"]').first();
+  await name.fill('Grandma Rosie'); await name.press('Tab');
+  await expect.poll(async () => (await state(tv)).players[0].name).toBe('Grandma Rosie');
+  await tv.locator('#dkDrawerClose').click();
+  await expect(tv.locator('#tvDrawer')).toBeHidden();
+  await goPhase(tv, 'recap');
+  await expect(tv.locator('#dkExport')).toBeVisible();
+  const [dl] = await Promise.all([tv.waitForEvent('download'), tv.locator('#dkExport').click()]);
+  expect(dl.suggestedFilename()).toMatch(/^holiday-heist-backup-.*\.json$/);
+  await tv.locator('#dkBoard').click();
+  expect((await state(tv)).phase).toBe('welcome');
+  await goPhase(tv, 'recap');
+  tv.once('dialog', (d) => d.accept());
+  await tv.locator('#dkNewGame').click();
+  await expect.poll(async () => (await state(tv)).players.length).toBe(0);
+});
+
+test('v1.1.0 festive scenes: vary across rounds and Prev/Next, stay behind a dark scrim, and toggle off', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  const scene = () => tv.locator('#tvWrap .scene').getAttribute('data-scene');
+  const seen = new Set();
+  await goPhase(tv, 'trivia');
+  const trivScenes = [];
+  for (let i = 0; i < 4; i++) { await tv.locator('#dkNext').click(); trivScenes.push(await scene()); }
+  for (let i = 1; i < trivScenes.length; i++) expect(trivScenes[i], 'Next changes the scene').not.toBe(trivScenes[i - 1]);
+  await tv.locator('#dkPrev').click(); expect(await scene()).toBe(trivScenes[2]);
+  trivScenes.forEach((x) => seen.add(x));
+  const shots = { trees: 'auction', snowman: 'recap', hearth: 'lobby', aurora: 'swap', candy: 'lcr', cabin: 'truths' };
+  for (const [key, ph] of Object.entries(shots)) {
+    await goPhase(tv, ph);
+    if (ph === 'truths') await tv.locator('#dkNext').click();
+    seen.add(await scene());
+    if (['trees', 'snowman', 'hearth', 'aurora'].includes(key)) { expect(await scene()).toBe(key); await tv.screenshot({ path: path.join(SCREENS_110, `tv-scene-${key}-1280x720.png`) }); }
+  }
+  expect(seen.size, 'all six scenes appear').toBe(6);
+  // the scene is decoration only: behind the content, never catching clicks, with a scrim over it
+  const z = await tv.evaluate(() => { const sc = document.querySelector('#tvWrap .scene'), cs = getComputedStyle(sc), scrim = getComputedStyle(document.querySelector('#tvWrap .scene-scrim')); return { z: cs.zIndex, pe: cs.pointerEvents, op: Number(cs.opacity), scrim: scrim.backgroundImage }; });
+  expect(z.z).toBe('0'); expect(z.pe).toBe('none'); expect(z.op).toBeLessThanOrEqual(0.75); expect(z.scrim).toContain('radial-gradient');
+  await tv.locator('#dkScenes').click();
+  await expect(tv.locator('#tvWrap .scene')).toHaveCount(0);
+  await expect(tv.locator('#dkScenes')).toHaveText('Scenes Off');
+  await tv.locator('#dkScenes').click();
+  await expect(tv.locator('#tvWrap .scene')).toHaveCount(1);
+});
+
+for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+  test(`v1.1.0 long revealed prices ($13,074.00 / $25,000.00) fit their box at ${size.width}×${size.height}`, async ({ context }) => {
+    const tv = await soloTV(context, size);
+    await soloSetup(tv);
+    await goPhase(tv, 'price');
+    for (const id of ['p45', 'p130', 'p01']) {
+      await dispatch(tv, 'priceSelect', id);
+      await dispatch(tv, 'priceReveal');
+      await expect(tv.locator('[data-price] b')).toBeVisible();
+      await tv.waitForTimeout(650);
+      const fit = await tv.evaluate(() => {
+        const box = document.querySelector('[data-price]'), b = box.querySelector('b');
+        const br = box.getBoundingClientRect(), r = b.getBoundingClientRect();
+        return { over: b.scrollWidth - b.clientWidth, inside: r.left >= br.left - 1 && r.right <= br.right + 1 };
+      });
+      expect(fit.over, id).toBeLessThanOrEqual(0);
+      expect(fit.inside, id).toBe(true);
+    }
+  });
+}

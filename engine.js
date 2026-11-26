@@ -39,12 +39,12 @@
       teams: [],
       gifts: [],
       bank: 0,
-      settings: { payoutMode: 'split', muted: false, snow: true, showLedgerOnTv: false },
+      settings: { payoutMode: 'split', muted: false, snow: true, scenes: true, showLedgerOnTv: false },
       tv: { overlay: null, ruleCard: 'overview' },
       lcr: { round: 1, pot: 0, rollerId: null, inPlay: {}, winners: [], lastRoll: null, done: false },
       l2: { wagers: {}, results: {}, payoutMode: 'split' },
-      trivia: { currentId: null, revealed: false, used: [], custom: [], eraFilter: 'all' },
-      price: { currentId: null, revealed: false, used: [], guesses: {}, result: null },
+      trivia: { currentId: null, revealed: false, stage: 'wager', used: [], custom: [], eraFilter: 'all' },
+      price: { currentId: null, revealed: false, used: [], guesses: {}, result: null, archive: {} },
       truths: { teamId: null, playerId: null, labels: ['', '', ''], prompt: null, showPrompt: false, lieIdx: null, revealed: false, outcome: null, done: [] },
       auction: { giftId: null, bid: 0, leaderId: null, lastSold: null },
       swap: { order: [], idx: 0, done: false, lastAction: null },
@@ -267,6 +267,11 @@
     return s.lcr.pot;
   }
   function lcrSetPot(s, n) { s.lcr.pot = Math.max(0, int(n)); }
+  function lcrSetRound(s, r) {
+    r = int(r); if (r < 1 || r > LCR_ROUNDS) throw HeistError('Rounds are 1–' + LCR_ROUNDS);
+    s.lcr.round = r; s.lcr.done = false; lcrStartRound(s);
+  }
+  function lcrAdvanceRoller(s) { if (!s.players.length) throw HeistError('Add players first'); if (!s.lcr.rollerId) s.lcr.rollerId = s.players[0].id; lcrNextRoller(s); return s.lcr.rollerId; }
   function lcrSuggestWinner(s) {
     var holders = s.players.filter(function (p) { return (s.lcr.inPlay[p.id] || 0) > 0; });
     return holders.length === 1 ? holders[0].id : null;
@@ -340,8 +345,40 @@
   function triviaFind(s, decks, id) { var d = triviaDeck(s, decks); for (var i = 0; i < d.length; i++) if (d[i].id === id) return d[i]; return null; }
   function triviaSelect(s, decks, id) {
     var q = triviaFind(s, decks, id); if (!q) throw HeistError('Unknown question');
-    s.trivia.currentId = id; s.trivia.revealed = false;
+    s.trivia.currentId = id; s.trivia.revealed = false; s.trivia.stage = 'wager';
     if (s.trivia.used.indexOf(id) < 0) s.trivia.used.push(id);
+  }
+  // v1.1.0 Final-Jeopardy flow: 'wager' (era + category only) → 'question' → 'answer'
+  function triviaStage(s) { return s.trivia.stage || (s.trivia.revealed ? 'answer' : 'question'); }
+  function triviaShowQuestion(s) { if (!s.trivia.currentId) throw HeistError('Deal a question first'); if (triviaStage(s) === 'wager') s.trivia.stage = 'question'; }
+  function triviaHideQuestion(s) { if (!s.trivia.currentId) throw HeistError('Deal a question first'); s.trivia.stage = 'wager'; s.trivia.revealed = false; }
+  // v1.1.0 history: Prev steps back through the order questions were first shown; Forward replays
+  // later ones and only deals a fresh question at the end of the history.
+  function triviaPrev(s, decks) {
+    var u = s.trivia.used, i = u.indexOf(s.trivia.currentId);
+    if (i <= 0) throw HeistError('Already at the first question');
+    triviaSelect(s, decks, u[i - 1]); return u[i - 1];
+  }
+  function triviaForward(s, decks, era) {
+    var u = s.trivia.used, i = u.indexOf(s.trivia.currentId);
+    if (i >= 0 && i < u.length - 1) { triviaSelect(s, decks, u[i + 1]); return triviaFind(s, decks, u[i + 1]); }
+    return triviaNext(s, decks, era);
+  }
+  // Short, spoiler-free category cue for the wager screen (derived from the question wording).
+  function triviaTopic(q) {
+    if (!q) return '';
+    if (q.topic) return q.topic;
+    if (q.era === 'custom') return 'Family Lore';
+    var t = q.q;
+    if (/\b(sang|sing|sings|singer|song|songs|recorded|recording|record|single|album|chart|charts|No\. 1|duet|band|carol|lyrics?|tune|hit)\b/i.test(t)) return 'Holiday Music';
+    if (/\b(TV special|special|episode|series|sitcom|late-night|talk show|show)\b/i.test(t)) return 'TV Specials & Shows';
+    if (/\b(film|films|movie|movies|stars?|starring|plays|played|co-stars|voiced|voice|animated|actor|actress|director|directed|Pixar|Disney|Netflix|cast)\b/i.test(t)) return 'Holiday Movies';
+    return 'Traditions & Fun Facts';
+  }
+  function triviaPeriod(q) {
+    if (!q || q.era === 'custom') return '';
+    var m = String(q.q).match(/\b(19[5-9]\d|20[0-2]\d)\b/);
+    return m ? m[1].slice(0, 3) + '0s' : '';
   }
   function triviaNext(s, decks, era) {
     era = era || s.trivia.eraFilter || 'all';
@@ -360,8 +397,8 @@
     triviaSelect(s, decks, pick.id);
     return pick;
   }
-  function triviaReveal(s) { if (!s.trivia.currentId) throw HeistError('Pick a question first'); s.trivia.revealed = true; }
-  function triviaHide(s) { s.trivia.revealed = false; }
+  function triviaReveal(s) { if (!s.trivia.currentId) throw HeistError('Pick a question first'); s.trivia.revealed = true; s.trivia.stage = 'answer'; }
+  function triviaHide(s) { s.trivia.revealed = false; if (s.trivia.currentId) s.trivia.stage = 'question'; }
   function addCustomTrivia(s, q) {
     if (!q || !String(q.q || '').trim() || !String(q.a || '').trim()) throw HeistError('Custom question needs a question and an answer');
     var item = { id: nextId(s, 'x'), era: 'custom', q: String(q.q).trim(), a: String(q.a).trim(), fact: String(q.fact || '').trim(), source: String(q.source || 'Family lore (custom question)').trim(), url: '', choices: null };
@@ -386,9 +423,23 @@
   function priceFind(decks, id) { for (var i = 0; i < decks.PRICE.length; i++) if (decks.PRICE[i].id === id) return decks.PRICE[i]; return null; }
   function priceSelect(s, decks, id) {
     if (!priceFind(decks, id)) throw HeistError('Unknown item');
-    s.price.currentId = id; s.price.revealed = false; s.price.guesses = {}; s.price.result = null;
+    // v1.1.0: whiteboard guesses are remembered per item, so Prev/Next never loses them
+    s.price.archive = s.price.archive || {};
+    if (s.price.currentId && Object.keys(s.price.guesses || {}).length) s.price.archive[s.price.currentId] = clone(s.price.guesses);
+    s.price.currentId = id; s.price.revealed = false; s.price.guesses = s.price.archive[id] ? clone(s.price.archive[id]) : {}; s.price.result = null;
     if (s.price.used.indexOf(id) < 0) s.price.used.push(id);
   }
+  function pricePrev(s, decks) {
+    var u = s.price.used, i = u.indexOf(s.price.currentId);
+    if (i <= 0) throw HeistError('Already at the first item');
+    priceSelect(s, decks, u[i - 1]); return u[i - 1];
+  }
+  function priceForward(s, decks, decade, rand) {
+    var u = s.price.used, i = u.indexOf(s.price.currentId);
+    if (i >= 0 && i < u.length - 1) { priceSelect(s, decks, u[i + 1]); return priceFind(decks, u[i + 1]); }
+    return priceNext(s, decks, decade, rand);
+  }
+  function priceHide(s) { s.price.revealed = false; s.price.result = null; }
   // Next unused item. decade = '1950s'…'1980s' to stay in one decade; otherwise rotate decades evenly
   // (the decade with the fewest items used so far goes next), picking at random within it.
   function priceNext(s, decks, decade, rand) {
@@ -453,6 +504,13 @@
     var g = s.gifts.filter(function (x) { return x.status === 'wrapped'; })[0];
     if (!g) throw HeistError('No wrapped gifts left');
     auctionSelect(s, g.id); return g;
+  }
+  function auctionStep(s, dir) {
+    var w = s.gifts.filter(function (x) { return x.status === 'wrapped'; }), n = w.length;
+    if (!n) throw HeistError('No wrapped gifts left');
+    var i = -1; w.forEach(function (x, k) { if (x.id === s.auction.giftId) i = k; });
+    var j = i < 0 ? (dir < 0 ? n - 1 : 0) : (i + (dir < 0 ? -1 : 1) + n) % n;
+    auctionSelect(s, w[j].id); return w[j];
   }
   function auctionBid(s, amount, mode) {
     var v = mode === 'add' ? s.auction.bid + int(amount) : int(amount);
@@ -579,6 +637,22 @@
     if (s.lastcall.idx >= s.lastcall.queue.length) s.lastcall.done = true;
   }
 
+  // v1.1.0: Prev/Next turn from the TV dock. Next = the active player passes; Prev steps back one seat.
+  function turnStep(s, dir) {
+    if (s.phase === 'lastcall') {
+      if (dir < 0) { if (s.lastcall.idx <= 0) throw HeistError('Already at the first Last Call turn'); s.lastcall.idx--; s.lastcall.done = false; return; }
+      return lastCallAction(s, 'pass');
+    }
+    if (dir < 0) { if (s.swap.idx <= 0) throw HeistError('Already at the first turn'); s.swap.idx--; s.swap.done = false; if (s.phase !== 'swap') s.phase = 'swap'; return; }
+    return swapAction(s, 'pass');
+  }
+  function truthsStep(s, dir) {
+    var n = s.teams.length; if (!n) throw HeistError('Set up teams first');
+    var i = -1; s.teams.forEach(function (t, k) { if (t.id === s.truths.teamId) i = k; });
+    var j = i < 0 ? (dir < 0 ? n - 1 : 0) : (i + (dir < 0 ? -1 : 1) + n) % n, t = s.teams[j];
+    truthsSetPresenter(s, t.id, t.memberIds[0] || null); return t.id;
+  }
+
   /* ---------------- Recap ---------------- */
   function maxBy(list, f) { var best = null, bv = 0; list.forEach(function (x) { var v = f(x); if (v > bv) { bv = v; best = x; } }); return best ? { item: best, value: bv } : null; }
   function superlatives(s) {
@@ -628,7 +702,7 @@
   /* ---------------- Public (TV) projection: NO answers, prices, or lie before reveal ---------------- */
   function publicView(s, decks) {
     var v = {
-      phase: s.phase, timer: clone(s.timer), tv: clone(s.tv), settings: { muted: s.settings.muted, snow: s.settings.snow, payoutMode: s.settings.payoutMode, showLedgerOnTv: s.settings.showLedgerOnTv },
+      phase: s.phase, timer: clone(s.timer), tv: clone(s.tv), settings: { muted: s.settings.muted, snow: s.settings.snow, scenes: s.settings.scenes !== false, payoutMode: s.settings.payoutMode, showLedgerOnTv: s.settings.showLedgerOnTv },
       flash: s.flash ? clone(s.flash) : null, bank: s.bank,
       players: s.players.map(function (p) { var g = giftOf(s, p.id); return { id: p.id, name: p.name, chips: p.chips, teamId: p.teamId, gen: p.gen, giftNum: g ? g.num : null }; }),
       teams: s.teams.map(function (t) { return { id: t.id, name: t.name, color: t.color, memberIds: t.memberIds.slice(), wager: s.l2.wagers[t.id] || 1, chips: teamChips(s, t.id) }; }),
@@ -641,12 +715,15 @@
     if (s.phase === 'trivia' && s.trivia.currentId) {
       var q = triviaFind(s, decks, s.trivia.currentId);
       var era = decks.ERAS[q.era] ? decks.ERAS[q.era].label : 'Family Trivia';
-      v.trivia = { id: q.id, q: q.q, era: q.era, eraLabel: era, choices: q.choices, revealed: s.trivia.revealed, number: s.trivia.used.indexOf(q.id) + 1 };
-      if (s.trivia.revealed) { v.trivia.a = q.a; v.trivia.fact = q.fact; v.trivia.source = q.source; }
+      var stg = triviaStage(s);
+      v.trivia = { id: q.id, era: q.era, eraLabel: era, topic: triviaTopic(q), period: triviaPeriod(q), stage: stg, revealed: stg === 'answer', number: s.trivia.used.indexOf(q.id) + 1, total: s.trivia.used.length };
+      // Stage 1 (wager): era + category only — the question text stays off the TV
+      if (stg !== 'wager') { v.trivia.q = q.q; v.trivia.choices = q.choices; }
+      if (stg === 'answer') { v.trivia.a = q.a; v.trivia.fact = q.fact; v.trivia.source = q.source; }
     }
     if (s.phase === 'price' && s.price.currentId) {
       var it = priceFind(decks, s.price.currentId);
-      v.price = { id: it.id, name: it.name, year: it.year, decade: it.decade, desc: it.desc, revealed: s.price.revealed, guesses: clone(s.price.guesses), number: s.price.used.indexOf(it.id) + 1 };
+      v.price = { id: it.id, name: it.name, year: it.year, decade: it.decade, desc: it.desc, revealed: s.price.revealed, guesses: clone(s.price.guesses), number: s.price.used.indexOf(it.id) + 1, total: s.price.used.length };
       if (s.price.revealed) { v.price.price = it.price; v.price.note = it.note; v.price.source = it.source; v.price.result = clone(s.price.result); }
     }
     if (s.phase === 'truths') {
@@ -663,7 +740,7 @@
   }
 
   /* ---------------- Store: undo + persistence ---------------- */
-  var TRANSIENT = { timerSet: 1, timerStart: 1, timerPause: 1, timerReset: 1, timerAdd: 1, timerTick: 1, setMuted: 1, setSnow: 1 };
+  var TRANSIENT = { timerSet: 1, timerStart: 1, timerPause: 1, timerReset: 1, timerAdd: 1, timerTick: 1, setMuted: 1, setSnow: 1, setScenes: 1 };
   function createStore(opts) {
     opts = opts || {};
     var storage = opts.storage || null, decks = opts.decks || null, now = opts.now || function () { return Date.now(); };
@@ -682,9 +759,10 @@
     function persist() {
       if (!storage) return;
       try {
-        storage.setItem(STORAGE_KEY, JSON.stringify(state));
+        // v1.1.0: undo history + TV projection first, main state last — other windows sync on the main key
         storage.setItem(UNDO_KEY, JSON.stringify(history.slice(-40)));
         if (decks) storage.setItem(TV_KEY, JSON.stringify(publicView(state, decks)));
+        storage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch (e) { /* quota — ignore */ }
     }
     function emit(meta) { persist(); listeners.forEach(function (fn) { fn(state, meta || {}); }); }
@@ -721,6 +799,8 @@
       dispatch: dispatch, undo: undo, reset: reset, canUndo: function () { return history.length > 0; },
       undoDepth: function () { return history.length; },
       exportJSON: exportJSON, importJSON: importJSON, replace: replace, reload: function () { load(); emit({ action: 'reload' }); },
+      // v1.1.0: pick up a change another window (Host or TV) already saved — no re-persist, no echo
+      adopt: function () { load(); listeners.forEach(function (fn) { fn(state, { action: 'external' }); }); },
       subscribe: function (fn) { listeners.push(fn); return function () { listeners = listeners.filter(function (f) { return f !== fn; }); }; },
       publicView: function () { return publicView(state, decks); },
       persist: persist
@@ -734,10 +814,13 @@
       autoTeams: autoTeams, addTeam: addTeam, removeTeam: removeTeam, renameTeam: renameTeam, setTeamColor: setTeamColor, assignTeam: assignTeam,
       addGift: addGift, editGift: editGift, removeGift: removeGift,
       setPhase: setPhase, showRules: showRules, setOverlay: setOverlay,
-      lcrStartRound: lcrStartRound, lcrSetRoller: lcrSetRoller, lcrApplyRoll: lcrApplyRoll, lcrAddPot: lcrAddPot, lcrSetPot: lcrSetPot, lcrAwardPot: lcrAwardPot,
+      lcrStartRound: lcrStartRound, lcrSetRoller: lcrSetRoller, lcrApplyRoll: lcrApplyRoll, lcrAddPot: lcrAddPot, lcrSetPot: lcrSetPot, lcrAwardPot: lcrAwardPot, lcrSetRound: lcrSetRound, lcrNextRoller: lcrAdvanceRoller,
       setWager: setWager, setPayoutMode: setPayoutMode, resolveTeam: resolveTeam,
       triviaSelect: function (s, id) { return triviaSelect(s, d(), id); }, triviaNext: function (s, era) { return triviaNext(s, d(), era); },
       triviaReveal: triviaReveal, triviaHide: triviaHide, addCustomTrivia: addCustomTrivia, setEraFilter: function (s, e) { s.trivia.eraFilter = e || 'all'; },
+      triviaShowQuestion: triviaShowQuestion, triviaHideQuestion: triviaHideQuestion, triviaPrev: function (s) { return triviaPrev(s, d()); }, triviaForward: function (s, era) { return triviaForward(s, d(), era); },
+      pricePrev: function (s) { return pricePrev(s, d()); }, priceForward: function (s, decade) { return priceForward(s, d(), decade); }, priceHide: priceHide,
+      auctionStep: auctionStep, turnStep: turnStep, truthsStep: truthsStep, setScenes: function (s, m) { s.settings.scenes = !!m; },
       priceSelect: function (s, id) { return priceSelect(s, d(), id); }, priceNext: function (s, decade) { return priceNext(s, d(), decade); },
       priceSetGuess: priceSetGuess, priceReveal: function (s) { return priceReveal(s, d()); }, priceAutoScore: function (s) { return priceAutoScore(s, d()); },
       truthsSetPresenter: truthsSetPresenter, truthsSetLabel: truthsSetLabel, truthsPrompt: truthsPrompt, truthsSetLie: truthsSetLie, truthsReveal: truthsReveal, truthsResult: truthsResult,
@@ -759,7 +842,8 @@
     autoTeams: autoTeams, assignTeam: assignTeam, addGift: addGift, editGift: editGift, formatClue: formatClue, setPhase: setPhase, showRules: showRules, defaultRuleCard: defaultRuleCard,
     lcrStartRound: lcrStartRound, lcrApplyRoll: lcrApplyRoll, lcrAddPot: lcrAddPot, lcrAwardPot: lcrAwardPot, lcrSuggestWinner: lcrSuggestWinner, lcrDiceFor: lcrDiceFor,
     setWager: setWager, resolveTeam: resolveTeam, distributeTeamDelta: distributeTeamDelta, teamResult: teamResult, roundKey: roundKey,
-    triviaSelect: triviaSelect, priceNext: priceNext, triviaNext: triviaNext, triviaReveal: triviaReveal, triviaFind: triviaFind, addCustomTrivia: addCustomTrivia,
+    triviaSelect: triviaSelect, priceNext: priceNext, triviaNext: triviaNext, triviaReveal: triviaReveal, triviaHide: triviaHide, triviaStage: triviaStage, triviaShowQuestion: triviaShowQuestion, triviaHideQuestion: triviaHideQuestion, triviaPrev: triviaPrev, triviaForward: triviaForward, triviaTopic: triviaTopic, triviaPeriod: triviaPeriod,
+    pricePrev: pricePrev, priceForward: priceForward, priceHide: priceHide, lcrSetRound: lcrSetRound, lcrAdvanceRoller: lcrAdvanceRoller, auctionStep: auctionStep, turnStep: turnStep, truthsStep: truthsStep, triviaFind: triviaFind, addCustomTrivia: addCustomTrivia,
     scorePrice: scorePrice, priceFind: priceFind, priceSelect: priceSelect, priceSetGuess: priceSetGuess, priceReveal: priceReveal, priceAutoScore: priceAutoScore,
     truthsSetPresenter: truthsSetPresenter, truthsSetLie: truthsSetLie, truthsReveal: truthsReveal, truthsResult: truthsResult,
     auctionSelect: auctionSelect, auctionNext: auctionNext, auctionBid: auctionBid, auctionSetLeader: auctionSetLeader, auctionSell: auctionSell, claimLeftover: claimLeftover, autoAssignLeftovers: autoAssignLeftovers,
