@@ -1,0 +1,922 @@
+/* The Seated Holiday Heist — UI (Host Controller + TV Display). No build step, no CDN. */
+(function () {
+  'use strict';
+  var E = window.HeistEngine, D = window.HeistDecks;
+  var params = new URLSearchParams(location.search);
+  var IS_TV = params.get('view') === 'tv';
+  var CHANNEL = 'holiday_heist_sync';
+  var $app = document.getElementById('app');
+
+  /* ---------- helpers ---------- */
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function money(n) { return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function fmtTime(sec) { sec = Math.max(0, sec); var m = Math.floor(sec / 60), s = sec % 60; return m + ':' + (s < 10 ? '0' : '') + s; }
+  function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  function args(a) { return esc(JSON.stringify(a)); }
+
+  /* ---------- inline SVG iconography ---------- */
+  var ICON = {
+    gift: '<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="10" y="26" width="44" height="32" rx="4" fill="#c8243b"/><rect x="6" y="18" width="52" height="12" rx="3" fill="#e0384f"/><rect x="29" y="18" width="6" height="40" fill="#e8c27a"/><path d="M32 18c-6-11-19-13-19-5 0 5 9 6 19 5zm0 0c6-11 19-13 19-5 0 5-9 6-19 5z" fill="none" stroke="#e8c27a" stroke-width="4"/></svg>',
+    dice: '<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="8" width="48" height="48" rx="10" fill="#fbf5e8"/><g fill="#c8243b"><circle cx="21" cy="21" r="5"/><circle cx="32" cy="32" r="5"/><circle cx="43" cy="43" r="5"/></g></svg>',
+    ornament: '<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="26" y="6" width="12" height="9" rx="2" fill="#e8c27a"/><circle cx="32" cy="38" r="22" fill="#c8243b"/><path d="M12 34c12 6 28 6 40 0" stroke="#e8c27a" stroke-width="4" fill="none"/><path d="M13 44c12 5 26 5 38 0" stroke="#e8c27a" stroke-width="2" fill="none" opacity=".7"/><circle cx="24" cy="30" r="4" fill="#fff" opacity=".35"/></svg>',
+    wreath: '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="21" fill="none" stroke="#2f9e6f" stroke-width="11"/><circle cx="32" cy="32" r="21" fill="none" stroke="#1f6b4a" stroke-width="3" stroke-dasharray="4 6"/><g fill="#c8243b"><circle cx="18" cy="22" r="3.5"/><circle cx="46" cy="24" r="3.5"/><circle cx="44" cy="45" r="3.5"/><circle cx="20" cy="44" r="3.5"/></g><path d="M26 52l6-6 6 6-6 4z" fill="#c8243b"/></svg>',
+    snow: '<svg viewBox="0 0 64 64" aria-hidden="true"><g stroke="#a9e4ff" stroke-width="5" stroke-linecap="round" fill="none"><path d="M32 6v52M9.5 19l45 26M9.5 45l45-26"/><path d="M24 10l8 7 8-7M24 54l8-7 8 7M8 28l10 2-3 10M56 28l-10 2 3 10M8 36l10-2-3-10M56 36l-10-2 3-10"/></g></svg>',
+    chip: '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="#c8243b"/><circle cx="32" cy="32" r="26" fill="none" stroke="#fbf5e8" stroke-width="7" stroke-dasharray="10 10.4"/><circle cx="32" cy="32" r="15" fill="#8f1426" stroke="#e8c27a" stroke-width="2.5"/></svg>',
+    tv: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 21h8M12 17v4" stroke="currentColor" stroke-width="2"/></svg>',
+    book: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-5a3 3 0 0 0-3 3" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+    steal: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    tree: '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4l10 14h-5l9 13h-6l10 15H14l10-15h-6l9-13h-5z" fill="#2f9e6f"/><rect x="28" y="46" width="8" height="10" fill="#8a5a2b"/><g fill="#e8c27a"><circle cx="26" cy="28" r="2.4"/><circle cx="38" cy="36" r="2.4"/><circle cx="30" cy="40" r="2.4"/></g><circle cx="32" cy="5" r="3.5" fill="#f6dc9c"/></svg>',
+    tag: '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 30L30 6h24v24L30 54z" fill="#f3e3bf"/><circle cx="44" cy="16" r="4" fill="#0b1f17"/></svg>'
+  };
+  function lightsSVG(count) {
+    count = count || 22;
+    var colors = ['#ff4d5e', '#f6c75a', '#53d08a', '#7fd3ff', '#ff9ad1'];
+    var w = 1000, out = '<svg class="lights" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true"><path d="M0 8 Q 25 34 50 14' ;
+    for (var i = 1; i < 20; i++) out += ' T ' + (50 + i * 50) + ' 14';
+    out += '" fill="none" stroke="#2a3b31" stroke-width="3"/>';
+    for (var k = 0; k < count; k++) {
+      var x = (k + 0.5) * (w / count), y = 22 + ((k % 2) ? 4 : 0);
+      var c = colors[k % colors.length];
+      out += '<g class="bulb b' + (k % 4) + '"><rect x="' + (x - 4) + '" y="' + (y - 8) + '" width="8" height="7" rx="1.5" fill="#566b5c"/><ellipse cx="' + x + '" cy="' + (y + 8) + '" rx="7" ry="11" fill="' + c + '"/><ellipse class="glow" cx="' + x + '" cy="' + (y + 8) + '" rx="16" ry="20" fill="' + c + '" opacity=".28"/></g>';
+    }
+    return out + '</svg>';
+  }
+  function snowLayer() {
+    var s = '<div class="snow" aria-hidden="true">';
+    for (var i = 0; i < 46; i++) {
+      var left = (i * 37) % 100, delay = -((i * 1.7) % 14), dur = 9 + (i % 7) * 1.6, size = 0.25 + (i % 5) * 0.12, drift = (i % 2 ? 1 : -1) * (1 + i % 4);
+      s += '<i style="left:' + left + '%;animation-delay:' + delay.toFixed(1) + 's;animation-duration:' + dur.toFixed(1) + 's;--sz:' + size.toFixed(2) + 'cqw;--dx:' + drift + 'cqw"></i>';
+    }
+    return s + '</div>';
+  }
+
+  /* ---------- Rules Cards ---------- */
+  var RULES = {
+    overview: { kicker: 'How Our $40 Gift Exchange Works', title: 'The Seated Holiday Heist', icon: 'gift', items: [
+      ['5', 'Everyone starts with <b>5 chips</b> and plays three seated party levels to earn more.'],
+      ['SIT', 'Stay <b>seated</b> the whole time — designated <b>runners</b> pass the dice, chips &amp; gifts.'],
+      ['$40', 'Bring <b>one $40 gift</b> or a bundle of <b>two $20 gifts</b> wrapped together, with a <b>3-word clue</b> on the tag.'],
+      ['1·2·3', '<b>Level 1</b> Holiday Dice · <b>Level 2</b> The Parlor Gauntlet · <b>Level 3</b> Blind Auction &amp; Final Swap.'],
+      ['★', 'At the end your chips <b>bid on, steal, and lock down</b> the gifts.']
+    ] },
+    lcr: { kicker: 'Level 1', title: 'Holiday Dice · Left-Right-Center', icon: 'dice', items: [
+      ['3+2', 'Put <b>3 chips in front</b> of you and keep <b>2 in reserve</b>. Roll one die per chip in front (max 3).'],
+      ['1', 'Pass a chip <b>LEFT</b>'],
+      ['2', 'Pass a chip <b>RIGHT</b>'],
+      ['3', 'Put a chip in the <b>CENTER POT</b>'],
+      ['4·5·6', '<b>KEEP</b> your chips'],
+      ['★', '<b>3 quick rounds.</b> The last person holding chips wins the <b>entire Center Pot</b>.']
+    ] },
+    trivia: { kicker: 'Level 2 · Round A', title: 'Christmas Trivia', icon: 'ornament', items: [
+      ['TEAM', 'Cross-generational <b>teams</b> — 1950s–70s classics, holiday movies &amp; modern hits.'],
+      ['1–5', 'Before each question your team <b>wagers 1 to 5 chips</b>.'],
+      ['✎', '<b>Confer quietly</b> and write your answer on the <b>whiteboard</b>.'],
+      ['×2', 'Get it right and you <b>double your wager</b>. Wrong answers lose the wager.']
+    ] },
+    price: { kicker: 'Level 2 · Round B', title: 'Vintage Price Is Right', icon: 'tag', items: [
+      ['$', 'Guess the <b>original US retail price</b> of an iconic 1950s–1980s toy, gadget or holiday staple.'],
+      ['1–5', 'Wager <b>1 to 5 chips</b>, then write your price on the whiteboard.'],
+      ['≤', '<b>Closest without going over</b> wins and doubles the wager. Over the price = <b>BUST</b>.'],
+      ['=', 'Exact ties both win. If every team busts, nobody wins that item.']
+    ] },
+    truths: { kicker: 'Level 2 · Round C', title: 'Two Truths &amp; a Holiday Lie', icon: 'wreath', items: [
+      ['1', '<b>One speaker per team</b> shares three short holiday or childhood winter memories.'],
+      ['2+1', '<b>Two are true.</b> One is <b>completely made up</b>.'],
+      ['?', 'The room picks the lie: <b>#1, #2 or #3</b>.'],
+      ['×2', '<b>Fool the room</b> to double your wager. Caught = lose the wager.']
+    ] },
+    auction: { kicker: 'Level 3 · Part 1', title: 'The Blind Auction', icon: 'gift', items: [
+      ['CLUE', 'Each wrapped gift is held up and its <b>3-word clue</b> is read aloud.'],
+      ['↑', '<b>Bid with your chips.</b> Highest bidder wins the gift and <b>opens it right away</b>.'],
+      ['1', 'One gift per person. Winning bids go to the bank.'],
+      ['0', '<b>Out of chips?</b> You automatically get one of the <b>leftover gifts for free</b>.']
+    ] },
+    swap: { kicker: 'Level 3 · Part 2', title: 'Steal, Shield &amp; Last Call', icon: 'snow', items: [
+      ['↻', 'Once every gift is unwrapped we go <b>around the circle once</b>, in order. Do ONE thing:'],
+      ['3', '<b>STEAL</b> — pay <b>3 chips directly to another player</b> and swap gifts with them.'],
+      ['5', '<b>SHIELD</b> — pay <b>5 chips to the bank</b>; a <b>Frozen</b> coaster locks your gift permanently.'],
+      ['—', '<b>PASS</b> — keep your gift and save your chips.'],
+      ['6+', '<b>LAST CALL:</b> after the circle, anyone holding <b>6 or more chips</b> gets one final steal.']
+    ] }
+  };
+  var RULE_TABS = [['overview', 'Overview'], ['lcr', 'L1 Dice'], ['trivia', '2A Trivia'], ['price', '2B Price'], ['truths', '2C Truths'], ['auction', '3A Auction'], ['swap', '3B Steal & Shield']];
+  function rulesCardHTML(key, big) {
+    var r = RULES[key] || RULES.overview;
+    var h = '<div class="rules-card' + (big ? ' big' : '') + '" data-card="' + key + '">';
+    h += '<div class="rc-head"><span class="rc-icon">' + ICON[r.icon] + '</span><div><div class="rc-kicker">' + r.kicker + '</div><h2 class="rc-title">' + r.title + '</h2></div></div><ul class="rc-list">';
+    r.items.forEach(function (it) { h += '<li><span class="rc-badge">' + it[0] + '</span><span>' + it[1] + '</span></li>'; });
+    return h + '</ul></div>';
+  }
+
+  /* ---------- Sound (Web Audio, gesture-unlocked, never autoplays) ---------- */
+  var SFX = (function () {
+    var ctx = null, muted = false;
+    function unlock() { if (ctx) return; try { var AC = window.AudioContext || window.webkitAudioContext; if (AC) ctx = new AC(); } catch (e) { ctx = null; } }
+    function tone(freq, dur, type, gain, when) {
+      if (!ctx || muted) return;
+      var t0 = ctx.currentTime + (when || 0), o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain || 0.18, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + dur + 0.05);
+    }
+    var api = {
+      unlock: unlock, setMuted: function (m) { muted = !!m; }, ready: function () { return !!ctx; },
+      tick: function () { tone(1250, 0.07, 'triangle', 0.09); },
+      buzzer: function () { tone(196, 0.7, 'sawtooth', 0.12); tone(147, 0.8, 'square', 0.06, 0.05); },
+      chime: function () { [784, 988, 1175, 1568].forEach(function (f, i) { tone(f, 0.55, 'sine', 0.12, i * 0.09); }); },
+      gavel: function () { tone(140, 0.12, 'square', 0.2); tone(110, 0.18, 'square', 0.16, 0.16); },
+      steal: function () { [523, 659, 880].forEach(function (f, i) { tone(f, 0.18, 'triangle', 0.12, i * 0.06); }); },
+      shield: function () { [1568, 2093, 2637, 3136].forEach(function (f, i) { tone(f, 0.9, 'sine', 0.05, i * 0.07); }); }
+    };
+    return api;
+  })();
+
+  /* ---------- Sync ---------- */
+  var bc = null;
+  try { if ('BroadcastChannel' in window) bc = new BroadcastChannel(CHANNEL); } catch (e) { bc = null; }
+
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !params.has('nosw')) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
+  window.__heist = { isTV: IS_TV };
+
+  /* =====================================================================
+   * TV DISPLAY renderer — renders ONLY from the public projection (no spoilers)
+   * ===================================================================== */
+  var PHASE_META = {
+    welcome: { level: 'Merry Christmas', title: 'Welcome to the Parlor' },
+    lobby: { level: 'Take Your Seats', title: 'Families &amp; Teams' },
+    lcr: { level: 'Level 1', title: 'Holiday Dice' },
+    trivia: { level: 'Level 2 · Round A', title: 'Christmas Trivia' },
+    price: { level: 'Level 2 · Round B', title: 'Vintage Price Is Right' },
+    truths: { level: 'Level 2 · Round C', title: 'Two Truths &amp; a Holiday Lie' },
+    auction: { level: 'Level 3 · Part 1', title: 'The Blind Auction' },
+    swap: { level: 'Level 3 · Part 2', title: 'Steal &amp; Shield' },
+    lastcall: { level: 'Level 3 · Last Call', title: 'Last Call' },
+    recap: { level: 'Grand Finale', title: 'The Heist Recap' }
+  };
+  var FOOT_TIP = {
+    welcome: 'Everyone starts with 5 chips · Stay seated — runners handle dice, chips &amp; gifts',
+    lobby: 'Find your seat · Teams pair up across generations for Level 2',
+    lcr: '1 = Left · 2 = Right · 3 = Center Pot · 4–6 = Keep · last one holding chips wins the pot',
+    trivia: 'Wager 1–5 chips · confer quietly · write it on the whiteboard · right = double your wager',
+    price: 'Original US retail price · closest WITHOUT going over wins · over = BUST',
+    truths: 'Two truths, one made-up memory · fool the room to double your wager',
+    auction: 'Highest bid wins &amp; opens it right away · 0 chips = free leftover gift',
+    swap: 'STEAL 3 chips → to the victim · SHIELD 5 chips → bank, Frozen forever · or PASS',
+    lastcall: '6+ chips = one final steal · Frozen gifts are safe',
+    recap: 'Merry Christmas from the Heist crew!'
+  };
+
+  function timerRing(t) {
+    return '<div class="tv-timer" data-timer><svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
+      '<div class="t-num" data-tnum>' + fmtTime(t.duration) + '</div><div class="t-label" data-tlabel>' + esc(t.label || 'Timer') + '</div></div>';
+  }
+  function teamChip(t, extra) { return '<span class="team-dot" style="--tc:' + esc(t.color) + '"></span>' + esc(t.name) + (extra || ''); }
+
+  function tvLedger(v) {
+    if (!v.settings.showLedgerOnTv || !v.players.length) return '';
+    var h = '<div class="ledger">';
+    v.players.forEach(function (p) { h += '<span class="lg"><b>' + esc(p.name) + '</b><i>' + p.chips + '</i></span>'; });
+    return h + '</div>';
+  }
+
+  function renderTV(v) {
+    var meta = PHASE_META[v.phase] || PHASE_META.welcome;
+    var h = '<div class="tv-stage phase-' + v.phase + '">';
+    h += '<div class="garland">' + lightsSVG(24) + '</div>';
+    if (v.settings.snow) h += snowLayer();
+    h += '<header class="tv-head"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + '</div><h1 class="tv-title">' + meta.title + '</h1></div></div>' + timerRing(v.timer) + '</header>';
+    h += '<main class="tv-main">' + (TV[v.phase] || TV.welcome)(v) + '</main>';
+    h += '<footer class="tv-foot"><div class="tip">' + (FOOT_TIP[v.phase] || '') + '</div>' + tvLedger(v) + '</footer>';
+    if (v.tv.overlay === 'rules') h += '<div class="tv-overlay rules-ov" data-overlay="rules">' + rulesCardHTML(v.tv.ruleCard || 'overview', true) + '</div>';
+    if (v.tv.overlay === 'leaderboard') h += '<div class="tv-overlay" data-overlay="leaderboard">' + leaderboardHTML(v) + '</div>';
+    h += '<div class="timesup" data-timesup hidden><span>Time\'s Up!</span></div>';
+    return h + '</div>';
+  }
+  function leaderboardHTML(v) {
+    var ps = v.players.slice().sort(function (a, b) { return b.chips - a.chips; });
+    var h = '<div class="board-card"><div class="rc-kicker">Chip Ledger</div><h2 class="rc-title">Leaderboard</h2><ol class="lb">';
+    ps.forEach(function (p, i) { var t = byId(v.teams, p.teamId); h += '<li class="' + (i < 3 ? 'top' : '') + '"><span class="rank">' + (i + 1) + '</span><span class="nm">' + esc(p.name) + (t ? ' <small style="color:' + esc(t.color) + '">' + esc(t.name) + '</small>' : '') + '</span><span class="ch">' + p.chips + '</span></li>'; });
+    return h + '</ol></div>';
+  }
+  function teamStrip(v, opts) {
+    opts = opts || {};
+    if (!v.teams.length) return '<div class="hint-tv">Teams appear here once the host sets them up.</div>';
+    var h = '<div class="team-strip">';
+    v.teams.forEach(function (t) {
+      var r = v.results[t.id], cls = r ? (r.win ? ' won' : ' lost') : '';
+      if (opts.winners && opts.winners.indexOf(t.id) >= 0) cls += ' winner';
+      if (opts.bust && opts.bust.indexOf(t.id) >= 0) cls += ' bust';
+      h += '<div class="ts' + cls + '" style="--tc:' + esc(t.color) + '"><div class="ts-name">' + esc(t.name) + '</div>';
+      if (opts.guess) { var g = v.price && v.price.guesses[t.id]; h += '<div class="ts-guess">' + (g != null ? money(g) : '—') + '</div>'; }
+      h += '<div class="ts-wager">Wager <b>' + t.wager + '</b></div>';
+      if (r) h += '<div class="ts-res">' + (r.win ? 'WIN +' + r.wager : 'MISS −' + r.wager) + '</div>';
+      else if (opts.winners && opts.winners.indexOf(t.id) >= 0) h += '<div class="ts-res">CLOSEST!</div>';
+      else if (opts.bust && opts.bust.indexOf(t.id) >= 0) h += '<div class="ts-res">BUST</div>';
+      h += '</div>';
+    });
+    return h + '</div>';
+  }
+  function giftBoard(v, activeId) {
+    var owned = v.gifts.filter(function (g) { return g.status === 'owned'; });
+    if (!owned.length) return '<div class="hint-tv">No gifts unwrapped yet.</div>';
+    var h = '<div class="gift-board n' + Math.min(24, owned.length) + (owned.length > 12 ? ' compact' : '') + (owned.length > 18 ? ' tiny' : '') + '">';
+    owned.forEach(function (g) {
+      var o = byId(v.players, g.ownerId);
+      h += '<div class="gb' + (g.frozen ? ' frozen' : '') + (g.ownerId === activeId ? ' active' : '') + '"><div class="gb-num">#' + g.num + '</div><div class="gb-what">' + esc(g.contents || 'Unwrapped gift') + '</div><div class="gb-owner">' + esc(o ? o.name : '—') + '</div>' +
+        (g.frozen ? '<div class="badge ice">' + ICON.snow + 'FROZEN</div>' : '<div class="badge open">OPEN TO STEAL</div>') + (g.stolenCount ? '<div class="gb-stolen">stolen ×' + g.stolenCount + '</div>' : '') + '</div>';
+    });
+    return h + '</div>';
+  }
+
+  var TV = {
+    welcome: function (v) {
+      var h = '<section class="welcome"><div class="wl-hero"><div class="wl-kicker">Our $40 Christmas Gift Exchange</div><div class="wl-big">The Seated<br><em>Holiday Heist</em></div>';
+      h += '<div class="wl-facts"><span><b>5</b> starting chips</span><span>Stay <b>seated</b> — runners do the walking</span><span><b>$40</b> gift or <b>2×$20</b> bundle + 3-word clue</span></div></div>';
+      h += '<div class="wl-levels">';
+      [['dice', 'Level 1', 'Holiday Dice', 'Left · Right · Center — 3 quick rounds'], ['ornament', 'Level 2', 'The Parlor Gauntlet', 'Team wagers: Trivia · Price Is Right · Two Truths'], ['gift', 'Level 3', 'Auction &amp; Final Swap', 'Bid · Steal · Shield · Last Call']].forEach(function (l) {
+        h += '<div class="wl-card"><span class="wl-ico">' + ICON[l[0]] + '</span><div class="wl-lv">' + l[1] + '</div><div class="wl-name">' + l[2] + '</div><div class="wl-sub">' + l[3] + '</div></div>';
+      });
+      return h + '</div></section>';
+    },
+    lobby: function (v) {
+      var h = '<section class="lobby"><div class="lobby-top"><div class="stat"><b>' + v.players.length + '</b> players seated</div><div class="stat"><b>' + v.giftCount + '</b> gifts under the tree</div><div class="stat"><b>' + v.teams.length + '</b> teams</div></div>';
+      if (v.teams.length) {
+        h += '<div class="lobby-teams">';
+        v.teams.forEach(function (t) {
+          h += '<div class="lt" style="--tc:' + esc(t.color) + '"><div class="lt-name">' + esc(t.name) + '</div><div class="lt-mem">' + t.memberIds.map(function (id) { var p = byId(v.players, id); return p ? esc(p.name) : ''; }).join('<br>') + '</div></div>';
+        });
+        h += '</div>';
+      } else {
+        h += '<div class="seat-list">' + v.players.map(function (p, i) { return '<span><i>' + (i + 1) + '</i>' + esc(p.name) + '</span>'; }).join('') + '</div>';
+      }
+      return h + '</section>';
+    },
+    lcr: function (v) {
+      var L = v.lcr || { round: 1, rounds: 3, pot: 0, inPlay: {}, winners: [] };
+      var roller = byId(v.players, L.rollerId);
+      var h = '<section class="lcr"><div class="dice-sheet">';
+      [['1', 'Pass', 'LEFT', '←'], ['2', 'Pass', 'RIGHT', '→'], ['3', 'Center', 'POT', '●'], ['4 5 6', 'Keep', 'CHIPS', '✓']].forEach(function (d, i) {
+        h += '<div class="die-tile d' + i + '"><div class="die-face">' + d[0] + '</div><div class="die-arrow">' + d[3] + '</div><div class="die-txt">' + d[1] + ' <b>' + d[2] + '</b></div></div>';
+      });
+      h += '<div class="dice-note">3 chips in front · 2 in reserve</div></div>';
+      h += '<div class="pot-col"><div class="rounds">';
+      for (var r = 1; r <= (L.rounds || 3); r++) h += '<span class="' + (r < L.round || (L.done && r <= L.round) ? 'done' : r === L.round ? 'cur' : '') + '">Round ' + r + '</span>';
+      h += '</div><div class="pot"><div class="pot-label">Center Pot</div><div class="pot-num" data-pot>' + L.pot + '</div><div class="pot-sub">chips</div></div>';
+      if (L.done) h += '<div class="rolling">All 3 rounds complete!</div>';
+      else if (roller) h += '<div class="rolling">Now rolling: <b>' + esc(roller.name) + '</b><span>' + plural(L.dice, 'die').replace('dies', 'dice') + '</span></div>';
+      if (L.lastRoll) { var lr = byId(v.players, L.lastRoll.pid); h += '<div class="lastroll">' + esc(lr ? lr.name : '') + ' rolled ' + L.lastRoll.faces.map(function (f) { return '<i class="pip">' + f + '</i>'; }).join('') + '</div>'; }
+      h += '</div><div class="circle' + (v.players.length > 12 ? ' many' : '') + '">';
+      var n = v.players.length;
+      v.players.forEach(function (p, i) {
+        var a = (i / Math.max(1, n)) * Math.PI * 2 - Math.PI / 2, x = 50 + 40 * Math.cos(a), y = 50 + 43 * Math.sin(a);
+        var inp = L.inPlay[p.id] || 0;
+        h += '<div class="seat' + (p.id === L.rollerId ? ' rolling-now' : '') + (inp === 0 ? ' out' : '') + '" style="left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%"><b>' + esc(p.name) + '</b><span>' + inp + ' in front</span></div>';
+      });
+      if (L.winners.length) h += '<div class="circle-center">' + L.winners.map(function (w) { var p = byId(v.players, w.pid); return '<div>R' + w.round + ' · <b>' + esc(p ? p.name : '?') + '</b> +' + w.pot + '</div>'; }).join('') + '</div>';
+      return h + '</div></section>';
+    },
+    trivia: function (v) {
+      var q = v.trivia;
+      if (!q) return '<section class="qa"><div class="q-wait">' + ICON.ornament + '<div>Christmas Trivia</div><small>Teams — set your wagers (1–5 chips)!</small></div>' + teamStrip(v) + '</section>';
+      var h = '<section class="qa"><div class="q-meta"><span class="era era-' + q.era + '">' + esc(q.eraLabel) + '</span><span class="qnum">Question ' + q.number + '</span></div>';
+      h += '<div class="q-text">' + esc(q.q) + '</div>';
+      if (q.choices && !q.revealed) h += '<div class="choices">' + q.choices.map(function (c, i) { var right = q.revealed && q.a.toLowerCase().indexOf(String(c).toLowerCase().replace(/^"|"$/g, '')) >= 0; return '<span class="' + (right ? 'right' : '') + '"><i>' + 'ABCD'[i] + '</i>' + esc(c) + '</span>'; }).join('') + '</div>';
+      if (q.revealed) h += '<div class="answer reveal-in" data-answer><div class="ans-k">Answer</div><div class="ans">' + esc(q.a) + '</div>' + (q.fact ? '<div class="fact">' + esc(q.fact) + '</div>' : '') + '<div class="src">Source: ' + esc(q.source) + '</div></div>';
+      else h += '<div class="answer hidden-ans"><div class="ans-k">Answer hidden</div><div class="ans">Write it on your whiteboard!</div></div>';
+      return h + teamStrip(v) + '</section>';
+    },
+    price: function (v) {
+      var p = v.price;
+      if (!p) return '<section class="pir"><div class="q-wait">' + ICON.tag + '<div>Vintage Price Is Right</div><small>1950s–1980s originals · closest without going over</small></div>' + teamStrip(v) + '</section>';
+      var r = p.result || {};
+      var h = '<section class="pir"><div class="pir-card"><div class="pir-year"><span>' + p.year + '</span><small>' + esc(p.decade) + '</small></div><div class="pir-body"><div class="pir-name">' + esc(p.name) + '</div><div class="pir-desc">' + esc(p.desc) + '</div></div>';
+      if (p.revealed) h += '<div class="pir-price reveal-in" data-price><small>Original price</small><b>' + money(p.price) + '</b><div class="src">' + esc(p.note) + '<br>Source: ' + esc(p.source) + '</div></div>';
+      else h += '<div class="pir-price hidden-ans"><small>Original price</small><b>$ ? ? ?</b><div class="src">Closest without going over!</div></div>';
+      h += '</div>';
+      if (p.revealed && r.allBust) h += '<div class="allbust">Everyone went over — BUST!</div>';
+      return h + teamStrip(v, { guess: true, winners: p.revealed ? r.winners : null, bust: p.revealed ? r.bust : null }) + '</section>';
+    },
+    truths: function (v) {
+      var t = v.truths || {}, team = byId(v.teams, t.teamId), pl = byId(v.players, t.playerId);
+      var h = '<section class="truths">';
+      if (!team) return h + '<div class="q-wait">' + ICON.wreath + '<div>Two Truths &amp; a Holiday Lie</div><small>Which team is up first?</small></div>' + teamStrip(v) + '</section>';
+      h += '<div class="presenter" style="--tc:' + esc(team.color) + '"><small>Now presenting</small><b>' + esc(pl ? pl.name : team.name) + '</b><span>' + esc(team.name) + ' · wager ' + team.wager + '</span></div>';
+      if (t.prompt) h += '<div class="prompt-card"><small>Memory prompt</small>' + esc(t.prompt) + '</div>';
+      h += '<div class="memories">';
+      for (var i = 0; i < 3; i++) {
+        var cls = t.revealed ? (t.lieIdx === i ? ' lie' : ' truth') : '';
+        h += '<div class="mem' + cls + '"><div class="mem-n">#' + (i + 1) + '</div><div class="mem-l">' + esc(t.labels[i] || 'Memory ' + (i + 1)) + '</div>' + (t.revealed ? '<div class="mem-tag">' + (t.lieIdx === i ? 'THE LIE' : 'TRUE') + '</div>' : '') + '</div>';
+      }
+      h += '</div>';
+      if (t.outcome) h += '<div class="outcome ' + t.outcome + '">' + (t.outcome === 'fooled' ? 'Fooled the room! +' + team.wager : 'Caught! −' + team.wager) + '</div>';
+      return h + '</section>';
+    },
+    auction: function (v) {
+      var a = v.auction || {}, g = byId(v.gifts, a.giftId), lead = byId(v.players, a.leaderId);
+      var wrapped = v.gifts.filter(function (x) { return x.status === 'wrapped'; });
+      var h = '<section class="auction">';
+      if (a.lastSold && !g) {
+        var sg = byId(v.gifts, a.lastSold.giftId), sp = byId(v.players, a.lastSold.pid);
+        h += '<div class="sold-banner reveal-in"><div class="sold-k">SOLD!</div><div class="sold-who">Gift #' + (sg ? sg.num : '') + ' → <b>' + esc(sp ? sp.name : '') + '</b> for ' + plural(a.lastSold.bid, 'chip') + '</div>' + (sg && sg.contents ? '<div class="sold-what">' + esc(sg.contents) + '</div>' : '') + '</div>';
+      } else if (g) {
+        h += '<div class="lot"><div class="lot-gift">' + ICON.gift + '<div class="lot-num">Gift #' + g.num + '</div>' + (g.bundle === 'bundle' ? '<div class="tagb bundle">2 × $20 Bundle</div>' : '<div class="tagb">$40 Gift</div>') + '</div>';
+        h += '<div class="lot-clue">' + g.clue.split('•').map(function (w) { return '<span>' + esc(w.trim()) + '</span>'; }).join('<i>•</i>') + '</div>';
+        h += '<div class="bid"><div class="bid-k">Current bid</div><div class="bid-n" data-bid>' + a.bid + '</div><div class="bid-who">' + (lead ? 'Leading: <b>' + esc(lead.name) + '</b>' : 'Who will open the bidding?') + '</div></div></div>';
+      } else {
+        h += '<div class="q-wait">' + ICON.gift + '<div>The Blind Auction</div><small>' + plural(wrapped.length, 'wrapped gift') + ' waiting · listen for the 3-word clue</small></div>';
+      }
+      h += '<div class="lot-strip">' + v.gifts.map(function (x) { return '<span class="' + (x.status === 'owned' ? 'gone' : '') + (g && x.id === g.id ? ' cur' : '') + '">' + x.num + '</span>'; }).join('') + '</div>';
+      return h + '</section>';
+    },
+    swap: function (v) { return swapTV(v, false); },
+    lastcall: function (v) { return swapTV(v, true); },
+    recap: function (v) {
+      var h = '<section class="recap"><div class="sup">';
+      (v.superlatives || []).forEach(function (s) { h += '<div class="sp sp-' + s.key + '"><small>' + esc(s.title) + '</small><b>' + esc(s.name) + '</b><span>' + esc(s.detail) + '</span></div>'; });
+      h += '</div><div class="recap-grid">';
+      v.players.forEach(function (p) {
+        var g = v.gifts.filter(function (x) { return x.ownerId === p.id; })[0];
+        h += '<div class="rg' + (g && g.frozen ? ' frozen' : '') + '"><b>' + esc(p.name) + '</b><span>' + (g ? '#' + g.num + ' ' + esc(g.contents || 'Gift') : '—') + '</span>' + (g && g.frozen ? '<i class="ice-mini">' + ICON.snow + '</i>' : '') + '<em>' + p.chips + '</em></div>';
+      });
+      return h + '</div></section>';
+    }
+  };
+  function swapTV(v, last) {
+    var s = v.swap || {}, lc = v.lastcall || {};
+    var active = last ? lc.active : s.active, ap = byId(v.players, active);
+    var h = '<section class="swap">';
+    h += '<div class="turn">';
+    if (ap) {
+      h += '<div class="turn-now"><small>' + (last ? 'Last Call' : 'Turn ' + (s.idx + 1) + ' of ' + s.order.length) + '</small><b>' + esc(ap.name) + '</b><span>' + plural(ap.chips, 'chip') + '</span></div>';
+      var queue = last ? lc.queue.slice(lc.idx + 1) : s.order.slice(s.idx + 1);
+      h += '<div class="turn-next">Up next: ' + (queue.slice(0, 4).map(function (id) { var p = byId(v.players, id); return esc(p ? p.name : ''); }).join(' · ') || '—') + '</div>';
+      h += '<div class="turn-opts"><span class="o steal">STEAL <b>3</b></span>' + (last ? '' : '<span class="o shield">SHIELD <b>5</b></span>') + '<span class="o pass">PASS</span></div>';
+    } else if (last) {
+      h += '<div class="turn-now"><small>Last Call</small><b>' + (lc.queue.length ? 'Complete!' : 'No one has 6+ chips') + '</b><span>On to the recap</span></div>';
+    } else h += '<div class="turn-now"><small>Steal &amp; Shield</small><b>Circle complete</b></div>';
+    if (s.lastAction) {
+      var la = s.lastAction, lp = byId(v.players, la.pid), tp = byId(v.players, la.target);
+      var txt = la.type === 'steal' ? esc(lp ? lp.name : '') + ' stole from ' + esc(tp ? tp.name : '') : la.type === 'shield' ? esc(lp ? lp.name : '') + ' froze their gift' : esc(lp ? lp.name : '') + ' passed';
+      h += '<div class="last-act ' + la.type + '">' + txt + '</div>';
+    }
+    if (last && lc.queue.length) h += '<div class="lc-queue">' + lc.queue.map(function (id, i) { var p = byId(v.players, id); return '<span class="' + (i < lc.idx ? 'done' : i === lc.idx ? 'cur' : '') + '">' + esc(p ? p.name : '') + '</span>'; }).join('') + '</div>';
+    h += '</div>' + giftBoard(v, active);
+    return h + '</section>';
+  }
+
+  /* =====================================================================
+   * TV window boot
+   * ===================================================================== */
+  var lastView = null;
+  function tvTimerLoop(getView, root) {
+    var lastSec = null;
+    function frame() {
+      var v = getView();
+      if (v) paintTimer(root, v.timer);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+  function paintTimer(root, t) {
+    var st = E.timerState(t, Date.now());
+    var els = root.querySelectorAll('[data-timer]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!el.getAttribute('data-base')) el.setAttribute('data-base', el.className.split(' ')[0] || 'tv-timer');
+      el.className = el.getAttribute('data-base') + ' u-' + st.urgency + (st.running ? ' running' : ' paused');
+      var num = el.querySelector('[data-tnum]'), fg = el.querySelector('.ring-fg'), lab = el.querySelector('[data-tlabel]');
+      var txt = fmtTime(st.sec); if (num.textContent !== txt) num.textContent = txt;
+      if (lab && lab.textContent !== (t.label || 'Timer')) lab.textContent = t.label || 'Timer';
+      var frac = st.duration ? Math.max(0, Math.min(1, st.ms / (st.duration * 1000))) : 0;
+      fg.setAttribute('stroke-dashoffset', String(100 - frac * 100));
+    }
+    var tu = root.querySelectorAll('[data-timesup]');
+    for (var k = 0; k < tu.length; k++) { if (st.expired) tu[k].removeAttribute('hidden'); else tu[k].setAttribute('hidden', ''); }
+  }
+
+  // Auto-fit: if a long question/answer/source would spill past the TV content area, gently zoom the
+  // phase content down (never below 72%) so nothing is cut off — on the TV, preview and presentation stage.
+  function fitTV(root) {
+    var main = root && root.querySelector('.tv-main'), kid = main && main.firstElementChild;
+    if (!kid) return;
+    kid.style.zoom = '';
+    function over() {
+      var mr = main.getBoundingClientRect(), max = -Infinity;
+      Array.prototype.forEach.call(main.querySelectorAll('*'), function (e) { var r = e.getBoundingClientRect(); if (r.width && r.height && r.bottom > max) max = r.bottom; });
+      return max - mr.bottom;
+    }
+    for (var z = 1, n = 0; n < 8 && over() > 1; n++) { z = Math.max(0.72, z - 0.04); kid.style.zoom = String(z); if (z <= 0.72) break; }
+  }
+  window.addEventListener('resize', function () { ['tvWrap', 'presentStage', 'tvPreview'].forEach(function (id) { var el = document.getElementById(id); if (el) fitTV(el); }); });
+
+  function bootTV() {
+    document.body.className = 'tv-mode';
+    document.title = 'TV · The Seated Holiday Heist';
+    $app.innerHTML = '<div class="tv-wrap" id="tvWrap"></div><button class="tv-sound" id="tvSound" hidden>Tap for sound on this screen</button>';
+    var wrap = document.getElementById('tvWrap');
+    function render(v) {
+      if (!v) { wrap.innerHTML = renderTV(E.publicView(E.createInitialState(), D)); return; }
+      var prevFlash = lastView && lastView.flash ? lastView.flash.id : null;
+      lastView = v;
+      wrap.innerHTML = renderTV(v);
+      fitTV(wrap);
+      paintTimer(wrap, v.timer);
+      if (v.flash && v.flash.id !== prevFlash && prevFlash !== null) toast(wrap.querySelector('.tv-stage'), v.flash);
+    }
+    function readStored() { try { var raw = localStorage.getItem(E.TV_KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
+    render(readStored());
+    if (bc) {
+      bc.onmessage = function (ev) { var m = ev.data || {}; if (m.type === 'view') render(m.view); };
+      bc.postMessage({ type: 'hello' });
+    }
+    window.addEventListener('storage', function (ev) { if (ev.key === E.TV_KEY && ev.newValue) { try { render(JSON.parse(ev.newValue)); } catch (e) {} } });
+    tvTimerLoop(function () { return lastView; }, wrap);
+    document.addEventListener('dblclick', function () { if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {}); });
+    window.__heist.tvView = function () { return lastView; };
+  }
+  function toast(stage, flash) {
+    if (!stage || !flash || !/steal|shield|sold|win/.test(flash.kind)) return;
+    var el = document.createElement('div');
+    el.className = 'flash k-' + flash.kind; el.textContent = flash.text;
+    stage.appendChild(el);
+    setTimeout(function () { el.classList.add('out'); }, 2600);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 3200);
+  }
+
+  /* =====================================================================
+   * HOST CONTROLLER
+   * ===================================================================== */
+  var store, ui = { present: false, gmCollapsed: false, rulesOpen: false, rulesCard: 'overview', menu: false, override: false, toastMsg: null, ledgerOpen: true, dice: [], search: {}, priceDecade: 'all' };
+  var PHASE_NAV = [['welcome', 'Welcome'], ['lobby', 'Lobby'], ['lcr', 'L1 Dice'], ['trivia', '2A Trivia'], ['price', '2B Price'], ['truths', '2C Truths'], ['auction', '3A Auction'], ['swap', '3B Steal/Shield'], ['lastcall', 'Last Call'], ['recap', 'Recap']];
+  var PRESETS = {
+    welcome: [[60, 'Find Your Seats'], [120, 'Snack Break']], lobby: [[60, 'Find Your Seats'], [120, 'Snack Break']],
+    lcr: [[15, 'Roll!'], [60, 'Round Break']],
+    trivia: [[30, 'Confer'], [45, 'Trivia'], [60, 'Final Answers']],
+    price: [[60, 'Price Guess'], [30, 'Confer']],
+    truths: [[90, 'Two Truths Story'], [30, 'Vote']],
+    auction: [[20, 'Going Once…'], [15, 'Last Bids'], [30, 'Bidding']],
+    swap: [[30, 'Steal / Shield Turn'], [20, 'Decide!']], lastcall: [[30, 'Last Call Steal'], [20, 'Decide!']], recap: [[60, 'Photos!']]
+  };
+
+  function S() { return store.getState(); }
+  function act(name) {
+    try {
+      var r = store.dispatch.apply(null, arguments);
+      if (name === 'setPhase' && !S().timer.running) { var pre = (PRESETS[S().phase] || [])[0]; if (pre) store.dispatch('timerSet', pre[0], pre[1]); }
+      return r === undefined ? true : r;
+    }
+    catch (e) { showToast(e.heist ? e.message : 'Oops: ' + e.message, true); if (!e.heist) console.warn(e); return undefined; }
+  }
+  function showToast(msg, bad) {
+    var el = document.getElementById('hostToast'); if (!el) return;
+    el.textContent = msg; el.className = 'host-toast show' + (bad ? ' bad' : '');
+    clearTimeout(showToast._t); showToast._t = setTimeout(function () { el.className = 'host-toast'; }, 2600);
+  }
+  function broadcast() { if (bc) try { bc.postMessage({ type: 'view', view: store.publicView() }); } catch (e) {} }
+
+  function bootHost() {
+    store = E.createStore({ storage: window.localStorage, decks: D });
+    SFX.setMuted(S().settings.muted);
+    store.subscribe(function (st, meta) {
+      broadcast();
+      sfxFor(meta.action, meta);
+      render();
+    });
+    if (bc) bc.onmessage = function (ev) { if ((ev.data || {}).type === 'hello') broadcast(); };
+    document.body.className = 'host-mode';
+    render();
+    store.persist(); broadcast();
+    bindEvents();
+    hostLoop();
+    window.__heist.store = store;
+  }
+  function sfxFor(action) {
+    if (!action) return;
+    if (/triviaReveal|priceReveal|truthsReveal/.test(action)) SFX.chime();
+    else if (action === 'auctionSell' || action === 'claimLeftover' || action === 'lcrAwardPot') SFX.gavel();
+    else if (action === 'swapAction' || action === 'lastCallAction') {
+      var la = S().swap.lastAction; if (la && la.type === 'steal') SFX.steal(); else if (la && la.type === 'shield') SFX.shield();
+    }
+    if (action === 'setMuted') SFX.setMuted(S().settings.muted);
+  }
+  function hostLoop() {
+    var lastSec = null;
+    function frame() {
+      var s = S(), now = Date.now(), st = E.timerState(s.timer, now);
+      if (s.timer.running) {
+        if (st.sec !== lastSec && st.sec <= 5 && st.sec >= 1) SFX.tick();
+        if (s.timer.endsAt <= now) { act('timerTick'); SFX.buzzer(); }
+      }
+      lastSec = st.sec;
+      paintTimer(document, s.timer);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- host rendering ---------- */
+  function render() {
+    var s = S();
+    var keepScroll = window.scrollY;
+    var h = '';
+    h += hostHeader(s);
+    if (ui.present) h += presentHTML(s);
+    else {
+      h += '<nav class="phase-nav" role="tablist">' + PHASE_NAV.map(function (p) { return '<button role="tab" class="' + (s.phase === p[0] ? 'on' : '') + '" data-act="setPhase" data-args=\'' + JSON.stringify([p[0]]) + '\'>' + p[1] + '</button>'; }).join('') + '</nav>';
+      h += '<div class="host-grid"><div class="host-main">' + timerDock(s) + '<section class="panel phase-panel">' + (PANELS[s.phase] || PANELS.welcome)(s) + '</section></div>';
+      h += '<aside class="host-side">' + previewHTML(s) + ledgerHTML(s) + logHTML(s) + '</aside></div>';
+    }
+    if (ui.rulesOpen) h += rulesModal(s);
+    h += '<div id="hostToast" class="host-toast"></div>';
+    $app.innerHTML = h;
+    if (ui.present) { var ps = document.getElementById('presentStage'); if (ps) { ps.innerHTML = renderTV(store.publicView()); fitTV(ps); } }
+    else { var pv = document.getElementById('tvPreview'); if (pv) { pv.innerHTML = renderTV(store.publicView()); fitTV(pv); } }
+    paintTimer(document, s.timer);
+    window.scrollTo(0, keepScroll);
+  }
+  function btn(label, actName, a, cls, extra) {
+    return '<button class="' + (cls || '') + '" data-act="' + actName + '"' + (a ? ' data-args="' + args(a) + '"' : '') + (extra || '') + '>' + label + '</button>';
+  }
+  function hostHeader(s) {
+    return '<header class="host-head"><div class="hh-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><b>The Seated Holiday Heist</b><small>Game Master Controls</small></div></div>' +
+      '<div class="hh-tools">' +
+      '<button class="gold" data-ui="launchTV" title="Open the TV display window">' + ICON.tv + '<span>Launch TV Display</span></button>' +
+      '<button data-ui="rules" title="Rules Cards (R)" id="rulesBtn">' + ICON.book + '<span>Rules Cards</span><kbd>R</kbd></button>' +
+      '<button data-ui="present" class="' + (ui.present ? 'on' : '') + '" title="Single-screen presentation mode (P)"><span>' + (ui.present ? 'Exit Presentation' : 'Presentation Mode') + '</span></button>' +
+      '<button data-ui="undo" ' + (store.canUndo() ? '' : 'disabled') + ' title="Undo (Ctrl+Z)"><span>Undo</span></button>' +
+      '<button data-act="setMuted" data-args="' + args([!s.settings.muted]) + '" title="Sound effects" aria-pressed="' + !s.settings.muted + '"><span>' + (s.settings.muted ? 'Sound Off' : 'Sound On') + '</span></button>' +
+      '<button data-act="setSnow" data-args="' + args([!s.settings.snow]) + '" title="Falling snow on TV"><span>' + (s.settings.snow ? 'Snow On' : 'Snow Off') + '</span></button>' +
+      '<div class="menu-wrap"><button data-ui="menu" aria-expanded="' + ui.menu + '"><span>Backup ▾</span></button>' + (ui.menu ? '<div class="menu"><button data-ui="export">Export JSON backup</button><label class="filebtn">Import JSON backup<input type="file" accept="application/json,.json" data-ui-change="import"></label><button data-ui="reset" class="danger">Reset Game…</button></div>' : '') + '</div>' +
+      '</div></header>';
+  }
+  function timerDock(s) {
+    var pre = PRESETS[s.phase] || PRESETS.welcome;
+    return '<section class="panel timer-dock"><div class="td-read" data-timer><div class="t-num" data-tnum>0:00</div><div class="t-label" data-tlabel></div><svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg></div>' +
+      '<div class="td-ctrl"><div class="row">' +
+      (s.timer.running ? btn('Pause', 'timerPause', null, 'big', ' id="tPause"') : btn('Start', 'timerStart', null, 'big go', ' id="tStart"')) +
+      btn('Reset', 'timerReset', null, '', ' id="tReset"') + btn('+15s', 'timerAdd', [15], '', ' id="tPlus"') + btn('−10s', 'timerAdd', [-10], '', ' id="tMinus"') +
+      '<span class="custom"><input type="number" min="1" max="3600" id="tCustom" placeholder="sec" aria-label="Custom seconds"><button data-ui="customTimer">Set</button></span></div>' +
+      '<div class="row presets">' + pre.map(function (p) { return btn(p[0] + 's · ' + esc(p[1]), 'timerSet', [p[0], p[1]], 'preset'); }).join('') + '</div></div></section>';
+  }
+  function previewHTML(s) {
+    return '<section class="panel preview"><div class="pv-head"><b>TV Preview</b><span>exactly what the room sees</span></div><div class="pv-frame" id="tvPreview"></div>' +
+      '<div class="row tv-ovl">' + btn('Rules Card on TV', 'showRules', [E.defaultRuleCard(s.phase)], s.tv.overlay === 'rules' ? 'on' : '') + btn('Leaderboard on TV', 'setOverlay', [s.tv.overlay === 'leaderboard' ? null : 'leaderboard'], s.tv.overlay === 'leaderboard' ? 'on' : '') + (s.tv.overlay ? btn('Clear TV overlay', 'setOverlay', [null]) : '') + '</div></section>';
+  }
+  function ledgerHTML(s) {
+    var h = '<section class="panel ledger-panel"><div class="pv-head"><b>Chip Ledger</b><span>Bank: ' + s.bank + ' · match physical stacks</span></div>';
+    if (!s.players.length) return h + '<p class="muted">Add players in the Lobby.</p></section>';
+    h += '<div class="ledger-list">';
+    s.players.forEach(function (p, i) {
+      var g = E.giftOf(s, p.id), t = E.team(s, p.teamId);
+      h += '<div class="lr"><span class="seatn">' + (i + 1) + '</span><span class="lr-name">' + (t ? '<span class="team-dot" style="--tc:' + esc(t.color) + '"></span>' : '') + esc(p.name) + (g ? ' <small>#' + g.num + (g.frozen ? ' ❄' : '') + '</small>' : '') + '</span>' +
+        btn('−5', 'adjustChips', [p.id, -5], 'xs') + btn('−1', 'adjustChips', [p.id, -1], 'xs') + '<b class="lr-chips" data-chips="' + p.id + '">' + p.chips + '</b>' + btn('+1', 'adjustChips', [p.id, 1], 'xs') + btn('+5', 'adjustChips', [p.id, 5], 'xs') + '</div>';
+    });
+    h += '</div><label class="chk"><input type="checkbox" data-change="setLedgerOnTv" ' + (s.settings.showLedgerOnTv ? 'checked' : '') + '> Show chip ledger on TV footer</label>';
+    return h + '</section>';
+  }
+  function logHTML(s) {
+    return '<section class="panel log"><div class="pv-head"><b>Game Log</b></div><ol>' + s.log.slice(0, 12).map(function (l) { return '<li>' + esc(l.msg) + '</li>'; }).join('') + '</ol></section>';
+  }
+  function rulesModal(s) {
+    var key = ui.rulesCard;
+    return '<div class="modal-back" data-ui="closeRules"></div><div class="modal rules-modal" role="dialog" aria-label="Rules Cards"><div class="rm-tabs">' +
+      RULE_TABS.map(function (t) { return '<button data-ui="rulesCard" data-card="' + t[0] + '" class="' + (key === t[0] ? 'on' : '') + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>' +
+      rulesCardHTML(key, false) +
+      '<div class="rm-foot"><span class="muted">' + (s.tv.overlay === 'rules' && s.tv.ruleCard === key ? 'Showing on the TV now.' : 'Not on TV.') + ' Round &amp; timer keep running.</span>' +
+      (s.tv.overlay === 'rules' && s.tv.ruleCard === key ? btn('Hide from TV', 'setOverlay', [null]) : btn('Show on TV', 'showRules', [key], 'gold')) +
+      '<button data-ui="closeRules" id="closeRules">Close (Esc)</button></div></div>';
+  }
+  function presentHTML(s) {
+    var rev = '';
+    if (s.phase === 'trivia' && s.trivia.currentId) rev = s.trivia.revealed ? btn('Next Question', 'triviaNext', null) : btn('Reveal Answer', 'triviaReveal', null, 'gold');
+    if (s.phase === 'price' && s.price.currentId) rev = s.price.revealed ? btn('Next Item', 'priceNext', null) : btn('Reveal Price', 'priceReveal', null, 'gold');
+    if (s.phase === 'truths' && s.truths.teamId && s.truths.lieIdx != null && !s.truths.revealed) rev = btn('Reveal Lie', 'truthsReveal', null, 'gold');
+    var i = E.PHASES.indexOf(s.phase);
+    return '<div class="present-stage" id="presentStage"></div><div class="gm-bar' + (ui.gmCollapsed ? ' collapsed' : '') + '">' +
+      '<button data-ui="gmToggle" class="gm-handle" title="Show / hide Game Master bar">GM ' + (ui.gmCollapsed ? '▴' : '▾') + '</button>' +
+      '<div class="gm-body">' + (i > 0 ? btn('◀ ' + PHASE_NAV[i - 1][1], 'setPhase', [E.PHASES[i - 1]]) : '') +
+      (s.timer.running ? btn('Pause', 'timerPause') : btn('Start', 'timerStart', null, 'go')) + btn('Reset', 'timerReset') + btn('+15s', 'timerAdd', [15]) +
+      (PRESETS[s.phase] || []).slice(0, 2).map(function (p) { return btn(p[0] + 's', 'timerSet', [p[0], p[1]], 'preset'); }).join('') + rev +
+      '<button data-ui="rules">Rules</button>' + (i < E.PHASES.length - 1 ? btn(PHASE_NAV[i + 1][1] + ' ▶', 'setPhase', [E.PHASES[i + 1]]) : '') +
+      '<button data-ui="present">Exit</button></div></div>';
+  }
+
+  /* ---------- phase panels (host) ---------- */
+  function playerOptions(s, sel, filter, placeholder) {
+    var h = '<option value="">' + esc(placeholder || '— choose —') + '</option>';
+    s.players.forEach(function (p) { if (!filter || filter(p)) h += '<option value="' + p.id + '"' + (p.id === sel ? ' selected' : '') + '>' + esc(p.name) + ' (' + p.chips + ')</option>'; });
+    return h;
+  }
+  function wagerRow(s, t, key) {
+    var w = s.l2.wagers[t.id] || 1, r = E.teamResult(s, t.id, key);
+    var h = '<div class="wr" style="--tc:' + esc(t.color) + '"><span class="wr-name"><span class="team-dot"></span>' + esc(t.name) + ' <small>' + E.teamChips(s, t.id) + ' chips</small></span><span class="seg">';
+    for (var i = 1; i <= 5; i++) h += btn(String(i), 'setWager', [t.id, i], i === w ? 'on' : '', r ? ' disabled' : '');
+    h += '</span>';
+    if (r) h += '<span class="wr-res ' + (r.win ? 'win' : 'lose') + '">' + (r.win ? 'WIN +' : 'MISS −') + r.wager + '</span>';
+    else h += btn('✓ Correct', 'resolveTeam', [t.id, true, key], 'win') + btn('✗ Wrong', 'resolveTeam', [t.id, false, key], 'lose');
+    return h + '</div>';
+  }
+  function wagerBlock(s, key, title) {
+    if (!s.teams.length) return '<p class="warn">No teams yet — set them up in the Lobby (Auto-pair).</p>';
+    return '<div class="wagers"><div class="sub-h">' + (title || 'Team wagers (1–5 chips)') + '<span class="muted"> · payout: ' + (s.settings.payoutMode === 'each' ? 'each member ±wager' : 'team total ±wager, split across members') + '</span></div>' + s.teams.map(function (t) { return wagerRow(s, t, key); }).join('') + '</div>';
+  }
+  // ---- big-deck pickers: grouped <select> + live search box (search text survives re-renders) ----
+  function groupsOf(list, keyFn) { var order = [], map = {}; list.forEach(function (x) { var k = keyFn(x); if (!map[k]) { map[k] = []; order.push(k); } map[k].push(x); }); return order.map(function (k) { return { label: k, items: map[k] }; }); }
+  function leftCounts(list, used, keyFn) {
+    var c = {}, order = []; list.forEach(function (x) { var k = keyFn(x); if (!(k in c)) { c[k] = 0; order.push(k); } if (used.indexOf(x.id) < 0) c[k]++; });
+    return '<div class="left-counts">' + order.map(function (k) { return '<span>' + esc(k) + ' <b>' + c[k] + '</b> left</span>'; }).join('') + '</div>';
+  }
+  function picker(id, change, placeholder, groups, idFn, labelFn, used, current) {
+    var q = (ui.search[id] || '').toLowerCase();
+    var opts = groups.map(function (g) {
+      return '<optgroup label="' + esc(g.label) + '">' + g.items.map(function (x) {
+        var label = labelFn(x), hide = q && label.toLowerCase().indexOf(q) < 0 && idFn(x) !== current;
+        return '<option value="' + esc(idFn(x)) + '"' + (current === idFn(x) ? ' selected' : '') + (hide ? ' hidden' : '') + '>' + (used.indexOf(idFn(x)) >= 0 ? '✓ ' : '') + esc(label.length > 80 ? label.slice(0, 78) + '…' : label) + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('');
+    return '<div class="row pick-row"><input type="search" class="pick-search" data-search="' + id + '" value="' + esc(ui.search[id] || '') + '" placeholder="' + esc(placeholder) + '" aria-label="' + esc(placeholder) + '">' +
+      '<select id="' + id + '" data-change="' + change + '" aria-label="Pick one"><option value="">…or pick one</option>' + opts + '</select></div>';
+  }
+  function filterPicker(input) {
+    var id = input.getAttribute('data-search'), q = input.value.toLowerCase(), sel = document.getElementById(id); ui.search[id] = input.value;
+    if (!sel) return; var shown = 0;
+    Array.prototype.forEach.call(sel.querySelectorAll('option[value]:not([value=""])'), function (o) { var match = !q || o.textContent.toLowerCase().indexOf(q) >= 0; o.hidden = !(match || o.selected); if (match) shown++; });
+    Array.prototype.forEach.call(sel.querySelectorAll('optgroup'), function (g) { g.hidden = !g.querySelector('option:not([hidden])'); });
+    input.classList.toggle('no-hit', !!q && !shown);
+  }
+
+  var PANELS = {
+    welcome: function (s) {
+      return '<h2>Welcome Screen</h2><p>The TV shows the big welcome + level overview while everyone takes their seats. Pop up any <b>Rules Card</b> with the button up top or press <kbd>R</kbd>.</p>' +
+        '<div class="row">' + btn('Go to Lobby / Roster →', 'setPhase', ['lobby'], 'gold') + btn('Show Overview Rules on TV', 'showRules', ['overview']) + (s.players.length ? '' : btn('Load sample 12-player family', 'loadSample')) + '</div>' +
+        '<ol class="howto"><li>Click <b>Launch TV Display</b> and drag that window onto the TV (double-click it for fullscreen).</li><li>Or use <b>Presentation Mode</b> if you are mirroring one screen — spoilers hide, a small GM bar floats at the bottom.</li><li>Everything saves automatically on this device and works offline.</li></ol>';
+    },
+    lobby: function (s) {
+      var h = '<h2>Lobby · Roster, Teams &amp; Gifts</h2>';
+      h += '<div class="sub-h">Players around the circle (' + s.players.length + ') <span class="muted">· seat order = turn order · Left = next seat</span></div>';
+      h += '<div class="row"><textarea id="quickAdd" rows="2" placeholder="Quick add: Grandma Rose (grand), Uncle Mike (adult), Emma (kid)…"></textarea><button data-ui="quickAdd" class="gold">Add players</button></div>';
+      h += '<div class="row">' + btn('Load sample 12-player family', 'loadSample') + btn('Reset all chips to 5', 'resetAllChips', [5]) + '</div>';
+      h += '<div class="roster">';
+      s.players.forEach(function (p, i) {
+        h += '<div class="rr"><span class="seatn">' + (i + 1) + '</span><input value="' + esc(p.name) + '" data-change="renamePlayer" data-id="' + p.id + '" aria-label="Name">' +
+          '<select data-change="setPlayerGen" data-id="' + p.id + '" aria-label="Generation"><option value="">gen?</option>' + ['Grand', 'Adult', 'Kid'].map(function (g) { return '<option' + (p.gen === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select>' +
+          '<select data-change="assignTeam" data-id="' + p.id + '" aria-label="Team"><option value="">no team</option>' + s.teams.map(function (t) { return '<option value="' + t.id + '"' + (p.teamId === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select>' +
+          '<input type="number" min="0" class="num" value="' + p.chips + '" data-change="setChips" data-id="' + p.id + '" aria-label="Chips">' +
+          btn('▲', 'movePlayer', [p.id, -1], 'xs') + btn('▼', 'movePlayer', [p.id, 1], 'xs') + btn('✕', 'removePlayer', [p.id], 'xs danger') + '</div>';
+      });
+      h += '</div>';
+      h += '<div class="sub-h">Cross-generational teams</div><div class="row"><label>Teams <input type="number" id="teamCount" min="2" max="8" value="' + (s.teams.length || Math.max(2, Math.min(6, Math.round(s.players.length / 3)))) + '" class="num"></label><button data-ui="autoTeams" class="gold">Auto-pair across generations</button>' + btn('+ Team', 'addTeam') +
+        '<label>Payout <select data-change="setPayoutMode"><option value="split"' + (s.settings.payoutMode === 'split' ? ' selected' : '') + '>Team wager split across members</option><option value="each"' + (s.settings.payoutMode === 'each' ? ' selected' : '') + '>Each member wins/loses the wager</option></select></label></div>';
+      h += '<div class="teams">' + s.teams.map(function (t) {
+        return '<div class="tc" style="--tc:' + esc(t.color) + '"><div class="row"><input type="color" value="' + esc(t.color) + '" data-change="setTeamColor" data-id="' + t.id + '" aria-label="Team color"><input value="' + esc(t.name) + '" data-change="renameTeam" data-id="' + t.id + '" aria-label="Team name">' + btn('✕', 'removeTeam', [t.id], 'xs danger') + '</div><div class="tc-mem">' + t.memberIds.map(function (id) { var p = E.player(s, id); return p ? esc(p.name) + (p.gen ? ' <small>' + p.gen + '</small>' : '') : ''; }).join(' · ') + '</div></div>';
+      }).join('') + '</div>';
+      h += '<div class="sub-h">Wrapped gifts (' + s.gifts.length + ')</div><div class="row"><input id="giftClue" placeholder="3-word clue e.g. Cozy Caffeinated Ceramic"><select id="giftBundle"><option value="single">$40 gift</option><option value="bundle">2 × $20 bundle</option></select><button data-ui="addGift" class="gold">Add gift</button></div>';
+      h += '<div class="gifts">' + s.gifts.map(function (g) {
+        return '<div class="gr"><b>#' + g.num + '</b><input value="' + esc(g.clue) + '" data-change="editGiftClue" data-id="' + g.id + '" aria-label="Clue"><select data-change="editGiftBundle" data-id="' + g.id + '"><option value="single"' + (g.bundle === 'single' ? ' selected' : '') + '>$40</option><option value="bundle"' + (g.bundle === 'bundle' ? ' selected' : '') + '>2×$20</option></select>' + btn('✕', 'removeGift', [g.id], 'xs danger') + '</div>';
+      }).join('') + '</div>';
+      h += '<div class="row end">' + btn('Start Level 1: Holiday Dice →', 'setPhase', ['lcr'], 'gold') + '</div>';
+      return h;
+    },
+    lcr: function (s) {
+      var L = s.lcr, roller = E.player(s, L.rollerId), sug = E.lcrSuggestWinner(s), nd = roller ? E.lcrDiceFor(s, roller.id) : 0;
+      var h = '<h2>Level 1 · Holiday Dice <small>Round ' + L.round + ' of 3' + (L.done ? ' · complete' : '') + '</small></h2>';
+      h += '<div class="lcr-host"><div class="pot-ctl"><div class="sub-h">Center Pot</div><div class="pot-big">' + L.pot + '</div><div class="row">' + btn('−1', 'lcrAddPot', [-1]) + btn('+1', 'lcrAddPot', [1]) + btn('+3', 'lcrAddPot', [3]) + '<input type="number" min="0" class="num" value="' + L.pot + '" data-change="lcrSetPot" aria-label="Set pot"></div></div>';
+      h += '<div class="roll-ctl"><div class="sub-h">Who\'s rolling</div><select data-change="lcrSetRoller">' + playerOptions(s, L.rollerId) + '</select>';
+      if (roller && !L.done) {
+        h += '<p>' + esc(roller.name) + ' has <b>' + (L.inPlay[roller.id] || 0) + '</b> in front → rolls <b>' + nd + '</b> ' + (nd === 1 ? 'die' : 'dice') + '. Tap each die result (optional — or just use the ledger):</p><div class="dice-in">';
+        for (var d = 0; d < nd; d++) { h += '<div class="die-pick">'; for (var f = 1; f <= 6; f++) h += '<button data-ui="die" data-d="' + d + '" data-f="' + f + '" class="' + (ui.dice[d] === f ? 'on' : '') + '">' + f + '</button>'; h += '</div>'; }
+        h += '</div><div class="row"><button data-ui="applyRoll" class="gold" ' + (nd ? '' : 'disabled') + '>Apply roll</button>' + btn('Skip / next roller', 'lcrSetRoller', [s.players[(E.seatIndex(s, roller.id) + 1) % s.players.length].id]) + '</div>';
+      }
+      h += '</div></div>';
+      h += '<div class="sub-h">Round winner</div><div class="row">' + (sug ? '<span class="pill gold">Last holder: ' + esc(E.player(s, sug).name) + '</span>' + btn('Award pot to ' + esc(E.player(s, sug).name), 'lcrAwardPot', [sug], 'gold') : '') +
+        '<select id="lcrWinner">' + playerOptions(s, sug, null, 'Round winner…') + '</select><button data-ui="awardPot" ' + (L.done ? 'disabled' : '') + '>Round Winner → award ' + L.pot + ' chips</button>' + btn('Restart round (re-set chips in front)', 'lcrStartRound') + '</div>';
+      if (L.winners.length) h += '<ul class="winners">' + L.winners.map(function (w) { return '<li>Round ' + w.round + ': <b>' + esc((E.player(s, w.pid) || {}).name) + '</b> +' + w.pot + '</li>'; }).join('') + '</ul>';
+      if (L.done) h += '<div class="row end">' + btn('Start Level 2A: Trivia →', 'setPhase', ['trivia'], 'gold') + '</div>';
+      return h;
+    },
+    trivia: function (s) {
+      var q = s.trivia.currentId ? E.triviaFind(s, D, s.trivia.currentId) : null, key = E.roundKey(s);
+      var all = D.TRIVIA.concat(s.trivia.custom);
+      var h = '<h2>Level 2A · Christmas Trivia <small>' + s.trivia.used.length + ' of ' + all.length + ' used</small></h2>';
+      h += '<div class="row"><select data-change="setEraFilter"><option value="all">Balanced mix (all eras)</option>' + Object.keys(D.ERAS).map(function (k) { return '<option value="' + k + '"' + (s.trivia.eraFilter === k ? ' selected' : '') + '>' + D.ERAS[k].label + '</option>'; }).join('') + (s.trivia.custom.length ? '<option value="custom"' + (s.trivia.eraFilter === 'custom' ? ' selected' : '') + '>Family (custom)</option>' : '') + '</select>' +
+        btn('Deal next question', 'triviaNext', null, 'gold', ' id="dealTrivia"') +
+        '</div>' + picker('trivPick', 'triviaSelect', 'Search ' + all.length + ' questions…', groupsOf(all, function (x) { return D.ERAS[x.era] ? D.ERAS[x.era].label : 'Family (custom)'; }), function (x) { return x.id; }, function (x) { return x.q; }, s.trivia.used, q && q.id) + leftCounts(all, s.trivia.used, function (x) { return D.ERAS[x.era] ? D.ERAS[x.era].short : 'Family'; });
+      if (q) {
+        h += '<div class="host-card"><div class="hc-meta"><span class="era era-' + q.era + '">' + esc(D.ERAS[q.era] ? D.ERAS[q.era].label : 'Family Trivia') + '</span><span class="spoiler-tag">HOST ONLY</span></div><div class="hc-q">' + esc(q.q) + '</div>' +
+          (q.choices ? '<div class="hc-choices">' + q.choices.map(function (c, i) { return '<span>' + 'ABCD'[i] + '. ' + esc(c) + '</span>'; }).join('') + '</div>' : '') +
+          '<div class="hc-a"><small>Answer</small><b>' + esc(q.a) + '</b></div>' + (q.fact ? '<div class="hc-fact">' + esc(q.fact) + '</div>' : '') +
+          '<div class="hc-src">Source: ' + esc(q.source) + (q.url ? ' · <a href="' + esc(q.url) + '" target="_blank" rel="noopener">link</a>' : '') + '</div>' +
+          '<div class="row">' + (s.trivia.revealed ? btn('Hide answer on TV', 'triviaHide') : btn('Reveal Answer on TV', 'triviaReveal', null, 'gold', ' id="revealTrivia"')) + '</div></div>';
+      } else h += '<p class="muted">Deal a question — the TV shows only the question, era badge and timer until you click Reveal.</p>';
+      h += wagerBlock(s, key);
+      h += '<details class="custom-q"><summary>+ Add a custom family trivia question</summary><div class="grid2"><input id="cq" placeholder="Question"><input id="ca" placeholder="Answer"><input id="cf" placeholder="Fun fact (optional)"><input id="cs" placeholder="Source (optional, e.g. Grandma)"></div><button data-ui="addCustom" class="gold">Add question</button></details>';
+      h += '<div class="row end">' + btn('Round B: Vintage Price Is Right →', 'setPhase', ['price'], 'gold') + '</div>';
+      return h;
+    },
+    price: function (s) {
+      var it = s.price.currentId ? E.priceFind(D, s.price.currentId) : null, key = E.roundKey(s);
+      var h = '<h2>Level 2B · Vintage Price Is Right <small>' + s.price.used.length + ' of ' + D.PRICE.length + ' used</small></h2>';
+      var decs = ['1950s', '1960s', '1970s', '1980s'];
+      h += '<div class="row"><select data-ui-change="priceDecade" aria-label="Decade for Next item"><option value="all">Balanced mix (all decades)</option>' + decs.map(function (d) { return '<option value="' + d + '"' + (ui.priceDecade === d ? ' selected' : '') + '>' + d + ' only</option>'; }).join('') + '</select>' +
+        btn('Next item', 'priceNext', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, 'gold', ' id="nextPrice"') + '</div>' +
+        picker('pricePick', 'priceSelect', 'Search ' + D.PRICE.length + ' items…', groupsOf(D.PRICE, function (x) { return x.decade; }), function (x) { return x.id; }, function (x) { return x.year + ' · ' + x.name; }, s.price.used, it && it.id) + leftCounts(D.PRICE, s.price.used, function (x) { return x.decade; });
+      if (it) {
+        var live = E.scorePrice(s.price.guesses, it.price);
+        h += '<div class="host-card"><div class="hc-meta"><span class="era">' + it.year + ' · ' + it.decade + '</span><span class="spoiler-tag">HOST ONLY</span></div><div class="hc-q">' + esc(it.name) + '</div><div class="hc-fact">' + esc(it.desc) + '</div>' +
+          '<div class="hc-a"><small>Original price</small><b>' + money(it.price) + '</b></div><div class="hc-fact">' + esc(it.note) + '</div><div class="hc-src">Source: ' + esc(it.source) + ' · <a href="' + esc(it.url) + '" target="_blank" rel="noopener">link</a></div></div>';
+        h += '<div class="sub-h">Whiteboard guesses</div><div class="guesses">';
+        s.teams.forEach(function (t) {
+          var g = s.price.guesses[t.id], tag = '';
+          if (g != null) tag = live.bust.indexOf(t.id) >= 0 ? '<span class="pill bad">BUST</span>' : live.winners.indexOf(t.id) >= 0 ? '<span class="pill gold">' + (live.exact.indexOf(t.id) >= 0 ? 'EXACT!' : 'Closest') + '</span>' : '';
+          h += '<div class="gu" style="--tc:' + esc(t.color) + '"><span class="wr-name"><span class="team-dot"></span>' + esc(t.name) + '</span><span class="dollar">$<input type="number" step="0.01" min="0" value="' + (g != null ? g : '') + '" data-change="priceSetGuess" data-id="' + t.id + '" aria-label="' + esc(t.name) + ' guess"></span>' + tag + '</div>';
+        });
+        h += '</div><div class="row">' + (s.price.revealed ? '<span class="pill gold">Price revealed</span>' : btn('Reveal Price on TV', 'priceReveal', null, 'gold', ' id="revealPrice"')) + btn('Auto-score: winner(s) +wager, others −wager', 'priceAutoScore', null, '', ' id="autoScore"') + '</div>';
+      } else h += '<p class="muted">Pick an item. The TV shows name, year and description — the price stays hidden until Reveal.</p>';
+      h += wagerBlock(s, key);
+      h += '<div class="row end">' + btn('Round C: Two Truths →', 'setPhase', ['truths'], 'gold') + '</div>';
+      return h;
+    },
+    truths: function (s) {
+      var T = s.truths, t = E.team(s, T.teamId);
+      var h = '<h2>Level 2C · Two Truths &amp; a Holiday Lie <small>' + T.done.length + ' of ' + s.teams.length + ' teams done</small></h2>';
+      h += '<div class="row"><select data-ui-change="truthsTeam" aria-label="Presenting team"><option value="">Presenting team…</option>' + s.teams.map(function (x) { return '<option value="' + x.id + '"' + (x.id === T.teamId ? ' selected' : '') + '>' + (T.done.indexOf(x.id) >= 0 ? '✓ ' : '') + esc(x.name) + '</option>'; }).join('') + '</select>';
+      if (t) h += '<select data-ui-change="truthsPlayer" aria-label="Presenter"><option value="">Speaker…</option>' + t.memberIds.map(function (id) { var p = E.player(s, id); return '<option value="' + id + '"' + (id === T.playerId ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>';
+      h += '</div>';
+      if (t) {
+        h += '<div class="sub-h">Memory slot labels (optional, shown on TV)</div><div class="grid3">' + [0, 1, 2].map(function (i) { return '<input placeholder="#' + (i + 1) + ' e.g. The 1978 blizzard" value="' + esc(T.labels[i]) + '" data-change="truthsSetLabel" data-id="' + i + '">'; }).join('') + '</div>';
+        h += '<div class="sub-h">Stuck? Prompt card</div><div class="row"><button data-ui="randPrompt">Random prompt</button>' + (T.prompt ? '<span class="pill">' + esc(T.prompt) + '</span>' + btn(T.showPrompt ? 'Hide from TV' : 'Show on TV', 'truthsPrompt', [T.prompt, !T.showPrompt]) : '') + '</div>';
+        h += '<div class="sub-h">Which one was the lie? <span class="spoiler-tag">HOST ONLY</span></div><div class="row seg">' + [0, 1, 2].map(function (i) { return btn('#' + (i + 1), 'truthsSetLie', [i], T.lieIdx === i ? 'on' : ''); }).join('') + (T.revealed ? '<span class="pill gold">Revealed</span>' : btn('Reveal Lie on TV', 'truthsReveal', null, 'gold', ' id="revealLie"')) + '</div>';
+        var r = E.teamResult(s, t.id, 'truths:' + t.id);
+        h += '<div class="sub-h">Result for ' + esc(t.name) + ' (wager ' + (s.l2.wagers[t.id] || 1) + ')</div><div class="row seg">' + [1, 2, 3, 4, 5].map(function (i) { return btn(String(i), 'setWager', [t.id, i], (s.l2.wagers[t.id] || 1) === i ? 'on' : '', r ? ' disabled' : ''); }).join('') +
+          (r ? '<span class="wr-res ' + (r.win ? 'win' : 'lose') + '">' + (r.win ? 'Fooled the room +' : 'Caught −') + r.wager + '</span>' : btn('Fooled the room (+wager)', 'truthsResult', [true], 'win', ' id="fooled"') + btn('Caught (−wager)', 'truthsResult', [false], 'lose', ' id="caught"')) + '</div>';
+      }
+      h += '<div class="row end">' + btn('Level 3: Blind Auction →', 'setPhase', ['auction'], 'gold') + '</div>';
+      return h;
+    },
+    auction: function (s) {
+      var A = s.auction, g = E.gift(s, A.giftId), wrapped = s.gifts.filter(function (x) { return x.status === 'wrapped'; });
+      var sold = s.gifts.length - wrapped.length;
+      var h = '<h2>Level 3A · The Blind Auction <small>' + sold + ' of ' + s.gifts.length + ' claimed</small></h2>';
+      h += '<div class="row">' + btn('Show next wrapped gift', 'auctionNext', null, 'gold', ' id="nextGift"') + '<select data-change="auctionSelect"><option value="">…or pick a gift</option>' + wrapped.map(function (x) { return '<option value="' + x.id + '"' + (g && g.id === x.id ? ' selected' : '') + '>#' + x.num + ' · ' + esc(x.clue) + '</option>'; }).join('') + '</select></div>';
+      if (g) {
+        h += '<div class="host-card"><div class="hc-meta"><span class="era">Gift #' + g.num + ' · ' + (g.bundle === 'bundle' ? '2×$20 bundle' : '$40') + '</span></div><div class="hc-q">' + esc(g.clue) + '</div>';
+        h += '<div class="bid-ctl"><div class="bid-big">' + A.bid + '</div><div class="row">' + btn('+1', 'auctionBid', [1, 'add'], '', ' id="bid1"') + btn('+2', 'auctionBid', [2, 'add']) + btn('+5', 'auctionBid', [5, 'add']) + btn('−1', 'auctionBid', [-1, 'add']) + '<input type="number" min="0" class="num" value="' + A.bid + '" data-change="auctionBidSet" aria-label="Set bid"></div>';
+        h += '<div class="row"><label>Leading bidder <select data-change="auctionSetLeader" id="leader">' + playerOptions(s, A.leaderId, function (p) { return !E.giftOf(s, p.id); }) + '</select></label></div>';
+        h += '<div class="row"><input id="contents" placeholder="What\'s inside? e.g. Yeti Tumbler + Coffee"><button data-ui="sell" class="gold big" id="soldBtn">SOLD!</button><label class="chk"><input type="checkbox" data-ui-change="override" ' + (ui.override ? 'checked' : '') + '> host override (chips differ)</label></div></div></div>';
+      }
+      var broke = s.players.filter(function (p) { return p.chips === 0 && !E.giftOf(s, p.id); });
+      h += '<div class="sub-h">Leftover gifts (free for 0-chip players)</div>';
+      if (broke.length && wrapped.length) h += '<div class="row">' + broke.map(function (p) { return btn('Give ' + esc(p.name) + ' a leftover', 'claimLeftover', [p.id]); }).join('') + btn('Auto-assign all', 'autoAssignLeftovers', null, 'gold') + '</div>';
+      else h += '<p class="muted">' + (wrapped.length ? 'Nobody is at 0 chips without a gift.' : 'Every gift is claimed!') + '</p>';
+      var giftless = E.giftlessPlayers(s);
+      if (!wrapped.length && giftless.length) h += '<p class="warn">' + giftless.map(function (p) { return esc(p.name); }).join(', ') + ' still need a gift — add one in the Lobby.</p>';
+      if (wrapped.length && giftless.length && wrapped.length >= giftless.length && giftless.every(function (p) { return p.chips > 0; }) && giftless.length <= 3) h += '<div class="row">' + giftless.map(function (p) { return btn('Leftover → ' + esc(p.name) + ' (override)', 'claimLeftover', [p.id, null, { override: true }]); }).join('') + '</div>';
+      h += '<div class="sub-h">Opened so far</div><div class="mini-board">' + s.gifts.filter(function (x) { return x.status === 'owned'; }).map(function (x) { var o = E.player(s, x.ownerId); return '<div><b>#' + x.num + '</b> ' + esc(o ? o.name : '') + ' · ' + esc(x.contents || '—') + ' <small>' + (x.leftover ? 'free' : x.soldFor + ' chips') + '</small> <input value="' + esc(x.contents) + '" placeholder="contents" data-change="editGiftContents" data-id="' + x.id + '"></div>'; }).join('') + '</div>';
+      h += '<div class="row end">' + btn('Part 2: Steal &amp; Shield →', 'setPhase', ['swap'], 'gold') + '</div>';
+      return h;
+    },
+    swap: function (s) { return swapPanel(s, false); },
+    lastcall: function (s) { return swapPanel(s, true); },
+    recap: function (s) {
+      var sup = E.superlatives(s);
+      var h = '<h2>Final Summary · Heist Recap</h2><div class="sup-host">' + sup.map(function (x) { return '<div><small>' + esc(x.title) + '</small><b>' + esc(x.name) + '</b><span>' + esc(x.detail) + '</span></div>'; }).join('') + '</div>';
+      h += '<table class="recap-t"><thead><tr><th>Player</th><th>Final gift</th><th>Frozen</th><th>Chips</th></tr></thead><tbody>' + s.players.map(function (p) { var g = E.giftOf(s, p.id); return '<tr><td>' + esc(p.name) + '</td><td>' + (g ? '#' + g.num + ' ' + esc(g.contents) : '—') + '</td><td>' + (g && g.frozen ? '❄ Frozen' : '') + '</td><td>' + p.chips + '</td></tr>'; }).join('') + '</tbody></table>';
+      return h + '<div class="row">' + '<button data-ui="export">Export JSON keepsake</button></div>';
+    }
+  };
+  function swapPanel(s, last) {
+    var active = last ? E.lastCallActive(s) : E.swapActive(s), ap = E.player(s, active), myGift = active ? E.giftOf(s, active) : null;
+    var h = '<h2>' + (last ? 'Last Call <small>6+ chips · one final steal</small>' : 'Level 3B · Steal &amp; Shield <small>turn ' + Math.min(s.swap.idx + 1, s.swap.order.length) + ' of ' + s.swap.order.length + '</small>') + '</h2>';
+    if (!last && !s.swap.order.length) h += '<p class="warn">Nobody owns a gift yet — finish the auction first.</p>' + btn('Build turn order', 'swapStart');
+    if (ap) {
+      h += '<div class="active-card"><small>' + (last ? 'Last Call' : 'Now') + '</small><b>' + esc(ap.name) + '</b><span>' + plural(ap.chips, 'chip') + ' · holds #' + (myGift ? myGift.num + ' ' + esc(myGift.contents || '') + (myGift.frozen ? ' (Frozen)' : '') : '—') + '</span></div>';
+      h += '<div class="sub-h">STEAL (3 chips → victim) — pick a target</div><div class="targets">';
+      s.players.forEach(function (p) {
+        if (p.id === active) return;
+        var g = E.giftOf(s, p.id); if (!g) return;
+        var c = E.canSteal(s, active, p.id), dis = !c.ok && !(c.chips && ui.override);
+        h += '<button class="tgt' + (g.frozen ? ' frozen' : '') + '" data-act="' + (last ? 'lastCallAction' : 'swapAction') + '" data-args="' + args(['steal', p.id, { override: ui.override }]) + '"' + (dis ? ' disabled title="' + esc(c.why) + '"' : '') + '><b>#' + g.num + ' ' + esc(g.contents || 'Gift') + '</b><span>' + esc(p.name) + '</span>' + (g.frozen ? '<i class="badge ice">FROZEN</i>' : '') + '</button>';
+      });
+      h += '</div><div class="row">';
+      if (!last) h += btn('SHIELD — 5 chips to bank', 'swapAction', ['shield', null, { override: ui.override }], 'ice big', (ap.chips < 5 && !ui.override) || (myGift && myGift.frozen) ? ' disabled id="shieldBtn"' : ' id="shieldBtn"');
+      h += btn('PASS', last ? 'lastCallAction' : 'swapAction', ['pass'], 'big', ' id="passBtn"') + '<label class="chk"><input type="checkbox" data-ui-change="override" ' + (ui.override ? 'checked' : '') + '> host override (physical chips differ)</label></div>';
+      if (ap.chips < 3) h += '<p class="warn">' + esc(ap.name) + ' has fewer than 3 chips — Steal is disabled unless you use the override.</p>';
+    }
+    var order = last ? s.lastcall.queue : s.swap.order, idx = last ? s.lastcall.idx : s.swap.idx;
+    h += '<div class="sub-h">' + (last ? 'Last Call queue (6+ chips when the circle finished)' : 'Circle order') + '</div><div class="order">' + (order.length ? order.map(function (id, i) { var p = E.player(s, id); return '<span class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '">' + esc(p ? p.name : '?') + '</span>'; }).join('') : '<span class="muted">Nobody qualifies.</span>') + '</div>';
+    if (last || s.swap.done) h += '<div class="row end">' + (last ? '' : btn('Go to Last Call →', 'setPhase', ['lastcall'], 'gold')) + btn('Heist Recap →', 'setPhase', ['recap'], 'gold', ' id="toRecap"') + '</div>';
+    if (!last) h += '<div class="row">' + btn('Restart the circle', 'swapStart') + '</div>';
+    return h;
+  }
+
+  /* ---------- events ---------- */
+  var CHANGE_MAP = {
+    renamePlayer: function (id, v) { act('renamePlayer', id, v); },
+    setPlayerGen: function (id, v) { act('setPlayerGen', id, v); },
+    assignTeam: function (id, v) { act('assignTeam', id, v); },
+    setChips: function (id, v) { act('setChips', id, v); },
+    renameTeam: function (id, v) { act('renameTeam', id, v); },
+    setTeamColor: function (id, v) { act('setTeamColor', id, v); },
+    setPayoutMode: function (id, v) { act('setPayoutMode', v); },
+    editGiftClue: function (id, v) { act('editGift', id, { clue: v }); },
+    editGiftBundle: function (id, v) { act('editGift', id, { bundle: v }); },
+    editGiftContents: function (id, v) { act('editGift', id, { contents: v }); },
+    lcrSetPot: function (id, v) { act('lcrSetPot', v); },
+    lcrSetRoller: function (id, v) { if (v) { ui.dice = []; act('lcrSetRoller', v); } },
+    setEraFilter: function (id, v) { act('setEraFilter', v); },
+    triviaSelect: function (id, v) { if (v) act('triviaSelect', v); },
+    priceSelect: function (id, v) { if (v) act('priceSelect', v); },
+    priceSetGuess: function (id, v) { act('priceSetGuess', id, v); },
+    truthsSetLabel: function (id, v) { act('truthsSetLabel', Number(id), v); },
+    auctionSelect: function (id, v) { if (v) act('auctionSelect', v); },
+    auctionBidSet: function (id, v) { act('auctionBid', v); },
+    auctionSetLeader: function (id, v) { act('auctionSetLeader', v || null); },
+    setLedgerOnTv: function (id, v, el) { act('setLedgerOnTv', el.checked); }
+  };
+  function openTV() {
+    var w = window.open(location.pathname + '?view=tv', 'heist-tv', 'popup=yes,width=1280,height=720');
+    if (!w) showToast('Pop-up blocked — allow pop-ups, or open ' + location.pathname + '?view=tv in a new window.', true);
+    setTimeout(broadcast, 400);
+  }
+  function openRules(card) {
+    var s = S();
+    ui.rulesOpen = true; ui.rulesCard = card || E.defaultRuleCard(s.phase);
+    act('showRules', ui.rulesCard);
+  }
+  function closeRules() { ui.rulesOpen = false; if (S().tv.overlay === 'rules') act('setOverlay', null); else render(); }
+  var UI = {
+    launchTV: openTV,
+    rules: function () { if (ui.rulesOpen) closeRules(); else openRules(); },
+    closeRules: closeRules,
+    rulesCard: function (el) { ui.rulesCard = el.getAttribute('data-card'); act('showRules', ui.rulesCard); },
+    present: function () { ui.present = !ui.present; document.body.classList.toggle('presenting', ui.present); render(); },
+    gmToggle: function () { ui.gmCollapsed = !ui.gmCollapsed; render(); },
+    undo: function () { if (store.undo()) showToast('Undone'); },
+    menu: function () { ui.menu = !ui.menu; render(); },
+    export: function () {
+      var blob = new Blob([store.exportJSON()], { type: 'application/json' }), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'holiday-heist-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+      ui.menu = false; render(); showToast('Backup downloaded');
+    },
+    reset: function () { ui.menu = false; if (window.confirm('Reset the whole game? (You can still Undo once.)')) { store.reset(); showToast('Game reset'); } else render(); },
+    customTimer: function () { var v = Number((document.getElementById('tCustom') || {}).value); if (v > 0) act('timerSet', v, 'Custom ' + v + 's'); },
+    quickAdd: function () { var t = document.getElementById('quickAdd'); if (t && t.value.trim()) act('addPlayers', t.value); },
+    autoTeams: function () { act('autoTeams', Number(document.getElementById('teamCount').value)); },
+    addGift: function () { act('addGift', document.getElementById('giftClue').value, document.getElementById('giftBundle').value); },
+    die: function (el) { ui.dice[Number(el.getAttribute('data-d'))] = Number(el.getAttribute('data-f')); render(); },
+    applyRoll: function () {
+      var s = S(), n = E.lcrDiceFor(s, s.lcr.rollerId), faces = ui.dice.slice(0, n).filter(Boolean);
+      if (faces.length < n) { showToast('Tap a result for all ' + n + ' dice', true); return; }
+      ui.dice = []; act('lcrApplyRoll', faces);
+    },
+    awardPot: function () { var v = document.getElementById('lcrWinner').value; if (!v) return showToast('Pick the round winner', true); act('lcrAwardPot', v); },
+    addCustom: function () { var g = function (id) { return document.getElementById(id).value; }; if (act('addCustomTrivia', { q: g('cq'), a: g('ca'), fact: g('cf'), source: g('cs') })) showToast('Custom question added'); },
+    randPrompt: function () { var p = D.TRUTH_PROMPTS[Math.floor(Math.random() * D.TRUTH_PROMPTS.length)]; act('truthsPrompt', p, false); },
+    sell: function () { var c = document.getElementById('contents'); act('auctionSell', { contents: c ? c.value : '', override: ui.override }); }
+  };
+  var UI_CHANGE = {
+    import: function (el) {
+      var f = el.files && el.files[0]; if (!f) return;
+      var r = new FileReader();
+      r.onload = function () { try { store.importJSON(String(r.result)); ui.menu = false; showToast('Backup restored'); } catch (e) { showToast(e.message, true); } };
+      r.readAsText(f);
+    },
+    override: function (el) { ui.override = el.checked; render(); },
+    priceDecade: function (el) { ui.priceDecade = el.value; render(); },
+    truthsTeam: function (el) { act('truthsSetPresenter', el.value || null, null); },
+    truthsPlayer: function (el) { act('truthsSetPresenter', S().truths.teamId, el.value || null); }
+  };
+  function bindEvents() {
+    document.addEventListener('pointerdown', function () { SFX.unlock(); }, { capture: true });
+    document.addEventListener('keydown', function () { SFX.unlock(); }, { capture: true });
+    document.addEventListener('click', function (ev) {
+      var el = ev.target.closest('[data-act],[data-ui]'); if (!el || el.disabled) return;
+      if (el.hasAttribute('data-ui')) { var fn = UI[el.getAttribute('data-ui')]; if (fn) { ev.preventDefault(); fn(el); } return; }
+      var a = el.getAttribute('data-args'); var list = a ? JSON.parse(a) : [];
+      if (el.getAttribute('data-act') === 'swapAction' || el.getAttribute('data-act') === 'lastCallAction') { if (list[2]) list[2].override = ui.override; }
+      act.apply(null, [el.getAttribute('data-act')].concat(list));
+    });
+    document.addEventListener('input', function (ev) { var el = ev.target; if (el && el.hasAttribute && el.hasAttribute('data-search')) filterPicker(el); });
+    document.addEventListener('change', function (ev) {
+      var el = ev.target;
+      if (el.hasAttribute('data-ui-change')) { var u = UI_CHANGE[el.getAttribute('data-ui-change')]; if (u) u(el); return; }
+      var k = el.getAttribute('data-change'); if (!k || !CHANGE_MAP[k]) return;
+      CHANGE_MAP[k](el.getAttribute('data-id'), el.value, el);
+    });
+    document.addEventListener('keydown', function (ev) {
+      var typing = /INPUT|TEXTAREA|SELECT/.test((ev.target || {}).tagName || '');
+      if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && !typing) { ev.preventDefault(); UI.undo(); return; }
+      if (typing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.key === 'r' || ev.key === 'R') { ev.preventDefault(); UI.rules(); }
+      else if (ev.key === 'Escape') { if (ui.rulesOpen) closeRules(); else if (S().tv.overlay) act('setOverlay', null); else if (ui.present) UI.present(); }
+      else if (ev.key === ' ') { ev.preventDefault(); act(S().timer.running ? 'timerPause' : 'timerStart'); }
+      else if (ev.key === 'p' || ev.key === 'P') UI.present();
+    });
+  }
+
+  if (IS_TV) bootTV(); else bootHost();
+})();

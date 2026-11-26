@@ -1,0 +1,357 @@
+// Run: node --test tests/engine.test.js
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const E = require('../engine.js');
+const D = require('../decks.js');
+
+function memStorage() { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; }, _m: m }; }
+function fresh(n = 4) { const s = E.createInitialState(); for (let i = 0; i < n; i++) E.addPlayer(s, 'P' + (i + 1)); return s; }
+const ids = s => s.players.map(p => p.id);
+const total = s => s.players.reduce((a, p) => a + p.chips, 0);
+
+test('players start with 5 chips; quick-add list + generations', () => {
+  const s = E.createInitialState();
+  assert.equal(E.addPlayers(s, 'Rose (grand), Mike (adult)\nEmma (kid)'), 3);
+  assert.deepEqual(s.players.map(p => p.chips), [5, 5, 5]);
+  assert.deepEqual(s.players.map(p => p.gen), ['Grand', 'Adult', 'Kid']);
+  assert.throws(() => E.addPlayer(s, '  '), /name/);
+});
+
+test('sample roster: 12 players, 12 gifts, 4 cross-generational teams', () => {
+  const s = E.createInitialState(); E.loadSample(s);
+  assert.equal(s.players.length, 12); assert.equal(s.gifts.length, 12); assert.equal(s.teams.length, 4);
+  for (const t of s.teams) {
+    assert.equal(t.memberIds.length, 3);
+    const gens = new Set(t.memberIds.map(id => E.player(s, id).gen));
+    assert.ok(gens.has('Kid'), t.name + ' has a kid');
+    assert.ok(gens.size >= 2, t.name + ' mixes generations');
+  }
+});
+
+test('chip ledger adjustments clamp at 0 and setChips/movePlayer work', () => {
+  const s = fresh(3); const [a, b] = ids(s);
+  assert.equal(E.adjustChips(s, a, 5), 10); assert.equal(E.adjustChips(s, a, -1), 9);
+  assert.equal(E.adjustChips(s, b, -50), 0);
+  E.setChips(s, b, 7); assert.equal(E.player(s, b).chips, 7);
+  E.movePlayer(s, b, -1); assert.equal(s.players[0].id, b);
+});
+
+test('LCR: 3 chips in front, 2 in reserve; 1=Left, 2=Right, 3=Center, 4-6 keep', () => {
+  const s = fresh(4); E.setPhase(s, 'lcr'); const [a, b, , d] = ids(s);
+  assert.equal(s.lcr.inPlay[a], 3); assert.equal(E.lcrDiceFor(s, a), 3);
+  const before = total(s);
+  const r = E.lcrApplyRoll(s, [1, 2, 3], a);
+  assert.deepEqual(r, { L: 1, R: 1, C: 1, K: 0 });
+  assert.equal(E.player(s, a).chips, 2); assert.equal(s.lcr.inPlay[a], 0);
+  assert.equal(E.player(s, b).chips, 6, 'left = next seat'); assert.equal(E.player(s, d).chips, 6, 'right = previous seat (wraps)');
+  assert.equal(s.lcr.pot, 1); assert.equal(total(s) + s.lcr.pot, before, 'chips conserved');
+  assert.equal(s.lcr.rollerId, b, 'advances to next seat with chips in front');
+  assert.throws(() => E.lcrApplyRoll(s, [4, 5, 6, 6], b), /only 3 dice/);
+  E.lcrApplyRoll(s, [4, 5, 6], b); assert.equal(E.player(s, b).chips, 6);
+});
+
+test('LCR: pot award goes to winner and advances through exactly 3 rounds', () => {
+  const s = fresh(3); E.setPhase(s, 'lcr'); const [a, b, c] = ids(s);
+  E.lcrAddPot(s, 2, a); assert.equal(s.lcr.pot, 2); assert.equal(E.player(s, a).chips, 3);
+  E.lcrAddPot(s, 3); assert.equal(s.lcr.pot, 5);
+  assert.equal(E.lcrAwardPot(s, b), 5); assert.equal(E.player(s, b).chips, 10); assert.equal(s.lcr.pot, 0); assert.equal(s.lcr.round, 2);
+  E.lcrAddPot(s, 1, c); E.lcrAwardPot(s, c); assert.equal(s.lcr.round, 3);
+  E.lcrAwardPot(s, a); assert.equal(s.lcr.done, true); assert.equal(s.lcr.winners.length, 3);
+  assert.throws(() => E.lcrAwardPot(s, a), /finished/);
+});
+
+test('LCR: suggested winner is the last player holding chips in front', () => {
+  const s = fresh(3); E.setPhase(s, 'lcr'); const [a, b, c] = ids(s);
+  s.lcr.inPlay = { [a]: 0, [b]: 2, [c]: 0 };
+  assert.equal(E.lcrSuggestWinner(s), b);
+  s.lcr.inPlay[c] = 1; assert.equal(E.lcrSuggestWinner(s), null);
+});
+
+test('Team wagers: 1–5 bounds, win pays +wager, loss deducts −wager (split mode)', () => {
+  const s = fresh(4); E.autoTeams(s, 2); const t = s.teams[0];
+  assert.throws(() => E.setWager(s, t.id, 0), /1–5/); assert.throws(() => E.setWager(s, t.id, 6), /1–5/);
+  E.setWager(s, t.id, 5);
+  const before = E.teamChips(s, t.id);
+  s.phase = 'trivia'; s.trivia.currentId = 'c01';
+  const r = E.resolveTeam(s, t.id, true);
+  assert.equal(r.delta, 5); assert.equal(E.teamChips(s, t.id), before + 5, 'doubles: wager back + equal amount');
+  assert.throws(() => E.resolveTeam(s, t.id, false), /already scored/);
+  s.trivia.currentId = 'c02';
+  E.setWager(s, t.id, 3); E.resolveTeam(s, t.id, false); assert.equal(E.teamChips(s, t.id), before + 2);
+  // split distribution keeps members even-ish
+  const chips = t.memberIds.map(id => E.player(s, id).chips); assert.ok(Math.max(...chips) - Math.min(...chips) <= 1);
+});
+
+test('Team wagers: "each member" payout mode', () => {
+  const s = fresh(4); E.autoTeams(s, 2); s.settings.payoutMode = 'each'; const t = s.teams[0];
+  E.setWager(s, t.id, 2); s.phase = 'trivia'; s.trivia.currentId = 'c03';
+  E.resolveTeam(s, t.id, true);
+  t.memberIds.forEach(id => assert.equal(E.player(s, id).chips, 7));
+  s.trivia.currentId = 'c04'; E.setWager(s, t.id, 5); E.resolveTeam(s, t.id, false);
+  t.memberIds.forEach(id => assert.equal(E.player(s, id).chips, 2));
+});
+
+test('Losses never push a member below 0', () => {
+  const s = fresh(2); E.autoTeams(s, 2); E.assignTeam(s, s.players[1].id, s.teams[0].id); s.players.forEach(p => (p.chips = 1));
+  s.phase = 'trivia'; s.trivia.currentId = 'c05'; E.setWager(s, s.teams[0].id, 5);
+  E.resolveTeam(s, s.teams[0].id, false); assert.deepEqual(s.players.map(p => p.chips), [0, 0]);
+});
+
+test('Price Is Right: closest without going over, exact match, ties, all-bust', () => {
+  let r = E.scorePrice({ A: 2.5, B: 3.5, C: 2.99 }, 3.00);
+  assert.deepEqual(r.winners, ['C']); assert.deepEqual(r.bust, ['B']);
+  r = E.scorePrice({ A: 3, B: 1 }, 3.00); assert.deepEqual(r.winners, ['A']); assert.deepEqual(r.exact, ['A']);
+  r = E.scorePrice({ A: 2, B: 2, C: 1 }, 3.00); assert.deepEqual(r.winners.sort(), ['A', 'B'], 'ties share the win');
+  r = E.scorePrice({ A: 10, B: 5 }, 3.00); assert.deepEqual(r.winners, []); assert.equal(r.allBust, true);
+  r = E.scorePrice({ A: 0.99, B: 1.00 }, 0.98); assert.equal(r.allBust, true, 'cent precision bust');
+  r = E.scorePrice({ A: '', B: 2 }, 3); assert.deepEqual(r.winners, ['B'], 'blank guesses ignored');
+});
+
+test('Price Is Right: reveal + auto-score pays winners, deducts others', () => {
+  const s = fresh(6); E.autoTeams(s, 3); s.phase = 'price';
+  E.priceSelect(s, D, 'p04'); // Barbie $3.00
+  const [t1, t2, t3] = s.teams.map(t => t.id);
+  E.priceSetGuess(s, t1, '$2.50'); E.priceSetGuess(s, t2, '3.25'); E.priceSetGuess(s, t3, 1);
+  const b = s.teams.map(t => E.teamChips(s, t.id));
+  const r = E.priceAutoScore(s, D);
+  assert.deepEqual(r.winners, [t1]); assert.deepEqual(r.bust, [t2]);
+  assert.equal(E.teamChips(s, t1), b[0] + 1); assert.equal(E.teamChips(s, t2), b[1] - 1); assert.equal(E.teamChips(s, t3), b[2] - 1);
+});
+
+test('Two Truths: fooled = +wager, caught = −wager for presenting team only', () => {
+  const s = fresh(4); E.autoTeams(s, 2); s.phase = 'truths';
+  const [t1, t2] = s.teams.map(t => t.id); E.setWager(s, t1, 4);
+  E.truthsSetPresenter(s, t1, s.teams[0].memberIds[0]);
+  assert.throws(() => E.truthsReveal(s), /lie/);
+  E.truthsSetLie(s, 1); E.truthsReveal(s);
+  const b1 = E.teamChips(s, t1), b2 = E.teamChips(s, t2);
+  E.truthsResult(s, true); assert.equal(E.teamChips(s, t1), b1 + 4); assert.equal(E.teamChips(s, t2), b2);
+  E.truthsSetPresenter(s, t2); E.setWager(s, t2, 2); E.truthsSetLie(s, 0); E.truthsResult(s, false);
+  assert.equal(E.teamChips(s, t2), b2 - 2); assert.deepEqual(s.truths.done, [t1, t2]);
+});
+
+test('Blind Auction: sold deducts bid to bank, one gift per player, affordability', () => {
+  const s = fresh(3); const [a, b] = ids(s); E.addGift(s, 'Cozy Caffeinated Ceramic'); E.addGift(s, 'x y z', 'bundle'); E.addGift(s, 'q r s');
+  assert.equal(s.gifts[0].clue, 'Cozy • Caffeinated • Ceramic'); assert.equal(s.gifts[1].bundle, 'bundle');
+  E.auctionNext(s); E.auctionBid(s, 2, 'add'); E.auctionBid(s, 1, 'add'); E.auctionSetLeader(s, a);
+  const g = E.auctionSell(s, { contents: 'Yeti Tumbler + Coffee' });
+  assert.equal(E.player(s, a).chips, 2); assert.equal(s.bank, 3); assert.equal(g.ownerId, a); assert.equal(g.contents, 'Yeti Tumbler + Coffee');
+  assert.throws(() => E.auctionSetLeader(s, a), /already won/);
+  E.auctionNext(s); E.auctionBid(s, 9); E.auctionSetLeader(s, b);
+  assert.throws(() => E.auctionSell(s), /only has 5/);
+  E.auctionBid(s, 5); E.auctionSell(s); assert.equal(E.player(s, b).chips, 0);
+});
+
+test('Blind Auction: 0-chip player gets a leftover gift free', () => {
+  const s = fresh(3); const [a, b, c] = ids(s); ['a b c', 'd e f', 'g h i'].forEach(x => E.addGift(s, x));
+  assert.throws(() => E.claimLeftover(s, a), /0 chips/);
+  E.setChips(s, a, 0); const g = E.claimLeftover(s, a);
+  assert.equal(g.soldFor, 0); assert.equal(g.leftover, true); assert.equal(g.ownerId, a); assert.equal(E.player(s, a).chips, 0);
+  E.setChips(s, b, 0); assert.equal(E.autoAssignLeftovers(s), 1); assert.ok(E.giftOf(s, b));
+  assert.equal(E.giftOf(s, c), null);
+});
+
+function swapGame() {
+  const s = fresh(4); const [a, b, c, d] = ids(s);
+  ['a b c', 'd e f', 'g h i', 'j k l'].forEach(x => E.addGift(s, x));
+  [a, b, c, d].forEach((pid, i) => { E.auctionSelect(s, s.gifts[i].id); E.auctionSetLeader(s, pid); E.auctionSell(s, { bid: 0, contents: 'Gift' + (i + 1) }); });
+  E.setChips(s, a, 8); E.setChips(s, b, 2); E.setChips(s, c, 6); E.setChips(s, d, 7);
+  E.setPhase(s, 'swap');
+  return { s, a, b, c, d };
+}
+
+test('Steal: 3 chips go directly to the victim and gifts swap', () => {
+  const { s, a, b } = swapGame();
+  assert.equal(E.swapActive(s), a);
+  const ga = E.giftOf(s, a).id, gb = E.giftOf(s, b).id;
+  E.swapAction(s, 'steal', b);
+  assert.equal(E.player(s, a).chips, 5); assert.equal(E.player(s, b).chips, 5);
+  assert.equal(E.giftOf(s, a).id, gb); assert.equal(E.giftOf(s, b).id, ga);
+  assert.equal(E.gift(s, gb).stolenCount, 1); assert.equal(s.bank, 0, 'steal chips do not go to bank');
+  assert.equal(E.swapActive(s), b);
+});
+
+test('Shield: 5 chips to bank, permanent Frozen lock blocks steals', () => {
+  const { s, a, b, c, d } = swapGame();
+  E.swapAction(s, 'shield'); // a shields (8 -> 3)
+  assert.equal(E.player(s, a).chips, 3); assert.equal(s.bank, 5); assert.equal(E.giftOf(s, a).frozen, true);
+  // b has 2 chips: cannot steal; cannot shield
+  assert.equal(E.canSteal(s, b, c).ok, false);
+  assert.throws(() => E.swapAction(s, 'steal', c), /Needs 3/);
+  assert.throws(() => E.swapAction(s, 'shield'), /needs 5/);
+  E.swapAction(s, 'pass');
+  // c tries to steal frozen gift
+  assert.throws(() => E.swapAction(s, 'steal', a), /FROZEN/);
+  assert.equal(E.canSteal(s, c, a).ok, false);
+  E.swapAction(s, 'steal', d);
+  assert.equal(E.player(s, c).chips, 3); assert.equal(E.player(s, d).chips, 10);
+  E.swapAction(s, 'shield'); // d (10 chips) shields
+  assert.equal(E.player(s, d).chips, 5); assert.equal(s.bank, 10); assert.equal(s.phase, 'lastcall');
+  assert.throws(() => E.canSteal(s, d, a).ok || E.lastCallAction(s, 'steal', a), /./);
+});
+
+test('Turn order goes around once; Last Call queues 6+ chip holders; final steal', () => {
+  const { s, a, b, c, d } = swapGame();
+  E.swapAction(s, 'pass'); E.swapAction(s, 'pass'); E.swapAction(s, 'pass');
+  assert.equal(E.swapActive(s), d); assert.equal(s.phase, 'swap');
+  E.swapAction(s, 'pass');
+  assert.equal(s.swap.done, true); assert.equal(s.phase, 'lastcall');
+  assert.deepEqual(s.lastcall.queue, [a, c, d], '6+ chips, in seat order');
+  assert.equal(E.lastCallActive(s), a);
+  assert.throws(() => E.lastCallAction(s, 'shield'), /steal or pass/);
+  E.lastCallAction(s, 'steal', b);
+  assert.equal(E.player(s, a).chips, 5); assert.equal(E.player(s, b).chips, 5);
+  E.lastCallAction(s, 'pass'); E.lastCallAction(s, 'pass');
+  assert.equal(s.lastcall.done, true); assert.throws(() => E.lastCallAction(s, 'pass'), /finished/);
+});
+
+test('Host override allows steal/shield when the digital ledger is short', () => {
+  const { s, b, c } = swapGame();
+  E.swapAction(s, 'pass'); // a
+  E.swapAction(s, 'steal', c, { override: true }); // b has 2
+  assert.equal(E.player(s, b).chips, 0); assert.equal(E.player(s, c).chips, 9);
+});
+
+test('Recap superlatives', () => {
+  const { s, a, b } = swapGame();
+  E.swapAction(s, 'steal', b); E.swapAction(s, 'pass'); E.swapAction(s, 'shield'); E.swapAction(s, 'pass');
+  const sup = E.superlatives(s); const by = k => sup.find(x => x.key === k);
+  assert.equal(by('thief').name, 'P1'); assert.equal(by('shield').name, 'P3'); assert.ok(by('stolen').detail.includes('1×'));
+  assert.equal(by('baron').name, 'P4');
+});
+
+test('Timer: start, pause, +15s, −10s, reset, expiry', () => {
+  const s = E.createInitialState(); let now = 1000;
+  E.timerSet(s, 30, 'Confer', now);
+  E.timerStart(s, now); now += 10000;
+  assert.equal(E.timerState(s.timer, now).sec, 20);
+  E.timerPause(s, now); now += 50000; assert.equal(E.timerState(s.timer, now).sec, 20, 'paused holds');
+  E.timerAdd(s, 15, now); assert.equal(E.timerState(s.timer, now).sec, 35);
+  E.timerAdd(s, -10, now); assert.equal(E.timerState(s.timer, now).sec, 25);
+  E.timerStart(s, now); now += 16000; assert.equal(E.timerState(s.timer, now).urgency, 'warn');
+  now += 5000; assert.equal(E.timerState(s.timer, now).urgency, 'crit');
+  now += 4500; assert.equal(E.timerTick(s, now), true); const st = E.timerState(s.timer, now);
+  assert.equal(st.expired, true); assert.equal(st.sec, 0);
+  E.timerReset(s); assert.equal(E.timerState(s.timer, now).sec, 35); assert.equal(E.timerState(s.timer, now).expired, false);
+});
+
+test('Public TV view never leaks trivia answers, prices, or the lie before reveal', () => {
+  const s = E.createInitialState(); E.loadSample(s);
+  s.phase = 'trivia'; E.triviaSelect(s, D, 'm02');
+  let v = JSON.stringify(E.publicView(s, D));
+  assert.ok(!v.includes('candy corns')); assert.ok(!v.includes('IMDb'));
+  E.triviaReveal(s); v = E.publicView(s, D); assert.ok(v.trivia.a.includes('candy corns')); assert.ok(v.trivia.source);
+  s.phase = 'price'; E.priceSelect(s, D, 'p16'); E.priceSetGuess(s, s.teams[0].id, 150);
+  v = E.publicView(s, D); assert.equal(v.price.price, undefined); assert.equal(v.price.result, undefined); assert.ok(!JSON.stringify(v).includes('189.95'));
+  E.priceReveal(s, D); v = E.publicView(s, D); assert.equal(v.price.price, 189.95); assert.deepEqual(v.price.result.winners, [s.teams[0].id]);
+  s.phase = 'truths'; E.truthsSetPresenter(s, s.teams[0].id); E.truthsSetLie(s, 2);
+  v = E.publicView(s, D); assert.equal(v.truths.lieIdx, undefined);
+  E.truthsReveal(s); assert.equal(E.publicView(s, D).truths.lieIdx, 2);
+  // wrapped gift contents never shown
+  s.gifts[0].contents = 'SECRET'; assert.ok(!JSON.stringify(E.publicView(s, D)).includes('SECRET'));
+});
+
+test('Trivia deck: balanced deal across eras, custom questions, sources on every card', () => {
+  assert.ok(D.TRIVIA.length >= 30); assert.ok(D.TRIVIA.every(q => q.source && q.url && q.a));
+  for (const e of ['classics', 'movies', 'modern']) assert.ok(D.TRIVIA.filter(q => q.era === e).length >= 10);
+  const s = E.createInitialState();
+  const eras = [0, 1, 2].map(() => E.triviaNext(s, D).era);
+  assert.equal(new Set(eras).size, 3, 'first three deals cover all three eras');
+  const c = E.addCustomTrivia(s, { q: 'Where did Grandpa propose?', a: 'The ice rink' });
+  E.triviaSelect(s, D, c.id); assert.equal(s.trivia.currentId, c.id);
+  assert.throws(() => E.addCustomTrivia(s, { q: 'x' }), /answer/);
+});
+
+test('Price deck: every item 1950–1989 with a verified price, note and source', () => {
+  assert.ok(D.PRICE.length >= 20);
+  for (const p of D.PRICE) { assert.ok(p.year >= 1950 && p.year <= 1989, p.name); assert.ok(p.price > 0 && p.source && p.url && p.note, p.name); }
+  assert.equal(new Set(D.PRICE.map(p => p.id)).size, D.PRICE.length);
+});
+
+const HTTPS = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && !!x.hostname; } catch (e) { return false; } };
+const norm = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+test('Integrity: TRIVIA_DECK has exactly 150 unique, sourced questions, 50/50/50 by category', () => {
+  const T = D.TRIVIA_DECK;
+  assert.equal(T, D.TRIVIA, 'TRIVIA_DECK is the deck the app uses');
+  assert.equal(T.length, 150);
+  assert.equal(new Set(T.map(q => q.id)).size, 150, 'unique ids');
+  assert.equal(new Set(T.map(q => norm(q.question))).size, 150, 'unique questions');
+  const by = {}; for (const q of T) by[q.category] = (by[q.category] || 0) + 1;
+  assert.deepEqual(by, { classics: 50, movies: 50, modern: 50 });
+  for (const q of T) {
+    assert.ok(Object.keys(D.ERAS).includes(q.category), q.id + ' category');
+    for (const f of ['question', 'answer', 'source']) assert.ok(typeof q[f] === 'string' && q[f].trim().length > 0, q.id + ' ' + f);
+    assert.ok(HTTPS(q.sourceUrl), q.id + ' sourceUrl must be https: ' + q.sourceUrl);
+    assert.equal(q.question, q.q); assert.equal(q.answer, q.a); assert.equal(q.sourceUrl, q.url);
+  }
+});
+
+test('Integrity: PRICE_DECK has exactly 150 unique 1950–1989 items with real prices and sources', () => {
+  const P = D.PRICE_DECK;
+  assert.equal(P, D.PRICE, 'PRICE_DECK is the deck the app uses');
+  assert.equal(P.length, 150);
+  assert.equal(new Set(P.map(p => p.id)).size, 150, 'unique ids');
+  assert.equal(new Set(P.map(p => norm(p.name))).size, 150, 'unique item names');
+  const by = {}; for (const p of P) by[p.decade] = (by[p.decade] || 0) + 1;
+  for (const d of ['1950s', '1960s', '1970s', '1980s']) assert.ok(by[d] >= 35 && by[d] <= 40, d + ' has ' + by[d]);
+  assert.equal(Object.keys(by).length, 4);
+  for (const p of P) {
+    assert.ok(Number.isInteger(p.year) && p.year >= 1950 && p.year <= 1989, p.id + ' year ' + p.year);
+    assert.equal(p.decade, Math.floor(p.year / 10) * 10 + 's', p.id + ' decade tag matches year');
+    assert.ok(typeof p.price === 'number' && Number.isFinite(p.price) && p.price > 0, p.id + ' price');
+    assert.ok(Math.abs(p.price * 100 - Math.round(p.price * 100)) < 1e-6, p.id + ' price in whole cents');
+    for (const f of ['name', 'clue', 'source', 'note']) assert.ok(typeof p[f] === 'string' && p[f].trim().length > 0, p.id + ' ' + f);
+    assert.ok(HTTPS(p.sourceUrl), p.id + ' sourceUrl must be https: ' + p.sourceUrl);
+    assert.ok(!p.clue.includes('$' + p.price.toFixed(2)), p.id + ' clue must not give away the price');
+  }
+});
+
+test('Price deck: Next item rotates decades evenly and can stay in one decade', () => {
+  const s = E.createInitialState();
+  const decs = [0, 1, 2, 3].map(() => E.priceNext(s, D).decade);
+  assert.equal(new Set(decs).size, 4, 'first four picks cover all four decades');
+  for (let i = 0; i < 5; i++) assert.equal(E.priceNext(s, D, '1960s').decade, '1960s');
+  assert.equal(new Set(s.price.used).size, s.price.used.length, 'never repeats an item');
+});
+
+test('Rules Cards overlay: any card, any time, keeps phase + timer state', () => {
+  const s = E.createInitialState(); s.phase = 'auction'; E.timerSet(s, 20, 'Going once'); E.timerStart(s, 5000);
+  for (const c of E.RULE_CARDS) { E.showRules(s, c); assert.equal(s.tv.overlay, 'rules'); assert.equal(s.tv.ruleCard, c); }
+  assert.equal(s.phase, 'auction'); assert.equal(s.timer.running, true);
+  assert.throws(() => E.showRules(s, 'nope'), /Unknown/);
+  assert.equal(E.defaultRuleCard('lastcall'), 'swap');
+});
+
+test('Store: undo stack restores full state; failed actions are not recorded', () => {
+  const st = E.createStore({ storage: memStorage(), decks: D });
+  st.dispatch('loadSample'); const pid = st.getState().players[0].id;
+  st.dispatch('adjustChips', pid, 5); assert.equal(st.getState().players[0].chips, 10);
+  const depth = st.undoDepth();
+  assert.throws(() => st.dispatch('setWager', st.getState().teams[0].id, 9));
+  assert.equal(st.undoDepth(), depth, 'no history on failure');
+  st.dispatch('timerSet', 30, 'x'); assert.equal(st.undoDepth(), depth, 'timer is transient');
+  assert.equal(st.undo(), true); assert.equal(st.getState().players[0].chips, 5);
+  assert.equal(st.getState().timer.duration, 30, 'undo keeps live timer');
+  st.undo(); assert.equal(st.getState().players.length, 0);
+  assert.equal(st.undo(), false);
+});
+
+test('Store: localStorage save/restore (holiday_heist_v1), TV projection key, export/import', () => {
+  const mem = memStorage();
+  const st = E.createStore({ storage: mem, decks: D });
+  st.dispatch('loadSample'); st.dispatch('setPhase', 'trivia'); st.dispatch('triviaSelect', 'c13');
+  assert.ok(mem.getItem('holiday_heist_v1')); const tv = JSON.parse(mem.getItem('holiday_heist_v1_tv'));
+  assert.equal(tv.trivia.id, 'c13'); assert.equal(tv.trivia.a, undefined);
+  const st2 = E.createStore({ storage: mem, decks: D });
+  assert.equal(st2.getState().players.length, 12); assert.equal(st2.getState().trivia.currentId, 'c13');
+  assert.ok(st2.canUndo(), 'undo history persisted');
+  const json = st.exportJSON();
+  const st3 = E.createStore({ storage: memStorage(), decks: D });
+  st3.importJSON(json); assert.equal(st3.getState().players.length, 12);
+  assert.throws(() => st3.importJSON('{"foo":1}'), /backup/);
+  st3.reset(); assert.equal(st3.getState().players.length, 0); st3.undo(); assert.equal(st3.getState().players.length, 12);
+  // corrupt storage falls back to a fresh game
+  const bad = memStorage(); bad.setItem('holiday_heist_v1', '{not json');
+  assert.equal(E.createStore({ storage: bad, decks: D }).getState().phase, 'welcome');
+});
