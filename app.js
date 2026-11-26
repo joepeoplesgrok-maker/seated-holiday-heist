@@ -399,16 +399,45 @@
 
   // Auto-fit: if a long question/answer/source would spill past the TV content area, gently zoom the
   // phase content down (never below 72%) so nothing is cut off — on the TV, preview and presentation stage.
+  // v1.0.1 (QA M1): measured seat ring for the LCR TV. Seats are spread at equal arc length on the
+  // largest ellipse that fits the circle box (inset by the widest/tallest chip), and the chips shrink
+  // step by step until no two seat boxes intersect (checked pairwise, with a small gap).
+  function layoutSeats(root) {
+    var circle = root && root.querySelector('.circle'); if (!circle) return;
+    var seats = Array.prototype.slice.call(circle.querySelectorAll('.seat')), n = seats.length; if (!n) return;
+    var scales = [1, .94, .88, .82, .76, .7, .64, .58, .52], best = null;
+    for (var si = 0; si < scales.length; si++) {
+      circle.style.setProperty('--seat-scale', String(scales[si]));
+      var cr = circle.getBoundingClientRect(), W = cr.width, H = cr.height; if (!W || !H) return;
+      var dims = seats.map(function (el) { var r = el.getBoundingClientRect(); return [r.width, r.height]; });
+      var mw = Math.max.apply(null, dims.map(function (d) { return d[0]; })), mh = Math.max.apply(null, dims.map(function (d) { return d[1]; }));
+      var rx = Math.max(0, (W - mw) / 2 - 2), ry = Math.max(0, (H - mh) / 2 - 2);
+      // equal arc-length positions on the ellipse, seat 1 at 12 o'clock, clockwise
+      var K = 720, pts = [], cum = [0];
+      for (var k = 0; k <= K; k++) { var t = -Math.PI / 2 + (k / K) * Math.PI * 2; pts.push([W / 2 + rx * Math.cos(t), H / 2 + ry * Math.sin(t)]); if (k) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])); }
+      var total = cum[K], pos = [], j = 0;
+      for (var i = 0; i < n; i++) { var target = total * i / n; while (j < K && cum[j + 1] < target) j++; pos.push(pts[j]); }
+      var gap = Math.max(2, W * 0.004), ok = true;
+      for (var a = 0; a < n && ok; a++) for (var b = a + 1; b < n; b++) {
+        if (Math.abs(pos[a][0] - pos[b][0]) * 2 < dims[a][0] + dims[b][0] + gap * 2 && Math.abs(pos[a][1] - pos[b][1]) * 2 < dims[a][1] + dims[b][1] + gap * 2) { ok = false; break; }
+      }
+      best = { pos: pos, W: W, H: H };
+      if (ok) break;
+    }
+    seats.forEach(function (el, i) { el.style.left = (best.pos[i][0] / best.W * 100).toFixed(2) + '%'; el.style.top = (best.pos[i][1] / best.H * 100).toFixed(2) + '%'; });
+  }
   function fitTV(root) {
     var main = root && root.querySelector('.tv-main'), kid = main && main.firstElementChild;
     if (!kid) return;
     kid.style.zoom = '';
+    layoutSeats(root);
     function over() {
       var mr = main.getBoundingClientRect(), max = -Infinity;
       Array.prototype.forEach.call(main.querySelectorAll('*'), function (e) { var r = e.getBoundingClientRect(); if (r.width && r.height && r.bottom > max) max = r.bottom; });
       return max - mr.bottom;
     }
     for (var z = 1, n = 0; n < 8 && over() > 1; n++) { z = Math.max(0.72, z - 0.04); kid.style.zoom = String(z); if (z <= 0.72) break; }
+    if (kid.style.zoom) layoutSeats(root);
   }
   window.addEventListener('resize', function () { ['tvWrap', 'presentStage', 'tvPreview'].forEach(function (id) { var el = document.getElementById(id); if (el) fitTV(el); }); });
 
@@ -483,7 +512,7 @@
     store.subscribe(function (st, meta) {
       broadcast();
       sfxFor(meta.action, meta);
-      render();
+      if (ui.quiet) refreshPreview(); else render();
     });
     if (bc) bc.onmessage = function (ev) { if ((ev.data || {}).type === 'hello') broadcast(); };
     document.body.className = 'host-mode';
@@ -518,9 +547,27 @@
   }
 
   /* ---------- host rendering ---------- */
+  // v1.0.1 (QA M2): never rebuild the host DOM while a pointer is down (that swallowed the click on the
+  // button being pressed), and keep the focused field, its in-progress text and caret across re-renders.
+  function focusKey(el) {
+    if (!el || el === document.body || !el.getAttribute) return null;
+    var keys = ['data-live', 'data-change', 'data-search', 'data-ui-change'];
+    for (var i = 0; i < keys.length; i++) if (el.hasAttribute(keys[i])) return '[' + keys[i] + '="' + el.getAttribute(keys[i]) + '"]' + (el.hasAttribute('data-id') ? '[data-id="' + el.getAttribute('data-id') + '"]' : '');
+    return el.id ? '#' + el.id : null;
+  }
+  function refreshPreview() {
+    if (ui.present) { var ps = document.getElementById('presentStage'); if (ps) { ps.innerHTML = renderTV(store.publicView()); fitTV(ps); } }
+    else { var pv = document.getElementById('tvPreview'); if (pv) { pv.innerHTML = renderTV(store.publicView()); fitTV(pv); } }
+    paintTimer(document, S().timer);
+  }
   function render() {
+    if (ui.pointerDown && Date.now() - (ui.pointerAt || 0) < 3000) { ui.pendingRender = true; setTimeout(function () { if (ui.pendingRender) render(); }, 3050); return; }
+    ui.pointerDown = false;
+    ui.pendingRender = false;
     var s = S();
     var keepScroll = window.scrollY;
+    var fEl = document.activeElement, fKey = focusKey(fEl), fVal = null, fSel = null;
+    if (fKey && /INPUT|TEXTAREA/.test(fEl.tagName) && !/checkbox|radio|file|color/.test(fEl.type)) { fVal = fEl.value; try { fSel = [fEl.selectionStart, fEl.selectionEnd]; } catch (e) { fSel = null; } }
     var h = '';
     h += hostHeader(s);
     if (ui.present) h += presentHTML(s);
@@ -532,9 +579,15 @@
     if (ui.rulesOpen) h += rulesModal(s);
     h += '<div id="hostToast" class="host-toast"></div>';
     $app.innerHTML = h;
-    if (ui.present) { var ps = document.getElementById('presentStage'); if (ps) { ps.innerHTML = renderTV(store.publicView()); fitTV(ps); } }
-    else { var pv = document.getElementById('tvPreview'); if (pv) { pv.innerHTML = renderTV(store.publicView()); fitTV(pv); } }
-    paintTimer(document, s.timer);
+    refreshPreview();
+    if (fKey) {
+      var nEl = null; try { nEl = $app.querySelector(fKey); } catch (e) { nEl = null; }
+      if (nEl) {
+        if (fVal != null && nEl.value !== fVal) nEl.value = fVal;
+        nEl.focus({ preventScroll: true });
+        if (fSel && fSel[0] != null) try { nEl.setSelectionRange(fSel[0], fSel[1]); } catch (e) {}
+      }
+    }
     window.scrollTo(0, keepScroll);
   }
   function btn(label, actName, a, cls, extra) {
@@ -665,7 +718,7 @@
           '<select data-change="setPlayerGen" data-id="' + p.id + '" aria-label="Generation"><option value="">gen?</option>' + ['Grand', 'Adult', 'Kid'].map(function (g) { return '<option' + (p.gen === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select>' +
           '<select data-change="assignTeam" data-id="' + p.id + '" aria-label="Team"><option value="">no team</option>' + s.teams.map(function (t) { return '<option value="' + t.id + '"' + (p.teamId === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select>' +
           '<input type="number" min="0" class="num" value="' + p.chips + '" data-change="setChips" data-id="' + p.id + '" aria-label="Chips">' +
-          btn('▲', 'movePlayer', [p.id, -1], 'xs') + btn('▼', 'movePlayer', [p.id, 1], 'xs') + btn('✕', 'removePlayer', [p.id], 'xs danger') + '</div>';
+          '<span class="rr-btns">' + btn('▲', 'movePlayer', [p.id, -1], 'xs', ' aria-label="Move ' + esc(p.name) + ' up" title="Move up"') + btn('▼', 'movePlayer', [p.id, 1], 'xs', ' aria-label="Move ' + esc(p.name) + ' down" title="Move down"') + btn('✕', 'removePlayer', [p.id], 'xs danger', ' aria-label="Remove ' + esc(p.name) + '" title="Remove"') + '</span></div>';
       });
       h += '</div>';
       h += '<div class="sub-h">Cross-generational teams</div><div class="row"><label>Teams <input type="number" id="teamCount" min="2" max="8" value="' + (s.teams.length || Math.max(2, Math.min(6, Math.round(s.players.length / 3)))) + '" class="num"></label><button data-ui="autoTeams" class="gold">Auto-pair across generations</button>' + btn('+ Team', 'addTeam') +
@@ -746,7 +799,7 @@
       if (t) h += '<select data-ui-change="truthsPlayer" aria-label="Presenter"><option value="">Speaker…</option>' + t.memberIds.map(function (id) { var p = E.player(s, id); return '<option value="' + id + '"' + (id === T.playerId ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>';
       h += '</div>';
       if (t) {
-        h += '<div class="sub-h">Memory slot labels (optional, shown on TV)</div><div class="grid3">' + [0, 1, 2].map(function (i) { return '<input placeholder="#' + (i + 1) + ' e.g. The 1978 blizzard" value="' + esc(T.labels[i]) + '" data-change="truthsSetLabel" data-id="' + i + '">'; }).join('') + '</div>';
+        h += '<div class="sub-h">Memory slot labels (optional, shown on TV)</div><div class="grid3">' + [0, 1, 2].map(function (i) { return '<input placeholder="#' + (i + 1) + ' e.g. The 1978 blizzard" value="' + esc(T.labels[i]) + '" maxlength="40" data-live="truthsSetLabel" data-id="' + i + '" aria-label="Memory ' + (i + 1) + ' label">'; }).join('') + '</div>';
         h += '<div class="sub-h">Stuck? Prompt card</div><div class="row"><button data-ui="randPrompt">Random prompt</button>' + (T.prompt ? '<span class="pill">' + esc(T.prompt) + '</span>' + btn(T.showPrompt ? 'Hide from TV' : 'Show on TV', 'truthsPrompt', [T.prompt, !T.showPrompt]) : '') + '</div>';
         h += '<div class="sub-h">Which one was the lie? <span class="spoiler-tag">HOST ONLY</span></div><div class="row seg">' + [0, 1, 2].map(function (i) { return btn('#' + (i + 1), 'truthsSetLie', [i], T.lieIdx === i ? 'on' : ''); }).join('') + (T.revealed ? '<span class="pill gold">Revealed</span>' : btn('Reveal Lie on TV', 'truthsReveal', null, 'gold', ' id="revealLie"')) + '</div>';
         var r = E.teamResult(s, t.id, 'truths:' + t.id);
@@ -890,8 +943,28 @@
     truthsTeam: function (el) { act('truthsSetPresenter', el.value || null, null); },
     truthsPlayer: function (el) { act('truthsSetPresenter', S().truths.teamId, el.value || null); }
   };
+  // Live fields (data-live="<action>"): saved while typing (debounced) and on blur, with a "quiet"
+  // dispatch that updates the TV + preview but does not rebuild the host DOM under the cursor.
+  var liveTimers = {};
+  function liveFlush(el) {
+    var name = el.getAttribute('data-live'), id = el.getAttribute('data-id'), k = name + ':' + id;
+    clearTimeout(liveTimers[k]); delete liveTimers[k];
+    var cur = name === 'truthsSetLabel' ? (S().truths.labels[Number(id)] || '') : null;
+    if (cur === el.value) return;
+    ui.quiet = true; try { act(name, Number(id), el.value); } finally { ui.quiet = false; }
+  }
+  function liveInput(el) {
+    var k = el.getAttribute('data-live') + ':' + el.getAttribute('data-id');
+    clearTimeout(liveTimers[k]); liveTimers[k] = setTimeout(function () { liveFlush(el); }, 250);
+  }
   function bindEvents() {
-    document.addEventListener('pointerdown', function () { SFX.unlock(); }, { capture: true });
+    document.addEventListener('pointerdown', function () { SFX.unlock(); ui.pointerDown = true; ui.pointerAt = Date.now(); }, { capture: true });
+    var release = function () { ui.pointerDown = false; if (ui.pendingRender) setTimeout(function () { if (ui.pendingRender) render(); }, 0); };
+    document.addEventListener('pointerup', release, { capture: true });
+    document.addEventListener('pointercancel', release, { capture: true });
+    window.addEventListener('blur', release);
+    document.addEventListener('input', function (ev) { var el = ev.target; if (el && el.hasAttribute && el.hasAttribute('data-live')) liveInput(el); });
+    document.addEventListener('focusout', function (ev) { var el = ev.target; if (el && el.hasAttribute && el.hasAttribute('data-live')) liveFlush(el); }, true);
     document.addEventListener('keydown', function () { SFX.unlock(); }, { capture: true });
     document.addEventListener('click', function (ev) {
       var el = ev.target.closest('[data-act],[data-ui]'); if (!el || el.disabled) return;

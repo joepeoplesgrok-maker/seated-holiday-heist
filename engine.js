@@ -524,23 +524,30 @@
     var c = canSteal(s, actorId, targetId);
     if (!c.ok && !(c.chips && override)) throw HeistError(c.why);
     var a = mustPlayer(s, actorId), v = mustPlayer(s, targetId);
-    var paid = Math.min(STEAL_COST, a.chips); if (override) paid = STEAL_COST;
-    a.chips = Math.max(0, a.chips - STEAL_COST); v.chips += paid;
+    // Chip conservation (v1.0.1): exactly the chips that leave the thief arrive at the victim.
+    // With host override and a short ledger, the thief pays everything they have (never below 0)
+    // and the shortfall is logged — no chips are ever created.
+    var paid = Math.min(STEAL_COST, a.chips), shortfall = STEAL_COST - paid;
+    a.chips -= paid; v.chips += paid;
     var ga = giftOf(s, actorId), gv = giftOf(s, targetId);
     ga.ownerId = targetId; gv.ownerId = actorId; gv.stolenCount++;
-    bump(s.stats.spent, actorId, STEAL_COST); bump(s.stats.steals, actorId, 1); bump(s.stats.timesStolenFrom, targetId, 1);
-    var msg = a.name + ' STEALS Gift #' + gv.num + ' from ' + v.name + ' (+' + paid + ' chips to ' + v.name + ')';
+    bump(s.stats.spent, actorId, paid); bump(s.stats.steals, actorId, 1); bump(s.stats.timesStolenFrom, targetId, 1);
+    var msg = a.name + ' STEALS Gift #' + gv.num + ' from ' + v.name + ' (+' + paid + ' chip' + (paid === 1 ? '' : 's') + ' to ' + v.name + ')';
+    if (shortfall) msg += ' — host override: ledger was ' + shortfall + ' short, check the physical chips';
     log(s, msg, 'steal');
-    return { from: targetId, gift: gv.id, msg: msg };
+    return { from: targetId, gift: gv.id, msg: msg, paid: paid, shortfall: shortfall };
   }
   function doShield(s, actorId, override) {
     var a = mustPlayer(s, actorId), g = giftOf(s, actorId);
     if (!g) throw HeistError(a.name + ' has no gift to shield');
     if (g.frozen) throw HeistError('Gift #' + g.num + ' is already Frozen');
     if (a.chips < SHIELD_COST && !override) throw HeistError('Shield needs ' + SHIELD_COST + ' chips');
-    a.chips = Math.max(0, a.chips - SHIELD_COST); s.bank += SHIELD_COST; g.frozen = true; g.frozenBy = actorId;
-    bump(s.stats.spent, actorId, SHIELD_COST); bump(s.stats.shields, actorId, 1);
-    log(s, a.name + ' SHIELDS Gift #' + g.num + ' — FROZEN!', 'shield');
+    // Chip conservation (v1.0.1): the bank receives exactly what leaves the player (override never mints chips).
+    var paid = Math.min(SHIELD_COST, a.chips), shortfall = SHIELD_COST - paid;
+    a.chips -= paid; s.bank += paid; g.frozen = true; g.frozenBy = actorId;
+    bump(s.stats.spent, actorId, paid); bump(s.stats.shields, actorId, 1);
+    log(s, a.name + ' SHIELDS Gift #' + g.num + ' — FROZEN!' + (shortfall ? ' (host override: paid ' + paid + ' of ' + SHIELD_COST + ', ledger ' + shortfall + ' short — check the physical chips)' : ''), 'shield');
+    return { paid: paid, shortfall: shortfall };
   }
   function swapAdvance(s) {
     s.swap.idx++;
@@ -551,7 +558,7 @@
     var actor = swapActive(s); if (!actor) throw HeistError('The circle is finished');
     var p = mustPlayer(s, actor);
     if (action === 'steal') s.swap.lastAction = { type: 'steal', pid: actor, target: targetId, r: doSteal(s, actor, targetId, opts.override) };
-    else if (action === 'shield') { doShield(s, actor, opts.override); s.swap.lastAction = { type: 'shield', pid: actor }; }
+    else if (action === 'shield') { var sh = doShield(s, actor, opts.override); s.swap.lastAction = { type: 'shield', pid: actor, r: sh }; }
     else if (action === 'pass') { log(s, p.name + ' passes', 'pass'); s.swap.lastAction = { type: 'pass', pid: actor }; }
     else throw HeistError('Unknown action');
     swapAdvance(s);

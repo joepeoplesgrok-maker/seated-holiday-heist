@@ -451,12 +451,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-0-0) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-0-1) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-0-0'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-0-0')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-0-1'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-0-1')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -466,4 +466,170 @@ test('Offline PWA: service worker (holiday-heist-v1-0-0) serves the app with the
   await tv.goto('/?view=tv');
   await expect(tv.locator('.tv-stage')).toBeVisible();
   await context.setOffline(false);
+});
+
+/* ======================= v1.0.1 regressions (Jerry's QA M1–M4) ======================= */
+const fs = require('fs');
+const SCREENS_101 = path.join(SCREENS, 'v1_0_1');
+fs.mkdirSync(SCREENS_101, { recursive: true });
+
+async function seatOverlaps(tv) {
+  return tv.evaluate(() => {
+    const seats = [...document.querySelectorAll('#tvWrap .circle .seat')].map((el) => ({ name: el.querySelector('b').textContent, r: el.getBoundingClientRect() }));
+    const stage = document.querySelector('#tvWrap .tv-stage').getBoundingClientRect();
+    const hits = [], outside = [];
+    for (let i = 0; i < seats.length; i++) {
+      const a = seats[i].r;
+      if (a.left < stage.left - 0.5 || a.right > stage.right + 0.5 || a.top < stage.top - 0.5 || a.bottom > stage.bottom + 0.5) outside.push(seats[i].name);
+      for (let j = i + 1; j < seats.length; j++) {
+        const b = seats[j].r;
+        if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) hits.push(seats[i].name + ' × ' + seats[j].name);
+      }
+    }
+    const minFont = Math.min(...[...document.querySelectorAll('#tvWrap .circle .seat b')].map((b) => parseFloat(getComputedStyle(b).fontSize)));
+    return { count: seats.length, hits, outside, minFont };
+  });
+}
+
+for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+  for (const n of [12, 16]) {
+    test(`M1: LCR TV seat ring — ${n} players at ${size.width}×${size.height} has zero overlapping seat labels`, async ({ context }) => {
+      const host = await openHost(context);
+      await dispatch(host, 'loadSample');
+      if (n > 12) for (const nm of ['Great-Aunt Margaret', 'Uncle Bartholomew', 'Cousin Penelope', 'Baby Theodore'].slice(0, n - 12)) await dispatch(host, 'addPlayer', nm);
+      await dispatch(host, 'setPhase', 'lcr');
+      await dispatch(host, 'lcrStartRound');
+      const tv = await openTV(context, size);
+      await expect(tv.locator('.circle .seat')).toHaveCount(n);
+      await tv.waitForTimeout(150);
+      const r = await seatOverlaps(tv);
+      expect(r.hits, 'overlapping seats: ' + r.hits.join(', ')).toEqual([]);
+      expect(r.outside, 'seats outside the 16:9 stage').toEqual([]);
+      expect(r.minFont, 'seat names stay legible').toBeGreaterThanOrEqual(size.width >= 1920 ? 11 : 8);
+      if (n === 12 && size.width === 1280) await tv.screenshot({ path: path.join(SCREENS_101, 'lcr-12p-tv-1280x720.png') });
+      if (n === 16) await tv.screenshot({ path: path.join(SCREENS_101, `lcr-16p-tv-${size.width}x${size.height}.png`) });
+      // the host's small TV preview uses the same measured ring
+      const prev = await host.evaluate(() => { const s = [...document.querySelectorAll('#tvPreview .circle .seat')].map((e) => e.getBoundingClientRect()); let h = 0; for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) { const a = s[i], b = s[j]; if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) h++; } return h; });
+      expect(prev).toBe(0);
+    });
+  }
+}
+
+test('M2: Two Truths labels — type three labels, immediately click #2 and Reveal; all saved and synced to TV', async ({ context }) => {
+  const host = await openHost(context);
+  const tv = await openTV(context);
+  await setupSample(host);
+  const st = await state(host);
+  await host.getByRole('tab', { name: '2C Truths' }).click();
+  await host.locator('select[data-ui-change="truthsTeam"]').selectOption(st.teams[1].id);
+  await host.locator('select[data-ui-change="truthsPlayer"]').selectOption({ index: 1 });
+  const inputs = host.locator('input[data-live="truthsSetLabel"]');
+  const labels = ['Snowed in 1978', 'Met Santa at Macy\u2019s', 'Burned the Christmas ham'];
+  for (let i = 0; i < 3; i++) { await inputs.nth(i).click(); await inputs.nth(i).pressSequentially(labels[i], { delay: 5 }); }
+  // no debounce wait: the very next click must land
+  await host.getByRole('button', { name: '#2', exact: true }).click();
+  await expect.poll(async () => (await state(host)).truths.lieIdx).toBe(1);
+  await host.locator('#revealLie').click();
+  const s2 = await state(host);
+  expect(s2.truths.labels).toEqual(labels);
+  expect(s2.truths.revealed).toBe(true);
+  await expect(tv.locator('.mem-l')).toHaveText(labels);
+  await expect(tv.locator('.mem').nth(1).locator('.mem-tag')).toHaveText('THE LIE');
+  // edits persist across reload (state was really saved)
+  await host.reload();
+  expect((await state(host)).truths.labels).toEqual(labels);
+});
+
+test('M2: a re-render never clobbers the field being typed in (live label + roster name)', async ({ context }) => {
+  const host = await openHost(context);
+  const tv = await openTV(context);
+  await setupSample(host);
+  const st = await state(host);
+  // roster name: type without committing, then an unrelated store change re-renders the host
+  const name = host.locator('input[data-change="renamePlayer"]').first();
+  await name.click(); await name.press('End'); await name.pressSequentially(' Jr', { delay: 5 });
+  await dispatch(host, 'timerAdd', 15);
+  await expect(host.locator('input[data-change="renamePlayer"]').first()).toBeFocused();
+  await expect(host.locator('input[data-change="renamePlayer"]').first()).toHaveValue(st.players[0].name + ' Jr');
+  await host.keyboard.press('Tab');
+  await expect.poll(async () => (await state(host)).players[0].name).toBe(st.players[0].name + ' Jr');
+  // live label: TV updates while typing (debounced), focus and caret stay put
+  await host.getByRole('tab', { name: '2C Truths' }).click();
+  await host.locator('select[data-ui-change="truthsTeam"]').selectOption(st.teams[0].id);
+  const lab = host.locator('input[data-live="truthsSetLabel"]').nth(0);
+  await lab.click(); await lab.pressSequentially('Lost the dog', { delay: 5 });
+  await expect(tv.locator('.mem-l').first()).toHaveText('Lost the dog');
+  await expect(lab).toBeFocused();
+  await lab.pressSequentially(' twice', { delay: 5 });
+  await expect(tv.locator('.mem-l').first()).toHaveText('Lost the dog twice');
+  await expect(host.locator('input[data-live="truthsSetLabel"]').nth(0)).toHaveValue('Lost the dog twice');
+});
+
+for (const vp of [{ name: 'phone-393x852', width: 393, height: 852 }, { name: 'phone-375x667', width: 375, height: 667 }, { name: 'phone-landscape-852x393', width: 852, height: 393 }]) {
+  test(`M4: ${vp.name} — every host tab visible, tidy roster rows, zero horizontal overflow`, async ({ context }) => {
+    const host = await openHost(context, { size: { width: vp.width, height: vp.height } });
+    await setupSample(host);
+    const r = await host.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      const tabs = [...document.querySelectorAll('.phase-nav [role=tab]')].map((b) => { const x = b.getBoundingClientRect(); return { t: b.textContent, l: x.left, r: x.right, w: x.width, sw: b.scrollWidth, cw: b.clientWidth }; });
+      const nav = document.querySelector('.phase-nav');
+      const rows = [...document.querySelectorAll('.roster .rr')].map((row) => {
+        const rr = row.getBoundingClientRect();
+        const btns = [...row.querySelectorAll('.rr-btns button')].map((b) => b.getBoundingClientRect());
+        const kids = [...row.children].map((k) => k.getBoundingClientRect());
+        let clash = 0; for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) { const a = kids[i], b = kids[j]; if (a.width && b.width && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) clash++; }
+        return { h: rr.height, right: rr.right, btnTops: btns.map((b) => Math.round(b.top)), btnRight: Math.max(...btns.map((b) => b.right)), clash, genVisible: getComputedStyle(row.querySelector('select[data-change="setPlayerGen"]')).display !== 'none' };
+      });
+      return { vw, sw: document.documentElement.scrollWidth, bodySw: document.body.scrollWidth, tabs, navClips: nav.scrollWidth > nav.clientWidth + 1, rows };
+    });
+    expect(r.sw, 'no horizontal page overflow').toBeLessThanOrEqual(r.vw);
+    expect(r.bodySw).toBeLessThanOrEqual(r.vw);
+    expect(r.tabs.length).toBe(10);
+    expect(r.navClips, 'phase nav does not hide tabs behind a scroller').toBe(false);
+    for (const t of r.tabs) { expect(t.l, t.t).toBeGreaterThanOrEqual(0); expect(t.r, t.t).toBeLessThanOrEqual(r.vw); expect(t.sw, t.t + ' label not clipped').toBeLessThanOrEqual(t.cw + 1); }
+    await host.evaluate(() => window.scrollTo(0, 0));
+    for (const tab of ['Last Call', 'Recap']) await expect(host.getByRole('tab', { name: tab })).toBeInViewport();
+    for (const row of r.rows) {
+      expect(new Set(row.btnTops).size, 'move/remove buttons sit on one line').toBe(1);
+      expect(row.btnRight).toBeLessThanOrEqual(row.right + 0.5);
+      expect(row.clash, 'roster controls never overlap').toBe(0);
+      expect(row.h, 'at most two tidy lines per player').toBeLessThanOrEqual(vp.width < 600 ? 84 : 48);
+      expect(row.genVisible).toBe(true);
+    }
+    // tap the last tab on a phone: it works and stays reachable
+    await host.getByRole('tab', { name: 'Recap' }).click();
+    await expect.poll(async () => (await state(host)).phase).toBe('recap');
+    await host.getByRole('tab', { name: 'Lobby' }).click();
+    if (vp.width === 393) {
+      await host.evaluate(() => window.scrollTo(0, 0));
+      await host.screenshot({ path: path.join(SCREENS_101, 'phone-host-393x852-nav.png') });
+      await host.screenshot({ path: path.join(SCREENS_101, 'phone-host-393x852.png'), fullPage: true });
+      await host.locator('.roster').scrollIntoViewIfNeeded();
+      await host.screenshot({ path: path.join(SCREENS_101, 'phone-host-393x852-roster.png') });
+    }
+    if (vp.width === 375) await host.screenshot({ path: path.join(SCREENS_101, 'phone-host-375x667.png'), fullPage: true });
+  });
+}
+
+test('M3: host override Steal/Shield in the UI never inflates the chip total', async ({ context }) => {
+  const host = await openHost(context);
+  await setupSample(host);
+  const total = (s) => s.players.reduce((a, p) => a + p.chips, 0) + s.bank + ((s.lcr && s.lcr.pot) || 0);
+  let st = await state(host);
+  // give everyone a gift, then start Steal & Shield with a short-ledger thief
+  for (let i = 0; i < st.players.length; i++) { await dispatch(host, 'auctionSelect', st.gifts[i].id); await dispatch(host, 'auctionSetLeader', st.players[i].id); await dispatch(host, 'auctionSell', { bid: 0 }); }
+  await dispatch(host, 'setPhase', 'swap');
+  st = await state(host);
+  const actor = st.swap.order[st.swap.idx];
+  await dispatch(host, 'setChips', actor, 2);
+  const t0 = total(await state(host));
+  await host.getByRole('tab', { name: '3B Steal/Shield' }).click();
+  await host.locator('input[data-ui-change="override"]').check();
+  const victim = st.players.find((p) => p.id !== actor);
+  await host.locator('button.tgt').filter({ hasText: victim.name }).first().click();
+  await expect.poll(async () => (await state(host)).swap.lastAction && (await state(host)).swap.lastAction.type).toBe('steal');
+  const s1 = await state(host);
+  expect(total(s1)).toBe(t0);
+  expect(s1.players.find((p) => p.id === actor).chips).toBe(0);
+  await expect(host.locator('.log, .host-side').first()).toContainText('short');
 });

@@ -1,5 +1,7 @@
 # The Seated Holiday Heist 🎄
 
+**Version 1.0.1**
+
 An offline-first PWA for running a family Christmas gift exchange. The game master runs it from a laptop or phone, and a TV shows the big screen. Dice, chips, whiteboards and gifts all stay physical. The app keeps the round, a huge timer, the questions and clues, an optional chip ledger, the gift board and the rules.
 
 No build step, no CDN, no dependencies at runtime. Just static files.
@@ -10,7 +12,7 @@ python3 -m http.server 8080      # from this folder
 # open http://localhost:8080/            (host controls)
 # click "Launch TV Display" → opens ?view=tv; drag it onto the TV and full-screen it (F11)
 ```
-Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-0-0`). You can also install it as an app.
+Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-0-1`). You can also install it as an app.
 
 **Single screen?** Use **Presentation Mode** (`P`). The TV view fills the screen, and a floating, collapsible GM bar keeps all controls hidden from the audience.
 
@@ -60,5 +62,15 @@ tests/engine.test.js  tests/ui.spec.js  playwright.config.js
 ```bash
 node --test tests/engine.test.js           # engine + deck-integrity unit tests (150/150 checks)
 npm i -D @playwright/test && npx playwright install chromium
-npx playwright test                        # UI: sync/no-leak, timer, rules cards, full playthrough, viewports, 150-item pickers, offline
+npx playwright test                        # UI: sync/no-leak, timer, rules cards, full playthrough, viewports, 150-item pickers, offline, v1.0.1 regressions (seat ring, live labels, chip conservation, phone layout)
 ```
+
+## Changelog
+- **v1.0.1**: Fixes from QA.
+  - LCR TV seat ring is measured, so no seat labels overlap at 12–16 players.
+  - Two Truths labels save while you type and never swallow the next click. Focused fields survive re-renders.
+  - Host-override Steal and Shield move only the chips the player actually has, and the shortfall is logged. The chip total is never inflated.
+  - On phones, all phase tabs wrap into a visible pill grid, and each roster row fits on two tidy lines.
+  - Timer labels wrap to two lines.
+  - The service worker cache is `holiday-heist-v1-0-1`.
+- **v1.0.0**: First release, with 150 trivia questions and 150 vintage prices, all sourced.

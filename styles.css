@@ -57,7 +57,7 @@ a { color: var(--gold-2); }
 .ring-bg { fill: rgba(6, 19, 13, .75); stroke: rgba(232, 194, 122, .2); stroke-width: 7; }
 .ring-fg { fill: none; stroke: var(--holly); stroke-width: 8; stroke-linecap: round; transition: stroke .3s; filter: drop-shadow(0 0 4px rgba(83, 208, 138, .55)); }
 .t-num { position: relative; font: 700 4.7cqw/1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -.02em; color: var(--cream); }
-.t-label { position: absolute; bottom: 2.2cqw; font: 700 .95cqw/1 var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--gold); max-width: 78%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-label { position: absolute; bottom: 1.6cqw; font: 700 .95cqw/1.1 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--gold); max-width: 74%; text-align: center; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } /* v1.0.1 (QA L3): two lines, no ellipsis */
 .tv-timer.u-warn .ring-fg { stroke: #f2b441; filter: drop-shadow(0 0 6px rgba(242, 180, 65, .7)); }
 .tv-timer.u-warn .t-num { color: #ffd27a; }
 .tv-timer.u-crit .ring-fg, .tv-timer.u-done .ring-fg { stroke: var(--cran-2); filter: drop-shadow(0 0 10px rgba(224, 56, 79, .9)); }
@@ -158,9 +158,9 @@ a { color: var(--gold-2); }
 .lastroll { margin-top: .8cqw; font-size: 1.5cqw; color: var(--muted); }
 .pip { display: inline-grid; place-items: center; width: 2.6cqw; height: 2.6cqw; margin-left: .4cqw; border-radius: .5cqw; background: var(--cream); color: var(--cran); font: 800 1.6cqw/1 var(--sans); font-style: normal; }
 .circle { position: relative; height: 100%; min-height: 28cqw; }
-.seat { position: absolute; transform: translate(-50%, -50%); text-align: center; padding: .3cqw .6cqw; border-radius: .8cqw; background: rgba(16,44,31,.92); border: .12cqw solid var(--line); white-space: nowrap; }
-.seat b { display: block; font-size: 1.35cqw; } .seat span { font-size: 1.05cqw; color: var(--gold); }
-.circle.many .seat b { font-size: 1.15cqw; } .circle.many .seat span { font-size: .95cqw; }
+.seat { position: absolute; transform: translate(-50%, -50%); text-align: center; padding: calc(.3cqw * var(--seat-scale, 1)) calc(.6cqw * var(--seat-scale, 1)); border-radius: .8cqw; background: rgba(16,44,31,.92); border: .12cqw solid var(--line); white-space: nowrap; max-width: calc(13cqw * var(--seat-scale, 1)); }
+.seat b { display: block; font-size: calc(1.35cqw * var(--seat-scale, 1)); overflow: hidden; text-overflow: ellipsis; } .seat span { display: block; font-size: calc(1.05cqw * var(--seat-scale, 1)); color: var(--gold); }
+.circle.many .seat b { font-size: calc(1.2cqw * var(--seat-scale, 1)); } .circle.many .seat span { font-size: calc(.95cqw * var(--seat-scale, 1)); }
 .seat.out { opacity: .45; }
 .seat.rolling-now { background: var(--gold); color: var(--ever-900); border-color: var(--gold-2); box-shadow: 0 0 2.4cqw rgba(232,194,122,.7); z-index: 2; }
 .seat.rolling-now span { color: var(--cran-deep); }
@@ -340,7 +340,7 @@ textarea { flex: 1; min-width: 220px; resize: vertical; }
 .chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
 .pill { display: inline-block; padding: 5px 10px; border-radius: 99px; background: rgba(255,255,255,.08); font-size: 13px; }
 .pill.gold { background: var(--gold); color: #1a1408; font-weight: 700; } .pill.bad { background: var(--cran); font-weight: 800; }
-.phase-nav { display: flex; gap: 6px; overflow-x: auto; padding: 14px 16px 6px; scrollbar-width: thin; }
+.phase-nav { display: flex; flex-wrap: wrap; gap: 6px; padding: 14px 16px 6px; } /* v1.0.1: wraps instead of clipping later tabs */
 .phase-nav button { white-space: nowrap; border-radius: 99px; }
 .host-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 34%); gap: 14px; padding: 8px 16px 40px; align-items: start; }
 .panel { background: linear-gradient(180deg, rgba(22,59,42,.55), rgba(13,36,25,.6)); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; margin-bottom: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
@@ -367,7 +367,8 @@ textarea { flex: 1; min-width: 220px; resize: vertical; }
 .log ol { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); max-height: 220px; overflow: auto; } .log li { margin: 3px 0; }
 .howto li { margin: 6px 0; color: var(--champ); }
 .roster { display: grid; gap: 6px; }
-.rr { display: grid; grid-template-columns: 24px minmax(100px, 1fr) 86px 140px 64px auto auto auto; gap: 6px; align-items: center; }
+.rr { display: grid; grid-template-columns: 24px minmax(100px, 1fr) 86px 140px 64px auto; gap: 6px; align-items: center; }
+.rr-btns { display: inline-flex; gap: 4px; flex-wrap: nowrap; justify-content: flex-end; }
 .teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .tc { border-radius: 12px; padding: 8px 10px; background: rgba(255,255,255,.04); border-top: 4px solid var(--tc); }
 .tc input[type=color] { width: 36px; height: 34px; padding: 2px; } .tc .row { flex-wrap: nowrap; margin: 2px 0 6px; } .tc .row input:not([type]) { flex: 1; }
@@ -445,8 +446,16 @@ textarea { flex: 1; min-width: 220px; resize: vertical; }
   .panel { padding: 12px; border-radius: 14px; }
   .timer-dock { grid-template-columns: 96px 1fr; top: 0; position: relative; }
   .td-read { width: 96px; height: 96px; } .td-read .t-num { font-size: 26px; } .td-read .t-label { bottom: 16px; }
-  .rr { grid-template-columns: 22px 1fr 64px 56px; } .rr select[data-change="setPlayerGen"] { display: none; } .rr .xs { padding: 4px 6px; }
-  .rr select[data-change="assignTeam"] { grid-column: 2 / 3; } 
+  /* v1.0.1 (QA M4): two tidy lines per player — [seat · name · chips] then [gen · team · ▲▼✕] */
+  .rr { grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr) 100px; grid-template-areas: "n name name chips" ". gen team btns"; row-gap: 5px; padding: 4px 0; border-bottom: 1px solid rgba(232,194,122,.12); }
+  .rr > .seatn { grid-area: n; } .rr > input[data-change="renamePlayer"] { grid-area: name; }
+  .rr > select[data-change="setPlayerGen"] { grid-area: gen; } .rr > select[data-change="assignTeam"] { grid-area: team; }
+  .rr > input[data-change="setChips"] { grid-area: chips; width: 100%; } .rr > .rr-btns { grid-area: btns; }
+  .rr input, .rr select { min-width: 0; width: 100%; padding: 6px 8px; }
+  .rr .xs { padding: 4px 0; width: 30px; min-width: 30px; }
+  /* v1.0.1 (QA M4): every phase tab visible on phones — wrapped pill grid instead of a clipped scroller */
+  .phase-nav { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); overflow: visible; gap: 5px; }
+  .phase-nav button { white-space: normal; line-height: 1.15; padding: 7px 4px; font-size: 12px; min-width: 0; } 
   .lcr-host { grid-template-columns: 1fr; }
   .grid2, .grid3 { grid-template-columns: 1fr; }
   .wr-name { min-width: 100%; }

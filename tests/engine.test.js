@@ -205,11 +205,63 @@ test('Turn order goes around once; Last Call queues 6+ chip holders; final steal
   assert.equal(s.lastcall.done, true); assert.throws(() => E.lastCallAction(s, 'pass'), /finished/);
 });
 
+const chipsAll = s => total(s) + s.bank + ((s.lcr && s.lcr.pot) || 0);
+
 test('Host override allows steal/shield when the digital ledger is short', () => {
   const { s, b, c } = swapGame();
   E.swapAction(s, 'pass'); // a
   E.swapAction(s, 'steal', c, { override: true }); // b has 2
-  assert.equal(E.player(s, b).chips, 0); assert.equal(E.player(s, c).chips, 9);
+  assert.equal(E.player(s, b).chips, 0);
+  assert.equal(E.player(s, c).chips, 8, 'victim receives exactly the 2 chips the thief had (QA M3)');
+});
+
+test('M3 regression: override Steal never creates chips — victim gets exactly what leaves the thief', () => {
+  const { s, a, b, c } = swapGame();
+  const before = chipsAll(s);
+  E.swapAction(s, 'pass'); // a
+  assert.equal(E.player(s, b).chips, 2);
+  E.swapAction(s, 'steal', c, { override: true });
+  const la = s.swap.lastAction;
+  assert.equal(la.r.paid, 2); assert.equal(la.r.shortfall, 1);
+  assert.equal(E.player(s, b).chips, 0); assert.equal(E.player(s, c).chips, 8);
+  assert.equal(chipsAll(s), before, 'total chips (players + bank + pot) conserved');
+  assert.match(s.log[0].msg || s.log[0].text || JSON.stringify(s.log[0]), /1 short/, 'shortfall documented in the log');
+  assert.equal(s.stats.spent[b], 2, 'stats record what was actually paid');
+  // a thief with 0 chips: nothing moves at all
+  const g = swapGame(); E.setChips(g.s, g.a, 0);
+  const b0 = chipsAll(g.s); E.swapAction(g.s, 'steal', g.b, { override: true });
+  assert.equal(E.player(g.s, g.a).chips, 0); assert.equal(E.player(g.s, g.b).chips, 2); assert.equal(chipsAll(g.s), b0);
+  assert.equal(g.s.swap.lastAction.r.shortfall, 3);
+  void a;
+});
+
+test('M3 regression: override Shield never creates chips — bank gets exactly what leaves the player', () => {
+  const { s, a } = swapGame();
+  E.setChips(s, a, 3);
+  const before = chipsAll(s), bank0 = s.bank;
+  E.swapAction(s, 'shield', null, { override: true });
+  assert.equal(E.player(s, a).chips, 0); assert.equal(s.bank, bank0 + 3, 'bank +3, not +5');
+  assert.equal(chipsAll(s), before, 'total chips conserved');
+  assert.equal(E.giftOf(s, a).frozen, true);
+  assert.deepEqual(s.swap.lastAction.r, { paid: 3, shortfall: 2 });
+  assert.match(JSON.stringify(s.log[0]), /2 short/);
+  // normal (non-override) Shield / Steal still cost the full price and conserve chips
+  const g = swapGame(); const t0 = chipsAll(g.s);
+  E.swapAction(g.s, 'shield'); assert.equal(g.s.swap.lastAction.r.paid, 5); assert.equal(chipsAll(g.s), t0);
+  E.swapAction(g.s, 'pass'); E.swapAction(g.s, 'steal', g.d); assert.equal(g.s.swap.lastAction.r.paid, 3); assert.equal(chipsAll(g.s), t0);
+});
+
+test('M3 regression: chip total is conserved across a whole override-heavy Steal & Shield + Last Call', () => {
+  const { s, a, b, c, d } = swapGame();
+  const t0 = chipsAll(s);
+  E.swapAction(s, 'shield', null, { override: true });    // a 8 -> 3
+  E.swapAction(s, 'steal', c, { override: true });        // b 2 -> 0
+  E.swapAction(s, 'shield', null, { override: true });    // c
+  E.swapAction(s, 'steal', b, { override: true });        // d
+  assert.equal(chipsAll(s), t0);
+  if (s.phase === 'lastcall' && E.lastCallActive(s)) { const pid = E.lastCallActive(s); const tgt = [a, b, c, d].find(x => x !== pid && !E.giftOf(s, x).frozen); if (tgt) E.lastCallAction(s, 'steal', tgt, { override: true }); }
+  assert.equal(chipsAll(s), t0);
+  for (const p of s.players) assert.ok(p.chips >= 0);
 });
 
 test('Recap superlatives', () => {
