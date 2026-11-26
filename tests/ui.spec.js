@@ -3,10 +3,10 @@ const { test, expect } = require('@playwright/test');
 const path = require('path');
 const fs = require('fs');
 const SCREENS_ROOT = path.resolve(__dirname, '../../screens');
-// v1.1.1: archived release folders (v1_0_1/, v1_1_0/) stay untouched — regression shots from older tests go here
-const SCREENS = path.join(SCREENS_ROOT, 'v1_1_1', 'regression');
+// v1.1.2: archived release folders (v1_0_1/, v1_1_0/, v1_1_1/) stay untouched — this release's shots go to v1_1_2/
+const SCREENS = path.join(SCREENS_ROOT, 'v1_1_2', 'regression');
 fs.mkdirSync(SCREENS, { recursive: true });
-const SCREENS_111 = path.join(SCREENS_ROOT, 'v1_1_1');
+const SCREENS_111 = path.join(SCREENS_ROOT, 'v1_1_2', 'integrated');
 const D = require('../decks.js');
 
 let problems = [];
@@ -471,12 +471,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-1-1) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-1-2) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-1-1'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-1-1')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-1-2'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-1-2')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -1217,4 +1217,133 @@ test('v1.1.1 integrated screenshots: trivia wager (Question 1 of 10) + revealed,
   await expect(tv.locator('.turn .turn-ctl #dkShield')).toBeVisible();
   await expect(tv.locator('.turn .turn-ctl #dkPass')).toBeVisible();
   await snap('tv-integrated-steal-shield-1280x720.png');
+});
+
+/* ======================= v1.1.2 — never get stuck in an overlay ======================= */
+const SCREENS_112 = path.join(SCREENS_ROOT, 'v1_1_2');
+fs.mkdirSync(SCREENS_112, { recursive: true });
+async function topmost(page, sel) { // the element is visible, inside the stage, and nothing covers its center
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel); if (!el) return 'missing';
+    const r = el.getBoundingClientRect(), st = (el.closest('.tv-stage') || document.body).getBoundingClientRect();
+    if (r.left < st.left - 1 || r.right > st.right + 1 || r.top < st.top - 1 || r.bottom > st.bottom + 1) return 'clipped';
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return hit && (hit === el || el.contains(hit)) ? 'ok' : 'covered by ' + (hit ? hit.className || hit.tagName : 'nothing');
+  }, sel);
+}
+
+test('v1.1.2 TV Rules overlay: big ✕, Close Rules button, backdrop click, 7 card tabs, Esc / R — also with controls hidden (H)', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  await goPhase(tv, 'trivia');
+  const ov = tv.locator('#tvWrap [data-overlay="rules"]');
+  // ✕ closes
+  await tv.locator('#dkRules').click();
+  await expect(ov).toBeVisible();
+  await expect(tv.locator('#ovClose')).toBeVisible();
+  await expect(tv.locator('#ovClose')).toHaveAttribute('aria-label', 'Close rules');
+  await expect(tv.locator('#ovClose')).toHaveText('✕');
+  expect(await topmost(tv, '#ovClose')).toBe('ok');
+  const box = await tv.locator('#ovClose').boundingBox(); expect(box.width).toBeGreaterThanOrEqual(40); expect(box.height).toBeGreaterThanOrEqual(40);
+  await tv.locator('#ovClose').click();
+  await expect(ov).toHaveCount(0);
+  expect((await state(tv)).tv.overlay).toBe(null);
+  // tabs: all 7 cards are clickable right on the TV
+  await tv.locator('#dkRules').click();
+  await expect(ov.locator('.rules-card')).toHaveAttribute('data-card', 'trivia');
+  const tabs = ['overview', 'lcr', 'trivia', 'price', 'truths', 'auction', 'swap'];
+  await expect(tv.locator('.ov-tablist [role="tab"]')).toHaveCount(7);
+  for (const k of tabs) {
+    await tv.locator('#rt-' + k).click();
+    await expect(ov.locator('.rules-card')).toHaveAttribute('data-card', k);
+    await expect(tv.locator('#rt-' + k)).toHaveAttribute('aria-selected', 'true');
+    expect(await topmost(tv, '#rt-' + k), k + ' tab').toBe('ok');
+  }
+  expect(await topmost(tv, '#ovCloseBottom')).toBe('ok');
+  await tv.locator('#rt-overview').click();
+  await tv.waitForTimeout(500); await tv.mouse.move(5, 5);
+  await tv.screenshot({ path: path.join(SCREENS_112, 'tv-rules-overlay-1280x720.png') });
+  // clicking inside the card does NOT close it; the dark backdrop does
+  await ov.locator('.rules-card').click({ position: { x: 30, y: 30 } });
+  await expect(ov).toBeVisible();
+  await ov.click({ position: { x: 12, y: 360 } });
+  await expect(ov).toHaveCount(0);
+  // bottom "Close Rules" button
+  await tv.locator('#dkRules').click(); await tv.locator('#ovCloseBottom').click(); await expect(ov).toHaveCount(0);
+  // keyboard: R toggles, Esc closes
+  await tv.keyboard.press('r'); await expect(ov).toBeVisible();
+  await tv.keyboard.press('Escape'); await expect(ov).toHaveCount(0);
+  await tv.keyboard.press('R'); await expect(ov).toBeVisible();
+  await tv.keyboard.press('R'); await expect(ov).toHaveCount(0);
+  // pure display (H): the ✕ still works
+  await tv.keyboard.press('h');
+  await expect(tv.locator('#tvWrap [data-ctl]')).toHaveCount(0);
+  await tv.keyboard.press('r'); await expect(ov).toBeVisible();
+  expect(await topmost(tv, '#ovClose')).toBe('ok');
+  await tv.locator('#ovClose').click(); await expect(ov).toHaveCount(0);
+  await tv.keyboard.press('h');
+  // the leaderboard overlay gets the same treatment
+  await dispatch(tv, 'setOverlay', 'leaderboard');
+  const lb = tv.locator('#tvWrap [data-overlay="leaderboard"]');
+  await expect(lb).toBeVisible(); expect(await topmost(tv, '#ovClose')).toBe('ok');
+  await tv.locator('#ovClose').click(); await expect(lb).toHaveCount(0);
+  await noOverflow(tv, 'after overlays');
+});
+
+test('v1.1.2 every TV popover / drawer has a ✕ and also closes with Esc and a click outside: ⚙ Gear, Rounds, Timer, Wagers, Guesses, Award, Setup', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  const pop = tv.locator('#tvWrap .tv-pop');
+  async function cycle(open, label) {
+    await open(); await expect(pop, label).toHaveCount(1);
+    await expect(tv.locator('#dkPopClose'), label).toBeVisible(); expect(await topmost(tv, '#dkPopClose'), label).toBe('ok');
+    await tv.locator('#dkPopClose').click(); await expect(pop, label + ' ✕').toHaveCount(0);
+    await open(); await tv.keyboard.press('Escape'); await expect(pop, label + ' Esc').toHaveCount(0);
+    await open(); await tv.locator('#tvWrap .tv-foot').click({ position: { x: 20, y: 10 } }); await expect(pop, label + ' click outside').toHaveCount(0);
+  }
+  await goPhase(tv, 'lcr');
+  await cycle(() => tv.locator('#dkGear').click(), 'gear');
+  await cycle(() => tv.locator('#dkRound').click(), 'rounds');
+  await cycle(() => tv.locator('#dkTimeBtn').click(), 'timer');
+  await cycle(() => tv.locator('#dkAward').click(), 'award');
+  await goPhase(tv, 'trivia'); await tv.locator('#dkPrimary').click();
+  await cycle(() => tv.locator('#dkWagers').click(), 'wagers');
+  await goPhase(tv, 'price'); await tv.locator('#dkPrimary').click();
+  await cycle(() => tv.locator('#dkGuesses').click(), 'guesses');
+  // a click outside a popover still does its own job (e.g. Next →)
+  await tv.locator('#dkGuesses').click(); const before = (await state(tv)).price.currentId;
+  await tv.locator('#dkNext').click(); await expect(pop).toHaveCount(0);
+  await expect.poll(async () => (await state(tv)).price.currentId).not.toBe(before);
+  // Setup drawer
+  const dr = tv.locator('#tvDrawer');
+  const openDrawer = async () => { await openGear(tv); await tv.locator('#dkSetup').click(); await expect(dr).toBeVisible(); };
+  await openDrawer(); await expect(tv.locator('#dkDrawerClose')).toBeVisible(); await tv.locator('#dkDrawerClose').click(); await expect(dr).toBeHidden();
+  await openDrawer(); await tv.keyboard.press('Escape'); await expect(dr).toBeHidden();
+  await openDrawer(); await tv.mouse.click(40, 360); await expect(dr).toBeHidden();
+  // typing inside the drawer doesn't close it
+  await openDrawer(); await tv.locator('#tvDrawer #quickAdd').click(); await tv.locator('#tvDrawer #quickAdd').fill('Aunt Bea (grand)'); await expect(dr).toBeVisible();
+  await tv.locator('#dkDrawerClose').click(); await expect(dr).toBeHidden();
+});
+
+test('v1.1.2 Host Rules modal has a ✕ (and backdrop / Esc), Presentation Mode Rules overlay has a ✕', async ({ context }) => {
+  const host = await openHost(context);
+  await setupSample(host);
+  await host.locator('body').press('r');
+  await expect(host.locator('.rules-modal')).toBeVisible();
+  await expect(host.locator('#rulesX')).toBeVisible(); await expect(host.locator('#rulesX')).toHaveAttribute('aria-label', 'Close rules');
+  expect(await topmost(host, '#rulesX')).toBe('ok');
+  await host.locator('#rulesX').click(); await expect(host.locator('.rules-modal')).toHaveCount(0);
+  expect((await state(host)).tv.overlay).toBe(null);
+  await host.locator('body').press('r'); await host.locator('.modal-back').click({ position: { x: 5, y: 5 } }); await expect(host.locator('.rules-modal')).toHaveCount(0);
+  await host.locator('body').press('r'); await host.locator('body').press('Escape'); await expect(host.locator('.rules-modal')).toHaveCount(0);
+  // Presentation Mode
+  await host.locator('body').press('p');
+  await host.locator('#presentStage #dkRules').click();
+  await expect(host.locator('#presentStage [data-overlay="rules"]')).toBeVisible();
+  expect(await topmost(host, '#presentStage #ovClose')).toBe('ok');
+  await host.locator('#presentStage #ovClose').click();
+  await expect(host.locator('#presentStage [data-overlay="rules"]')).toHaveCount(0);
+  await host.locator('#presentStage #dkRules').click();
+  await host.locator('body').press('Escape');
+  await expect(host.locator('#presentStage [data-overlay="rules"]')).toHaveCount(0);
 });

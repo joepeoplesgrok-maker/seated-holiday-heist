@@ -1,6 +1,6 @@
 # The Seated Holiday Heist 🎄
 
-**Version 1.1.1**
+**Version 1.1.2**
 
 An offline-first PWA for running a family Christmas gift exchange. The game master runs it from a laptop or phone, and a TV shows the big screen. Dice, chips, whiteboards and gifts all stay physical. The app keeps the round, a huge timer, the questions and clues, an optional chip ledger, the gift board and the rules.
 
@@ -12,7 +12,7 @@ python3 -m http.server 8080      # from this folder
 # open http://localhost:8080/            (host controls)
 # click "Launch TV Display" → opens ?view=tv; drag it onto the TV and full-screen it (F11)
 ```
-Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-1-1`). You can also install it as an app.
+Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-1-2`). You can also install it as an app.
 
 **Single screen?** Click **TV Mode (Single Screen)** on the host, or open `?view=tv`. The controls are part of the presentation itself, so there is no separate control bar:
 - **Top left:** a round pill next to the title. Click it to jump to any round.
@@ -40,7 +40,7 @@ Shortcuts are ignored while you're typing in a field.
 | `Enter` | Primary step: Show Question → Reveal Answer (Trivia), Reveal (Price), Set (in the time box) |
 | `H` | Hide / show the on-screen controls (pure display) |
 | `R` | Rules Card for this round |
-| `Esc` | Close the popover, drawer or overlay |
+| `Esc` | Close the popover, drawer or overlay (or click ✕ / outside it) |
 
 Timer: click **⏱ Set**, type `75`, `1:15` or `2m`, and press Enter or Set. Use Start/Pause, Reset, +15s and −10s, or the 30/45/60/90 presets.
 
@@ -92,6 +92,10 @@ npx playwright test                        # UI: sync/no-leak, timer, rules card
 ```
 
 ## Changelog
+- **v1.1.2**: You can't get stuck in an overlay any more.
+  - The TV Rules card has a big **✕** in its top-right corner, a **Close Rules** button next to the 7 rule-card tabs (Overview, Holiday Dice, Trivia, Price Is Right, Two Truths, Blind Auction, Steal & Shield), and closes when you click the dark backdrop. `Esc` and `R` still work. This also works with the controls hidden (`H`) and in Presentation Mode. The leaderboard overlay works the same way.
+  - Every TV popover (⚙, rounds, timer, wagers, guesses, labels, award, steal) and the Setup drawer has a ✕ and closes on `Esc` or a click outside. The Host Rules modal also has a ✕.
+  - The service worker cache is `holiday-heist-v1-1-2`.
 - **v1.1.1**: Integrated single-screen controls and round lengths.
   - The bottom control bar is gone. Controls are now part of the presentation: a round pill, Rules + ⚙ + timer pills beside a clickable timer ring, a centered action strip for each round, pot buttons on the dice Center Pot, and STEAL/SHIELD/PASS inside the active player's card. Everything else is in a ⚙ slide-over. `H` gives a pure display.
   - Configurable round lengths (`settings.triviaTotal` / `settings.priceTotal`, 1–150 or no limit), with "Question X of N" / "Item X of N", a last-in-round flag, a Round Complete banner, and Play 1 More.

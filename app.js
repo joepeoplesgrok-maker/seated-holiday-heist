@@ -318,7 +318,9 @@
   function sceneHTML(key) { return '<div class="scene scene-' + key + '" data-scene="' + key + '" aria-hidden="true">' + sceneSVG(key) + '</div><div class="scene-scrim" aria-hidden="true"></div>'; }
 
   // C = integrated single-screen controls (v1.1.1) from ctlFor(); null on the Host preview / hidden-controls TV
-  function renderTV(v, C) {
+  // live = an interactive TV surface (?view=tv or Presentation Mode) — overlays get ✕ / tabs / backdrop-close
+  // even when the on-screen controls are hidden (C === null). The Host's small preview passes neither.
+  function renderTV(v, C, live) {
     var meta = PHASE_META[v.phase] || PHASE_META.welcome;
     var h = '<div class="tv-stage phase-' + v.phase + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl' : '') + '">';
     if (v.settings.scenes !== false) h += sceneHTML(sceneFor(v));
@@ -329,13 +331,25 @@
     if (C && C.strip && !C.used) body = body.replace(/<\/section>\s*$/, actStrip(C.strip) + '</section>');
     h += '<main class="tv-main">' + body + '</main>';
     h += '<footer class="tv-foot"><div class="tip">' + (FOOT_TIP[v.phase] || '') + '</div>' + tvLedger(v) + '</footer>';
-    if (v.tv.overlay === 'rules') h += '<div class="tv-overlay rules-ov" data-overlay="rules">' + rulesCardHTML(v.tv.ruleCard || 'overview', true) + '</div>';
-    if (v.tv.overlay === 'leaderboard') h += '<div class="tv-overlay" data-overlay="leaderboard">' + leaderboardHTML(v) + '</div>';
+    if (v.tv.overlay === 'rules') h += live ? liveOverlay('rules', rulesCardHTML(v.tv.ruleCard || 'overview', true), ruleTabsHTML(v.tv.ruleCard || 'overview'), 'Close Rules') : '<div class="tv-overlay rules-ov" data-overlay="rules">' + rulesCardHTML(v.tv.ruleCard || 'overview', true) + '</div>';
+    if (v.tv.overlay === 'leaderboard') h += live ? liveOverlay('leaderboard', leaderboardHTML(v), '', 'Close Leaderboard') : '<div class="tv-overlay" data-overlay="leaderboard">' + leaderboardHTML(v) + '</div>';
     h += '<div class="timesup" data-timesup hidden><span>Time\'s Up!</span></div>';
     if (C && C.layer) h += C.layer;
     return h + '</div>';
   }
   function ctlStrip(C) { if (!C || !C.strip) return ''; C.used = true; return actStrip(C.strip); }
+  // v1.1.2: every TV overlay has a big ✕, a Close button, backdrop-click and Esc to dismiss
+  function liveOverlay(kind, card, tabs, closeLabel) {
+    var lbl = kind === 'rules' ? 'Close rules' : 'Close leaderboard';
+    return '<div class="tv-overlay ov-live' + (kind === 'rules' ? ' rules-ov' : '') + '" data-overlay="' + kind + '" data-ui="tvCloseOverlay" role="dialog" aria-modal="true" aria-label="' + (kind === 'rules' ? 'Rules Card' : 'Leaderboard') + '">' +
+      '<div class="ov-box" data-ui="noop">' +
+      '<button class="ov-x" data-ui="tvCloseOverlay" id="ovClose" aria-label="' + lbl + '" title="' + lbl + ' (Esc)">✕</button>' + card +
+      '<div class="ov-tabs tvc">' + tabs + '<button class="gold" data-ui="tvCloseOverlay" id="ovCloseBottom" aria-label="' + lbl + '">' + closeLabel + ' <kbd>Esc</kbd></button></div>' +
+      '</div></div>';
+  }
+  function ruleTabsHTML(cur) {
+    return '<span class="ov-tablist" role="tablist" aria-label="Rules cards">' + RULE_TABS.map(function (t) { return '<button role="tab" aria-selected="' + (cur === t[0]) + '" class="' + (cur === t[0] ? 'on' : '') + '" data-act="showRules" data-args=\'["' + t[0] + '"]\' id="rt-' + t[0] + '">' + esc(t[1]) + '</button>'; }).join('') + '</span>';
+  }
   function actStrip(inner) { return '<div class="tv-actions tvc" data-ctl>' + inner + '</div>'; }
   function leaderboardHTML(v) {
     var ps = v.players.slice().sort(function (a, b) { return b.chips - a.chips; });
@@ -604,7 +618,7 @@
   function tvRenderStage() {
     var v = store.publicView(), prevFlash = lastView && lastView.flash ? lastView.flash.id : null;
     lastView = v;
-    tvWrapEl.innerHTML = renderTV(v, ctlFor(S(), 'tv'));
+    tvWrapEl.innerHTML = renderTV(v, ctlFor(S(), 'tv'), true);
     fitTV(tvWrapEl);
     paintTimer(tvWrapEl, v.timer);
     if (v.flash && v.flash.id !== prevFlash && prevFlash !== null) toast(tvWrapEl.querySelector('.tv-stage'), v.flash);
@@ -845,7 +859,7 @@
     return h + '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next turn = pass (→)">Next →</button>';
   }
   function popHTML(s, pop) {
-    var h = '<div class="pop-head"><b>' + ({ wagers: 'Team wagers &amp; scoring', guesses: 'Whiteboard price guesses', labels: 'Story labels (shown on TV)', award: 'Award the Center Pot', steal: 'Steal a gift (3 chips → victim)' }[pop] || '') + '</b><button data-ui="tvPop" data-pop="" class="xs" aria-label="Close">✕</button></div>';
+    var h = popHead(({ wagers: 'Team wagers &amp; scoring', guesses: 'Whiteboard price guesses', labels: 'Story labels (shown on TV)', award: 'Award the Center Pot', steal: 'Steal a gift (3 chips → victim)' }[pop] || ''));
     if (pop === 'wagers') {
       var key = E.roundKey(s), scoring = s.phase !== 'truths';
       if (!s.teams.length) return h + '<p class="muted">No teams yet — open Setup.</p>';
@@ -899,7 +913,7 @@
     C.layer = (tvui.pop ? '<div class="tv-pop tvc pop-' + tvui.pop + '" data-pop="' + tvui.pop + '" data-ctl>' + (tvui.pop === 'gear' ? gearHTML(s, mode) : tvui.pop === 'rounds' ? roundsHTML(s) : tvui.pop === 'timer' ? timerPopHTML(s) : popHTML(s, tvui.pop)) + '</div>' : '') + restore;
     return C;
   }
-  function popHead(title) { return '<div class="pop-head"><b>' + title + '</b><button data-ui="tvPop" data-pop="" class="xs" aria-label="Close" id="dkPopClose">✕</button></div>'; }
+  function popHead(title) { return '<div class="pop-head"><b>' + title + '</b><button data-ui="tvPop" data-pop="" class="pop-x" aria-label="Close" title="Close (Esc)" id="dkPopClose">✕</button></div>'; }
   function roundsHTML(s) {
     return popHead('Jump to a round') + '<div class="pop-list rounds-list">' + PHASE_NAV.map(function (p) { return btn(p[1], 'setPhase', [p[0]], p[0] === s.phase ? 'on' : '', ' id="go-' + p[0] + '"'); }).join('') + '</div>';
   }
@@ -928,7 +942,7 @@
   function restoreHTML() { return ui.dockHidden ? '<button data-ui="dockToggle" class="gm-handle dock-toggle" id="dkToggle" title="Show on-screen controls (H)" aria-expanded="false">⚙ Controls</button>' : ''; }
 
   function drawerHTML(s) {
-    return '<div class="drawer-head"><b>Setup · Players, Teams &amp; Gifts</b><button data-ui="tvDrawer" id="dkDrawerClose" aria-label="Close setup">Close ✕</button></div><div class="drawer-body panel">' + PANELS.lobby(s) + '</div>';
+    return '<div class="drawer-head"><b>Setup · Players, Teams &amp; Gifts</b><button data-ui="tvDrawer" id="dkDrawerClose" class="drawer-x" aria-label="Close setup" title="Close (Esc)">Close ✕</button></div><div class="drawer-body panel">' + PANELS.lobby(s) + '</div>';
   }
   function tvStep(dir) {
     var s = S(), p = s.phase;
@@ -968,11 +982,13 @@
     if (k === 'h' || k === 'H') { ev.preventDefault(); UI.dockToggle(); return true; }
     if ((k === 'r' || k === 'R') && IS_TV) { ev.preventDefault(); UI.tvRules(); return true; }
     if (k === 'Escape' && (tvui.pop || tvui.drawer)) { tvui.pop = null; tvui.drawer = false; render(); return true; }
-    if (k === 'Escape' && IS_TV && S().tv.overlay) { act('setOverlay', null); return true; }
+    if (k === 'Escape' && (IS_TV || !ui.rulesOpen) && S().tv.overlay) { act('setOverlay', null); return true; }
     return false;
   }
   var TV_UI = {
     dockToggle: function () { ui.dockHidden = !ui.dockHidden; ui.gmCollapsed = ui.dockHidden; tvui.pop = null; render(); },
+    tvCloseOverlay: function () { tvui.pop = null; if (ui.rulesOpen) ui.rulesOpen = false; act('setOverlay', null); },
+    noop: function () {},
     tvTimerToggle: function () { act(S().timer.running ? 'timerPause' : 'timerStart'); },
     tvPop: function (el) { var p = el.getAttribute('data-pop'); tvui.pop = !p || tvui.pop === p ? null : p; tvui.popPhase = S().phase; render(); },
     tvDrawer: function () { tvui.drawer = !tvui.drawer; if (tvui.drawer) tvui.pop = null; render(); },
@@ -998,7 +1014,7 @@
       act('autoAssignLeftovers');
     },
     tvAward: function (el) { if (act('lcrAwardPot', el.getAttribute('data-pid'))) { tvui.pop = null; render(); } },
-    tvRules: function () { var s = S(); if (s.tv.overlay === 'rules') act('setOverlay', null); else act('showRules', E.defaultRuleCard(s.phase)); },
+    tvRules: function () { var s = S(); tvui.pop = null; tvui.drawer = false; if (s.tv.overlay === 'rules') act('setOverlay', null); else act('showRules', E.defaultRuleCard(s.phase)); },
     tvNewGame: function () { if (window.confirm('Start a brand-new game? (You can Undo once.)')) { store.reset(); showToast('New game'); } }
   };
 
@@ -1012,7 +1028,7 @@
     return el.id && /INPUT|TEXTAREA|SELECT/.test(el.tagName) ? '#' + el.id : null;
   }
   function refreshPreview() {
-    if (ui.present) { var ps = document.getElementById('presentStage'); if (ps) { ps.innerHTML = renderTV(store.publicView(), ctlFor(S(), 'present')); fitTV(ps); } }
+    if (ui.present) { var ps = document.getElementById('presentStage'); if (ps) { ps.innerHTML = renderTV(store.publicView(), ctlFor(S(), 'present'), true); fitTV(ps); } }
     else { var pv = document.getElementById('tvPreview'); if (pv) { pv.innerHTML = renderTV(store.publicView()); fitTV(pv); } }
     paintTimer(document, S().timer);
   }
@@ -1115,7 +1131,7 @@
   }
   function rulesModal(s) {
     var key = ui.rulesCard;
-    return '<div class="modal-back" data-ui="closeRules"></div><div class="modal rules-modal" role="dialog" aria-label="Rules Cards"><div class="rm-tabs">' +
+    return '<div class="modal-back" data-ui="closeRules"></div><div class="modal rules-modal" role="dialog" aria-modal="true" aria-label="Rules Cards"><button class="modal-x" data-ui="closeRules" id="rulesX" aria-label="Close rules" title="Close (Esc)">✕</button><div class="rm-tabs">' +
       RULE_TABS.map(function (t) { return '<button data-ui="rulesCard" data-card="' + t[0] + '" class="' + (key === t[0] ? 'on' : '') + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>' +
       rulesCardHTML(key, false) +
       '<div class="rm-foot"><span class="muted">' + (s.tv.overlay === 'rules' && s.tv.ruleCard === key ? 'Showing on the TV now.' : 'Not on TV.') + ' Round &amp; timer keep running.</span>' +
@@ -1452,7 +1468,16 @@
     document.addEventListener('focusout', function (ev) { var el = ev.target; if (el && el.hasAttribute && el.hasAttribute('data-live')) liveFlush(el); }, true);
     document.addEventListener('keydown', function () { SFX.unlock(); }, { capture: true });
     document.addEventListener('click', function (ev) {
-      var el = ev.target.closest('[data-act],[data-ui]'); if (!el || el.disabled) return;
+      var el = ev.target.closest('[data-act],[data-ui]');
+      // v1.1.2: a click anywhere outside an open popover / Setup drawer dismisses it (the click still does its job)
+      var dismissed = false;
+      if ((IS_TV || ui.present) && ev.target.closest) {
+        if (tvui.pop && !ev.target.closest('.tv-pop,[data-ui="tvPop"]' + (tvui.pop === 'timer' ? ',#dkStart,#dkPause,#dkPlus,#dkReset,#dkRing' : ''))) { tvui.pop = null; dismissed = true; }
+        if (tvui.drawer && !ev.target.closest('#tvDrawer,[data-ui="tvDrawer"]')) { tvui.drawer = false; dismissed = true; }
+      }
+      if (dismissed && (!el || el.disabled)) { render(); return; }
+      if (dismissed) setTimeout(function () { if (!ui.pendingRender) render(); }, 0);
+      if (!el || el.disabled) return;
       if (el.hasAttribute('data-ui')) { var fn = UI[el.getAttribute('data-ui')]; if (fn) { ev.preventDefault(); fn(el); } return; }
       var a = el.getAttribute('data-args'); var list = a ? JSON.parse(a) : [];
       if (el.getAttribute('data-act') === 'swapAction' || el.getAttribute('data-act') === 'lastCallAction') { if (list[2]) list[2].override = ui.override; }
