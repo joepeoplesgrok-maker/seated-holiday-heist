@@ -79,7 +79,8 @@
       ['2', 'Pass a chip <b>RIGHT</b>'],
       ['3', 'Put a chip in the <b>CENTER POT</b>'],
       ['4·5·6', '<b>KEEP</b> your chips'],
-      ['★', '<b>3 quick rounds.</b> The last person holding chips wins the <b>entire Center Pot</b>.']
+      ['×3', 'Each player <b>rolls 3 times</b>, then passes the dice to the next seat.'],
+      ['★', '<b>3 quick rounds</b> — once around the circle each. The last person holding chips wins the <b>entire Center Pot</b>.']
     ] },
     trivia: { kicker: 'Level 2 · Round A', title: 'Christmas Trivia', icon: 'ornament', items: [
       ['ERA', 'Final-Jeopardy style: first you see only the <b>era &amp; category</b> — 1950s–70s classics, holiday movies or modern hits.'],
@@ -172,7 +173,7 @@
   var FOOT_TIP = {
     welcome: 'Everyone starts with 5 chips · Stay seated — runners handle dice, chips &amp; gifts',
     lobby: 'Find your seat · Teams pair up across generations for Level 2',
-    lcr: '1 = Left · 2 = Right · 3 = Center Pot · 4–6 = Keep · last one holding chips wins the pot',
+    lcr: '3 rolls each, then pass the dice · 1 = Left · 2 = Right · 3 = Center Pot · 4–6 = Keep · last one holding chips wins the pot',
     trivia: 'See the era &amp; category · lock in a 1–5 chip wager · then the question · whiteboard answers · right = double',
     price: 'Original US retail price · closest WITHOUT going over wins · over = BUST',
     truths: 'Two truths, one made-up memory · fool the room to double your wager',
@@ -333,9 +334,19 @@
     h += '<footer class="tv-foot"><div class="tip">' + (FOOT_TIP[v.phase] || '') + '</div>' + tvLedger(v) + '</footer>';
     if (v.tv.overlay === 'rules') h += live ? liveOverlay('rules', rulesCardHTML(v.tv.ruleCard || 'overview', true), ruleTabsHTML(v.tv.ruleCard || 'overview'), 'Close Rules') : '<div class="tv-overlay rules-ov" data-overlay="rules">' + rulesCardHTML(v.tv.ruleCard || 'overview', true) + '</div>';
     if (v.tv.overlay === 'leaderboard') h += live ? liveOverlay('leaderboard', leaderboardHTML(v), '', 'Close Leaderboard') : '<div class="tv-overlay" data-overlay="leaderboard">' + leaderboardHTML(v) + '</div>';
-    h += '<div class="timesup" data-timesup hidden><span>Time\'s Up!</span></div>';
+    h += '<div class="timesup" data-timesup hidden><div class="tu-box"><span>Time\'s Up!</span><button class="tu-x"' + (live ? ' id="tuClose"' : '') + ' data-ui="timesUpDismiss" aria-label="Dismiss time\'s up" title="Dismiss (Esc)">✕</button></div></div>';
     if (C && C.layer) h += C.layer;
     return h + '</div>';
+  }
+  // v1.1.3 Holiday Dice roll progress: "Roll 2 of 3" + 3 pips, and the label of the primary button
+  function rollPips(r, n) { var h = '<span class="roll-pips" aria-hidden="true">'; for (var i = 1; i <= n; i++) h += '<i class="' + (i < r ? 'done' : i === r ? 'cur' : '') + '"></i>'; return h + '</span>'; }
+  function rollBadge(r, n, cls) { return '<span class="roll-badge' + (cls ? ' ' + cls : '') + '" data-roll="' + r + '">Roll ' + r + ' of ' + n + rollPips(r, n) + '</span>'; }
+  function lcrStepLabel(s) {
+    var L = s.lcr, r = L.rollInTurn || 1, n = E.LCR_ROLLS;
+    if (r < n && (L.inPlay[L.rollerId] || 0) > 0) return 'Next Roll (' + (r + 1) + '/' + n + ') →';
+    var nx = E.lcrNextInfo(s);
+    if (nx.wrapped) return L.round < 3 ? 'Next Player → Round ' + (L.round + 1) : 'Finish Round 3 →';
+    return 'Next Player →';
   }
   function ctlStrip(C) { if (!C || !C.strip) return ''; C.used = true; return actStrip(C.strip); }
   // v1.1.2: every TV overlay has a big ✕, a Close button, backdrop-click and Esc to dismiss
@@ -425,7 +436,8 @@
       }
       h += '</div><div class="pot' + (C ? ' tvc pot-ctl' : '') + '">' + (C ? C.potMinus : '') + '<div class="pot-label">Center Pot</div><div class="pot-num" data-pot>' + L.pot + '</div><div class="pot-sub">chips</div>' + (C ? C.potPlus : '') + '</div>';
       if (L.done) h += '<div class="rolling">All 3 rounds complete!</div>';
-      else if (roller) h += '<div class="rolling">Now rolling: <b>' + esc(roller.name) + '</b><span>' + plural(L.dice, 'die').replace('dies', 'dice') + '</span></div>';
+      else if (L.circleDone) h += '<div class="rolling round-up" data-lcr-complete>Round ' + L.round + ' of 3 complete!<span>Award the Center Pot to the last chip holder</span></div>';
+      else if (roller) h += '<div class="rolling">Now rolling: <b>' + esc(roller.name) + '</b><span class="roll-line">' + rollBadge(L.rollInTurn || 1, L.rolls || 3, 'big') + '<small>' + plural(L.dice, 'die').replace('dies', 'dice') + '</small></span></div>';
       if (L.lastRoll) { var lr = byId(v.players, L.lastRoll.pid); h += '<div class="lastroll">' + esc(lr ? lr.name : '') + ' rolled ' + L.lastRoll.faces.map(function (f) { return '<i class="pip">' + f + '</i>'; }).join('') + '</div>'; }
       if (C) { h += actStrip(C.strip); C.used = true; }
       h += '</div><div class="circle' + (v.players.length > 12 ? ' many' : '') + '">';
@@ -433,7 +445,8 @@
       v.players.forEach(function (p, i) {
         var a = (i / Math.max(1, n)) * Math.PI * 2 - Math.PI / 2, x = 50 + 40 * Math.cos(a), y = 50 + 43 * Math.sin(a);
         var inp = L.inPlay[p.id] || 0;
-        h += '<div class="seat' + (p.id === L.rollerId ? ' rolling-now' : '') + (inp === 0 ? ' out' : '') + '" style="left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%"><b>' + esc(p.name) + '</b><span>' + inp + ' in front</span></div>';
+        var now = p.id === L.rollerId && !L.done;
+        h += '<div class="seat' + (now ? ' rolling-now' : '') + (inp === 0 ? ' out' : '') + '" style="left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%"' + (C && !L.done ? ' data-act="lcrSetRoller" data-args="' + args([p.id]) + '" role="button" tabindex="0" title="Make ' + esc(p.name) + ' the roller (Roll 1 of 3)"' : '') + '><b>' + esc(p.name) + '</b><span>' + inp + ' in front</span>' + (now && !L.circleDone ? '<em class="seat-roll" data-seat-roll>' + (L.rollInTurn || 1) + '/' + (L.rolls || 3) + rollPips(L.rollInTurn || 1, L.rolls || 3) + '</em>' : '') + '</div>';
       });
       if (L.winners.length) h += '<div class="circle-center">' + L.winners.map(function (w) { var p = byId(v.players, w.pid); return '<div>R' + w.round + ' · <b>' + esc(p ? p.name : '?') + '</b> +' + w.pot + '</div>'; }).join('') + '</div>';
       return h + '</div></section>';
@@ -563,7 +576,7 @@
       fg.setAttribute('stroke-dashoffset', String(100 - frac * 100));
     }
     var tu = root.querySelectorAll('[data-timesup]');
-    for (var k = 0; k < tu.length; k++) { if (st.expired) tu[k].removeAttribute('hidden'); else tu[k].setAttribute('hidden', ''); }
+    for (var k = 0; k < tu.length; k++) { if (st.timesUp) { if (tu[k].hasAttribute('hidden')) tu[k].removeAttribute('hidden'); } else if (!tu[k].hasAttribute('hidden')) tu[k].setAttribute('hidden', ''); }
   }
 
   // Auto-fit: if a long question/answer/source would spill past the TV content area, gently zoom the
@@ -798,7 +811,7 @@
       for (var r = 1; r <= 3; r++) h += r === L.round ? segBtn('Round ' + r, true, 'disabled') : btn('Round ' + r, 'lcrSetRound', [r], 'seg-b');
       h += '</span><span class="dk-k">Pot <b data-dk-pot>' + L.pot + '</b></span>' + btn('−1', 'lcrAddPot', [-1], '', ' id="dkPotMinus"') + btn('+1', 'lcrAddPot', [1], '', ' id="dkPot1"') + btn('+3', 'lcrAddPot', [3], '', ' id="dkPot3"');
       var roller = E.player(s, L.rollerId);
-      h += '<span class="dk-k">Rolling: <b>' + esc(roller ? roller.name : '—') + '</b></span>' + btn('Next Roller →', 'lcrNextRoller', null, '', ' id="dkNextRoller"' + (L.done ? ' disabled' : ''));
+      h += '<span class="dk-k">Rolling: <b>' + esc(roller ? roller.name : '—') + '</b> · Roll ' + (L.rollInTurn || 1) + ' of 3</span>' + btn('← Prev', 'lcrRollBack', null, '', ' id="dkLcrPrev"') + btn(L.circleDone ? 'Round complete' : lcrStepLabel(s), 'lcrRollStep', null, '', ' id="dkNextRoll"' + (L.done || L.circleDone ? ' disabled' : '')) + btn('Skip Player', 'lcrNextRoller', null, '', ' id="dkNextRoller"' + (L.done || L.circleDone ? ' disabled' : ''));
       h += L.done ? btn('Next Round: Trivia →', 'setPhase', ['trivia'], 'gold') : popBtn('Award Pot to Winner', 'award', 'gold', 'dkAward');
       return h;
     },
@@ -906,7 +919,11 @@
       var L = s.lcr, roller = E.player(s, L.rollerId);
       C.potMinus = '<div class="pot-btns l">' + btn('−1', 'lcrAddPot', [-1], '', ' id="dkPotMinus" aria-label="Pot minus 1"') + '</div>';
       C.potPlus = '<div class="pot-btns r">' + btn('+1', 'lcrAddPot', [1], '', ' id="dkPot1" aria-label="Pot plus 1"') + btn('+3', 'lcrAddPot', [3], '', ' id="dkPot3" aria-label="Pot plus 3"') + '</div>';
-      C.strip = L.done ? btn('Next Round: Trivia →', 'setPhase', ['trivia'], 'gold big') : btn('Next Roller →', 'lcrNextRoller', null, '', ' id="dkNextRoller"' + (roller ? '' : ' disabled')) + popBtn('Award Pot', 'award', 'gold', 'dkAward');
+      C.strip = L.done ? btn('Next Round: Trivia →', 'setPhase', ['trivia'], 'gold big') :
+        btn('← Prev', 'lcrRollBack', null, '', ' id="dkLcrPrev" title="Previous roll (←)"') +
+        (L.circleDone ? popBtn('Award the Center Pot', 'award', 'gold big', 'dkAward') :
+          btn(lcrStepLabel(s), 'lcrRollStep', null, 'gold big', ' id="dkNextRoll" title="Next roll (→ / Enter)"' + (roller ? '' : ' disabled')) +
+          btn('Skip Player', 'lcrNextRoller', null, 'subtle', ' id="dkNextRoller" title="Pass the dice now (Roll 1 of 3 for the next player)"' + (roller ? '' : ' disabled')) + popBtn('Award Pot', 'award', '', 'dkAward'));
     } else if (s.phase === 'swap' || s.phase === 'lastcall') C.strip = turnDock(s, s.phase === 'lastcall');
     else C.strip = (DOCK[s.phase] || DOCK.welcome)(s);
     var restore = '';
@@ -951,7 +968,7 @@
     if (p === 'truths') return act('truthsStep', dir);
     if (p === 'auction') return act('auctionStep', dir);
     if (p === 'swap' || p === 'lastcall') return act('turnStep', dir);
-    if (p === 'lcr' && dir > 0) return act('lcrNextRoller');
+    if (p === 'lcr') { if (s.lcr.done || s.lcr.circleDone && dir > 0) return; return act(dir < 0 ? 'lcrRollBack' : 'lcrRollStep'); }
   }
   function showQuestion() { if (act('triviaShowQuestion') && !S().timer.running) act('timerSet', 45, 'Confer & Write'); }
   function tvPrimary() {
@@ -969,6 +986,11 @@
       if (!s.price.currentId || s.price.revealed) return tvStep(1);
       return act('priceReveal');
     }
+    if (s.phase === 'lcr') {
+      if (s.lcr.done) return act('setPhase', 'trivia');
+      if (s.lcr.circleDone) { tvui.pop = 'award'; return render(); }
+      return act('lcrRollStep');
+    }
   }
   // Keyboard on the TV (and in Presentation Mode). Ignored while typing in a field.
   function tvKey(ev) {
@@ -981,11 +1003,14 @@
     if (k === 'Enter') { ev.preventDefault(); tvPrimary(); return true; }
     if (k === 'h' || k === 'H') { ev.preventDefault(); UI.dockToggle(); return true; }
     if ((k === 'r' || k === 'R') && IS_TV) { ev.preventDefault(); UI.tvRules(); return true; }
+    if (k === 'Escape' && timesUpNow()) { act('timerDismiss'); return true; }
     if (k === 'Escape' && (tvui.pop || tvui.drawer)) { tvui.pop = null; tvui.drawer = false; render(); return true; }
     if (k === 'Escape' && (IS_TV || !ui.rulesOpen) && S().tv.overlay) { act('setOverlay', null); return true; }
     return false;
   }
+  function timesUpNow() { var s = S(); return !!(s && s.timer && E.timerState(s.timer, Date.now()).timesUp); }
   var TV_UI = {
+    timesUpDismiss: function () { act('timerDismiss'); paintTimer(document, S().timer); },
     dockToggle: function () { ui.dockHidden = !ui.dockHidden; ui.gmCollapsed = ui.dockHidden; tvui.pop = null; render(); },
     tvCloseOverlay: function () { tvui.pop = null; if (ui.rulesOpen) ui.rulesOpen = false; act('setOverlay', null); },
     noop: function () {},
@@ -1104,7 +1129,7 @@
   function timerDock(s) {
     var pre = PRESETS[s.phase] || PRESETS.welcome;
     return '<section class="panel timer-dock"><div class="td-read" data-timer><div class="t-num" data-tnum>0:00</div><div class="t-label" data-tlabel></div><svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg></div>' +
-      '<div class="td-ctrl"><div class="row">' +
+      '<div class="td-ctrl"><div class="td-up" data-timesup hidden role="alert"><b>TIME\'S UP!</b><button class="tu-x" id="tuCloseHost" data-ui="timesUpDismiss" aria-label="Dismiss time\'s up" title="Dismiss (Esc)">✕</button></div><div class="row">' +
       (s.timer.running ? btn('Pause', 'timerPause', null, 'big', ' id="tPause"') : btn('Start', 'timerStart', null, 'big go', ' id="tStart"')) +
       btn('Reset', 'timerReset', null, '', ' id="tReset"') + btn('+15s', 'timerAdd', [15], '', ' id="tPlus"') + btn('−10s', 'timerAdd', [-10], '', ' id="tMinus"') +
       '<span class="custom"><input type="number" min="1" max="3600" id="tCustom" placeholder="sec" aria-label="Custom seconds"><button data-ui="customTimer">Set</button></span></div>' +
@@ -1229,8 +1254,10 @@
       if (roller && !L.done) {
         h += '<p>' + esc(roller.name) + ' has <b>' + (L.inPlay[roller.id] || 0) + '</b> in front → rolls <b>' + nd + '</b> ' + (nd === 1 ? 'die' : 'dice') + '. Tap each die result (optional — or just use the ledger):</p><div class="dice-in">';
         for (var d = 0; d < nd; d++) { h += '<div class="die-pick">'; for (var f = 1; f <= 6; f++) h += '<button data-ui="die" data-d="' + d + '" data-f="' + f + '" class="' + (ui.dice[d] === f ? 'on' : '') + '">' + f + '</button>'; h += '</div>'; }
-        h += '</div><div class="row"><button data-ui="applyRoll" class="gold" ' + (nd ? '' : 'disabled') + '>Apply roll</button>' + btn('Skip / next roller', 'lcrSetRoller', [s.players[(E.seatIndex(s, roller.id) + 1) % s.players.length].id]) + '</div>';
+        h += '</div><div class="row"><button data-ui="applyRoll" class="gold" ' + (nd && !L.circleDone ? '' : 'disabled') + '>Apply roll</button></div>';
       }
+      if (roller && !L.done) h += '<div class="row roll-row">' + (L.circleDone ? '<span class="pill gold" id="hostRoundUp">Round ' + L.round + ' of 3 complete — award the pot ↓</span>' : rollBadge(L.rollInTurn || 1, E.LCR_ROLLS, 'host') .replace('class="roll-badge', 'id="hostRoll" class="roll-badge')) +
+        btn('← Prev roll', 'lcrRollBack', null, '', ' id="hostRollPrev"') + (L.circleDone ? '' : btn(lcrStepLabel(s), 'lcrRollStep', null, 'gold', ' id="hostNextRoll"') + btn('Skip Player', 'lcrNextRoller', null, '', ' id="hostSkipPlayer"')) + '</div>';
       h += '</div></div>';
       h += '<div class="sub-h">Round winner</div><div class="row">' + (sug ? '<span class="pill gold">Last holder: ' + esc(E.player(s, sug).name) + '</span>' + btn('Award pot to ' + esc(E.player(s, sug).name), 'lcrAwardPot', [sug], 'gold') : '') +
         '<select id="lcrWinner">' + playerOptions(s, sug, null, 'Round winner…') + '</select><button data-ui="awardPot" ' + (L.done ? 'disabled' : '') + '>Round Winner → award ' + L.pot + ' chips</button>' + btn('Restart round (re-set chips in front)', 'lcrStartRound') + '</div>';
@@ -1475,6 +1502,7 @@
         if (tvui.pop && !ev.target.closest('.tv-pop,[data-ui="tvPop"]' + (tvui.pop === 'timer' ? ',#dkStart,#dkPause,#dkPlus,#dkReset,#dkRing' : ''))) { tvui.pop = null; dismissed = true; }
         if (tvui.drawer && !ev.target.closest('#tvDrawer,[data-ui="tvDrawer"]')) { tvui.drawer = false; dismissed = true; }
       }
+      if ((IS_TV || ui.present) && timesUpNow() && !(el && el.getAttribute('data-ui') === 'timesUpDismiss')) act('timerDismiss'); // v1.1.3: a click anywhere clears TIME'S UP!
       if (dismissed && (!el || el.disabled)) { render(); return; }
       if (dismissed) setTimeout(function () { if (!ui.pendingRender) render(); }, 0);
       if (!el || el.disabled) return;
@@ -1496,7 +1524,7 @@
       if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && !typing) { ev.preventDefault(); UI.undo(); return; }
       if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || IS_TV) return;
       if (ev.key === 'r' || ev.key === 'R') { ev.preventDefault(); UI.rules(); }
-      else if (ev.key === 'Escape') { if (ui.rulesOpen) closeRules(); else if (S().tv.overlay) act('setOverlay', null); else if (ui.present) UI.present(); }
+      else if (ev.key === 'Escape') { if (timesUpNow()) act('timerDismiss'); else if (ui.rulesOpen) closeRules(); else if (S().tv.overlay) act('setOverlay', null); else if (ui.present) UI.present(); }
       else if (ev.key === ' ') { ev.preventDefault(); act(S().timer.running ? 'timerPause' : 'timerStart'); }
       else if (ev.key === 'p' || ev.key === 'P') UI.present();
     });

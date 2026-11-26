@@ -3,10 +3,10 @@ const { test, expect } = require('@playwright/test');
 const path = require('path');
 const fs = require('fs');
 const SCREENS_ROOT = path.resolve(__dirname, '../../screens');
-// v1.1.2: archived release folders (v1_0_1/, v1_1_0/, v1_1_1/) stay untouched — this release's shots go to v1_1_2/
-const SCREENS = path.join(SCREENS_ROOT, 'v1_1_2', 'regression');
+// v1.1.3: archived release folders (v1_0_1/, v1_1_0/, v1_1_1/, v1_1_2/) stay untouched — this release's shots go to v1_1_3/
+const SCREENS = path.join(SCREENS_ROOT, 'v1_1_3', 'regression');
 fs.mkdirSync(SCREENS, { recursive: true });
-const SCREENS_111 = path.join(SCREENS_ROOT, 'v1_1_2', 'integrated');
+const SCREENS_111 = path.join(SCREENS_ROOT, 'v1_1_3', 'integrated');
 const D = require('../decks.js');
 
 let problems = [];
@@ -471,12 +471,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-1-2) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-1-3) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-1-2'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-1-2')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-1-3'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-1-3')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -1220,7 +1220,7 @@ test('v1.1.1 integrated screenshots: trivia wager (Question 1 of 10) + revealed,
 });
 
 /* ======================= v1.1.2 — never get stuck in an overlay ======================= */
-const SCREENS_112 = path.join(SCREENS_ROOT, 'v1_1_2');
+const SCREENS_112 = path.join(SCREENS_ROOT, 'v1_1_3', 'overlays');
 fs.mkdirSync(SCREENS_112, { recursive: true });
 async function topmost(page, sel) { // the element is visible, inside the stage, and nothing covers its center
   return page.evaluate((sel) => {
@@ -1346,4 +1346,149 @@ test('v1.1.2 Host Rules modal has a ✕ (and backdrop / Esc), Presentation Mode 
   await host.locator('#presentStage #dkRules').click();
   await host.locator('body').press('Escape');
   await expect(host.locator('#presentStage [data-overlay="rules"]')).toHaveCount(0);
+});
+
+/* ======================= v1.1.3 — 3 rolls per player + dismissable TIME'S UP! ======================= */
+const SCREENS_113 = path.join(SCREENS_ROOT, 'v1_1_3');
+fs.mkdirSync(SCREENS_113, { recursive: true });
+const rollerName = async (page) => { const s = await state(page); return (s.players.find(p => p.id === s.lcr.rollerId) || {}).name; };
+
+test('v1.1.3 TV Holiday Dice: Roll 1 of 3 → 2 of 3 → 3 of 3 → next player; Prev / Undo step back; full circles move Round 1 → 2 → 3 → award cue', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  await goPhase(tv, 'lcr');
+  const s0 = await state(tv), names = s0.players.map(p => p.name);
+  const badge = tv.locator('#tvWrap .rolling .roll-badge'), seatRoll = tv.locator('#tvWrap .seat.rolling-now [data-seat-roll]'), next = tv.locator('#dkNextRoll');
+  await expect(badge).toHaveText('Roll 1 of 3'); await expect(seatRoll).toHaveText('1/3');
+  await expect(tv.locator('#tvWrap .seat.rolling-now b')).toHaveText(names[0]);
+  await expect(next).toHaveText('Next Roll (2/3) →');
+  await next.click();
+  await expect(badge).toHaveText('Roll 2 of 3'); await expect(seatRoll).toHaveText('2/3'); await expect(next).toHaveText('Next Roll (3/3) →');
+  await expect(tv.locator('#tvWrap .rolling .roll-pips i.done')).toHaveCount(1); await expect(tv.locator('#tvWrap .rolling .roll-pips i.cur')).toHaveCount(1);
+  await noOverflow(tv, 'lcr roll 2 of 3');
+  await tv.waitForTimeout(400); await tv.mouse.move(5, 5);
+  await tv.screenshot({ path: path.join(SCREENS_113, 'tv-lcr-roll-progress-1280x720.png') });
+  await next.click();
+  await expect(badge).toHaveText('Roll 3 of 3'); await expect(next).toHaveText('Next Player →');
+  expect(await rollerName(tv)).toBe(names[0]);
+  await next.click();
+  await expect(badge).toHaveText('Roll 1 of 3'); expect(await rollerName(tv)).toBe(names[1]);
+  await expect(tv.locator('#tvWrap .seat.rolling-now b')).toHaveText(names[1]);
+  // Prev → back to the previous player's Roll 3 of 3; → / Enter go forward again; Undo reverses a step
+  await tv.locator('#dkLcrPrev').click(); await expect(badge).toHaveText('Roll 3 of 3'); expect(await rollerName(tv)).toBe(names[0]);
+  await tv.keyboard.press('ArrowRight'); await expect(badge).toHaveText('Roll 1 of 3'); expect(await rollerName(tv)).toBe(names[1]);
+  await tv.keyboard.press('Enter'); await expect(badge).toHaveText('Roll 2 of 3');
+  await tv.keyboard.press('ArrowLeft'); await expect(badge).toHaveText('Roll 1 of 3');
+  await next.click(); await expect(badge).toHaveText('Roll 2 of 3');
+  await openGear(tv); await tv.locator('#dkUndo').click(); await expect(badge).toHaveText('Roll 1 of 3');
+  if (await tv.locator('#tvWrap .tv-pop').count()) await closePop(tv);
+  // Skip Player → next player at Roll 1
+  await next.click(); await tv.locator('#dkNextRoller').click(); await expect(badge).toHaveText('Roll 1 of 3'); expect(await rollerName(tv)).toBe(names[2]);
+  // click any seat to jump: the last seat, then 3 rolls → dice come back around → Round 2
+  const seatOf = (i) => tv.locator('#tvWrap .seat').nth(i);
+  await seatOf(11).click(); expect(await rollerName(tv)).toBe(names[11]); await expect(badge).toHaveText('Roll 1 of 3');
+  await next.click(); await next.click(); await expect(next).toHaveText('Next Player → Round 2');
+  await next.click();
+  await expect.poll(async () => (await state(tv)).lcr.round).toBe(2);
+  await expect(badge).toHaveText('Roll 1 of 3'); expect(await rollerName(tv)).toBe(names[0]);
+  await expect(tv.locator('#dkRound2')).toHaveAttribute('aria-pressed', 'true');
+  await seatOf(11).click(); for (let i = 0; i < 3; i++) await next.click();
+  await expect.poll(async () => (await state(tv)).lcr.round).toBe(3);
+  await seatOf(11).click(); await next.click(); await next.click(); await expect(next).toHaveText('Finish Round 3 →'); await next.click();
+  await expect(tv.locator('#tvWrap [data-lcr-complete]')).toContainText('Round 3 of 3 complete');
+  await expect(tv.locator('#dkAward')).toBeVisible(); await expect(next).toHaveCount(0);
+  await tv.keyboard.press('Enter'); await expect(tv.locator('#tvWrap .pop-award')).toBeVisible();
+  await tv.locator('#tvWrap .pop-award [data-ui="tvAward"]').first().click();
+  await expect.poll(async () => (await state(tv)).lcr.done).toBe(true);
+  await noOverflow(tv, 'lcr done');
+});
+
+test('v1.1.3 Host Holiday Dice shows Roll X of 3 + Next Roll / Prev / Skip Player, in sync with the TV; Apply roll counts as a roll', async ({ context }) => {
+  const host = await openHost(context);
+  await setupSample(host);
+  const tv = await openTV(context);
+  await dispatch(host, 'setPhase', 'lcr');
+  await expect(host.locator('#hostRoll')).toHaveText('Roll 1 of 3');
+  await expect(host.locator('#hostNextRoll')).toHaveText('Next Roll (2/3) →');
+  await host.locator('#hostNextRoll').click();
+  await expect(host.locator('#hostRoll')).toHaveText('Roll 2 of 3');
+  await expect(tv.locator('.rolling .roll-badge')).toHaveText('Roll 2 of 3');
+  // Apply roll (4-5-6 keeps) = Roll 3 of 3 is used up → still the same player at Roll 3
+  for (let d = 0; d < 3; d++) await host.locator(`.dice-in [data-d="${d}"][data-f="5"]`).click();
+  await host.getByRole('button', { name: 'Apply roll' }).click();
+  await expect(host.locator('#hostRoll')).toHaveText('Roll 3 of 3');
+  await expect(host.locator('#hostNextRoll')).toHaveText('Next Player →');
+  const first = (await state(host)).lcr.rollerId;
+  await host.locator('#hostNextRoll').click();
+  await expect(host.locator('#hostRoll')).toHaveText('Roll 1 of 3');
+  expect((await state(host)).lcr.rollerId).not.toBe(first);
+  await host.locator('#hostRollPrev').click(); await expect(host.locator('#hostRoll')).toHaveText('Roll 3 of 3');
+  expect((await state(host)).lcr.rollerId).toBe(first);
+  await host.locator('#hostSkipPlayer').click(); await expect(host.locator('#hostRoll')).toHaveText('Roll 1 of 3');
+  await expect(tv.locator('.rolling .roll-badge')).toHaveText('Roll 1 of 3');
+  // the rules card says so
+  await host.locator('body').press('r');
+  await expect(host.locator('.rules-modal')).toContainText('rolls 3 times');
+  await host.locator('#rulesX').click();
+});
+
+async function expireTimer(page) {
+  await dispatch(page, 'timerSet', 1, 'Lock it in'); await dispatch(page, 'timerStart');
+  await expect(page.locator('#tvWrap [data-timesup], .timer-dock [data-timesup], #presentStage [data-timesup]').first()).toBeVisible({ timeout: 5000 });
+}
+test("v1.1.3 TV TIME'S UP! has a visible, unclipped ✕; ✕ / Esc / click-outside / Reset / +15s / Start / Next Question all clear it", async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  await goPhase(tv, 'trivia');
+  const tu = tv.locator('#tvWrap [data-timesup]'), x = tv.locator('#tuClose');
+  await expect(tu).toBeHidden();
+  await expireTimer(tv);
+  await expect(tu).toContainText("Time's Up!");
+  await expect(x).toBeVisible(); await expect(x).toHaveAttribute('aria-label', "Dismiss time's up"); await expect(x).toHaveText('✕');
+  expect(await topmost(tv, '#tuClose')).toBe('ok');
+  const bb = await x.boundingBox(); expect(bb.width).toBeGreaterThanOrEqual(40);
+  await expect(tv.locator('#tvWrap .tv-timer')).toHaveClass(/u-done/);
+  await tv.waitForTimeout(500); await tv.mouse.move(5, 5);
+  await tv.screenshot({ path: path.join(SCREENS_113, 'tv-timer-times-up-1280x720.png') });
+  await x.click();
+  await expect(tu).toBeHidden(); await expect(tv.locator('#tvWrap .tv-timer')).not.toHaveClass(/u-done/);
+  expect((await state(tv)).timer.dismissed).toBe(true);
+  await tv.waitForTimeout(300); await expect(tu).toBeHidden(); // stays gone, no flashing back
+  await expireTimer(tv); await tv.keyboard.press('Escape'); await expect(tu).toBeHidden();
+  await expireTimer(tv); await tv.locator('#tvWrap .tv-foot').click({ position: { x: 20, y: 10 } }); await expect(tu).toBeHidden();
+  await expireTimer(tv); await tv.locator('#dkReset').click(); await expect(tu).toBeHidden(); expect((await state(tv)).timer.remaining).toBe(1000);
+  await expireTimer(tv); await tv.locator('#dkPlus').click(); await expect(tu).toBeHidden();
+  await expireTimer(tv); await tv.locator('#dkStart').click(); await expect(tu).toBeHidden(); await expect.poll(async () => (await state(tv)).timer.running).toBe(false);
+  await expect(tu).toBeVisible({ timeout: 4000 });
+  const q0 = (await state(tv)).trivia.currentId;
+  await tv.locator('#dkNext').click(); await expect(tu).toBeHidden();
+  await expect.poll(async () => (await state(tv)).trivia.currentId).not.toBe(q0);
+  // Presentation-style controls hidden (H): ✕ still there and works
+  await tv.keyboard.press('h'); await expireTimer(tv);
+  expect(await topmost(tv, '#tuClose')).toBe('ok'); await x.click(); await expect(tu).toBeHidden();
+  await tv.keyboard.press('h');
+});
+
+test("v1.1.3 Host TIME'S UP! pill with ✕ (and Esc) dismisses it on the host, preview and TV; Presentation Mode ✕ too", async ({ context }) => {
+  const host = await openHost(context);
+  await setupSample(host);
+  const tv = await openTV(context);
+  const hostUp = host.locator('.timer-dock [data-timesup]'), tvUp = tv.locator('[data-timesup]');
+  await expect(hostUp).toBeHidden();
+  await expireTimer(host);
+  await expect(hostUp).toContainText("TIME'S UP!"); await expect(tvUp).toBeVisible();
+  await expect(host.locator('#tuCloseHost')).toBeVisible(); await expect(host.locator('#tuCloseHost')).toHaveAttribute('aria-label', "Dismiss time's up");
+  await host.locator('#tuCloseHost').click();
+  await expect(hostUp).toBeHidden(); await expect(tvUp).toBeHidden();
+  await expect(host.locator('[data-timesup]:visible')).toHaveCount(0);
+  await expireTimer(host); await host.locator('body').press('Escape'); await expect(hostUp).toBeHidden(); await expect(tvUp).toBeHidden();
+  await expireTimer(host); await host.locator('#tReset').click(); await expect(hostUp).toBeHidden(); await expect(tvUp).toBeHidden();
+  // Presentation Mode
+  await host.locator('body').press('p');
+  await expireTimer(host);
+  await expect(host.locator('#presentStage #tuClose')).toBeVisible();
+  expect(await topmost(host, '#presentStage #tuClose')).toBe('ok');
+  await host.locator('#presentStage #tuClose').click();
+  await expect(host.locator('#presentStage [data-timesup]')).toBeHidden(); await expect(tvUp).toBeHidden();
+  await host.locator('body').press('Escape');
 });

@@ -606,3 +606,76 @@ test('v1.1.1 migration: v1.0 / v1.1 saves without round lengths get sensible def
   const bare = E.createInitialState(); delete bare.settings; mem.setItem('holiday_heist_v1', JSON.stringify(bare));
   const st3 = E.createStore({ storage: mem, decks: D }); assert.equal(st3.getState().settings.triviaTotal, 10); assert.equal(st3.getState().settings.payoutMode, 'split');
 });
+
+/* ---------------- v1.1.3 ---------------- */
+test('v1.1.3 Holiday Dice: 3 rolls per player, then the dice pass; a full circle moves Round 1 → 2 → 3; Round 3 ends with an award cue', () => {
+  const st = E.createStore({ decks: D });
+  for (const n of ['Ann', 'Bob', 'Cy']) st.dispatch('addPlayer', n);
+  st.dispatch('setPhase', 'lcr');
+  let s = st.getState(); const [a, b, c] = ids(s);
+  assert.equal(E.LCR_ROLLS, 3);
+  assert.equal(s.lcr.rollerId, a); assert.equal(s.lcr.rollInTurn, 1); assert.equal(s.lcr.round, 1);
+  assert.equal(st.dispatch('lcrRollStep'), 2); assert.equal(st.dispatch('lcrRollStep'), 3);
+  s = st.getState(); assert.equal(s.lcr.rollerId, a); assert.equal(s.lcr.rollInTurn, 3);
+  assert.equal(st.dispatch('lcrRollStep'), 1, 'after Roll 3 of 3 → next player at Roll 1');
+  s = st.getState(); assert.equal(s.lcr.rollerId, b);
+  // public view carries the progress for the TV
+  const v = E.publicView(s, D); assert.equal(v.lcr.rollInTurn, 1); assert.equal(v.lcr.rolls, 3); assert.equal(v.lcr.circleDone, false);
+  // Prev walks back: Roll 1 of Bob → Roll 3 of Ann → Roll 2 of Ann; then forward again
+  st.dispatch('lcrRollBack'); s = st.getState(); assert.equal(s.lcr.rollerId, a); assert.equal(s.lcr.rollInTurn, 3);
+  st.dispatch('lcrRollBack'); s = st.getState(); assert.equal(s.lcr.rollInTurn, 2);
+  st.dispatch('lcrRollStep'); st.dispatch('lcrRollStep'); s = st.getState(); assert.equal(s.lcr.rollerId, b); assert.equal(s.lcr.rollInTurn, 1);
+  // Undo reverses a step too
+  st.dispatch('lcrRollStep'); assert.equal(st.getState().lcr.rollInTurn, 2); st.undo(); assert.equal(st.getState().lcr.rollInTurn, 1);
+  // Skip Player / clicking a seat both start at Roll 1
+  st.dispatch('lcrRollStep'); st.dispatch('lcrSkipPlayer'); s = st.getState(); assert.equal(s.lcr.rollerId, c); assert.equal(s.lcr.rollInTurn, 1);
+  st.dispatch('lcrSetRoller', b); st.dispatch('lcrRollStep'); st.dispatch('lcrSetRoller', c); assert.equal(st.getState().lcr.rollInTurn, 1);
+  // Cy finishes Roll 3 of 3 → back around the circle → Round 2 with Ann at Roll 1 (pot carries over)
+  st.dispatch('lcrAddPot', 2);
+  for (let i = 0; i < 3; i++) st.dispatch('lcrRollStep');
+  s = st.getState(); assert.equal(s.lcr.round, 2); assert.equal(s.lcr.rollerId, a); assert.equal(s.lcr.rollInTurn, 1); assert.equal(s.lcr.pot, 2);
+  for (let i = 0; i < 9; i++) st.dispatch('lcrRollStep');
+  s = st.getState(); assert.equal(s.lcr.round, 3); assert.equal(s.lcr.rollerId, a);
+  for (let i = 0; i < 9; i++) st.dispatch('lcrRollStep');
+  s = st.getState(); assert.equal(s.lcr.round, 3); assert.equal(s.lcr.circleDone, true, 'Round 3 complete → award cue');
+  assert.throws(() => st.dispatch('lcrRollStep'), /award the Center Pot/);
+  assert.throws(() => st.dispatch('lcrApplyRoll', [4], c), /award the Center Pot/);
+  st.dispatch('lcrRollBack'); assert.equal(st.getState().lcr.circleDone, false, 'Prev re-opens the last roll');
+  st.dispatch('lcrRollStep'); st.dispatch('lcrAwardPot', b); s = st.getState();
+  assert.equal(s.lcr.done, true); assert.equal(E.player(s, b).chips, 7);
+});
+
+test('v1.1.3 Holiday Dice: Apply roll counts as one of the 3 rolls; a player who runs out of chips passes early; new round / Restart reset to Roll 1', () => {
+  const s = fresh(4); E.setPhase(s, 'lcr'); const [a, b] = ids(s);
+  E.lcrApplyRoll(s, [4, 5, 6], a); assert.equal(s.lcr.rollerId, a); assert.equal(s.lcr.rollInTurn, 2);
+  E.lcrApplyRoll(s, [3, 3, 3], a); assert.equal(s.lcr.inPlay[a], 0);
+  assert.equal(s.lcr.rollerId, b, 'no chips in front → dice pass before Roll 3'); assert.equal(s.lcr.rollInTurn, 1);
+  E.lcrRollStep(s); E.lcrSetRound(s, 2); assert.equal(s.lcr.rollInTurn, 1); assert.equal(s.lcr.round, 2);
+  E.lcrRollStep(s); E.lcrStartRound(s); assert.equal(s.lcr.rollInTurn, 1);
+  // migration: older saves gain rollInTurn / circleDone / timer.dismissed
+  const old = JSON.parse(JSON.stringify(s)); delete old.lcr.rollInTurn; delete old.lcr.circleDone; delete old.timer.dismissed;
+  const m = E.migrateState(old); assert.equal(m.lcr.rollInTurn, 1); assert.equal(m.lcr.circleDone, false); assert.equal(m.timer.dismissed, false);
+});
+
+test("v1.1.3 TIME'S UP! can be dismissed (✕), and Start / +15s / Reset / Set / Next Question clear it", () => {
+  let t = 1000;
+  const st = E.createStore({ decks: D, now: () => t });
+  st.dispatch('loadSample');
+  const up = () => E.timerState(st.getState().timer, t).timesUp;
+  st.dispatch('timerSet', 5, 'Go'); st.dispatch('timerStart'); t += 6000; st.dispatch('timerTick');
+  assert.equal(up(), true); assert.equal(E.timerState(st.getState().timer, t).urgency, 'done');
+  const hist = st.canUndo ? st.canUndo() : null;
+  st.dispatch('timerDismiss'); assert.equal(up(), false); assert.equal(E.timerState(st.getState().timer, t).urgency, 'over', 'no more flashing');
+  if (hist !== null) assert.equal(st.canUndo(), hist, 'dismiss is not an undo step');
+  st.dispatch('timerReset'); assert.equal(st.getState().timer.dismissed, false);
+  st.dispatch('timerStart'); t += 6000; st.dispatch('timerTick'); assert.equal(up(), true);
+  st.dispatch('timerAdd', 15); assert.equal(up(), false, '+15s clears it');
+  st.dispatch('timerStart'); t += 16000; st.dispatch('timerTick'); assert.equal(up(), true);
+  st.dispatch('timerReset'); assert.equal(up(), false, 'Reset clears it');
+  st.dispatch('timerStart'); t += 30000; st.dispatch('timerTick'); assert.equal(up(), true);
+  st.dispatch('setPhase', 'trivia'); assert.equal(up(), false, 'moving the game on clears it');
+  st.dispatch('timerStart'); t += 60000; st.dispatch('timerTick'); assert.equal(up(), true);
+  st.dispatch('triviaForward'); assert.equal(up(), false, 'Next Question clears it');
+  st.dispatch('timerStart'); t += 60000; st.dispatch('timerTick'); assert.equal(up(), true);
+  st.dispatch('timerDismiss'); assert.equal(up(), false);
+});

@@ -13,7 +13,7 @@
   var START_CHIPS = 5;
   var STEAL_COST = 3, SHIELD_COST = 5, LAST_CALL_MIN = 6;
   var WAGER_MIN = 1, WAGER_MAX = 5;
-  var LCR_ROUNDS = 3, LCR_IN_FRONT = 3;
+  var LCR_ROUNDS = 3, LCR_IN_FRONT = 3, LCR_ROLLS = 3; // v1.1.3: each player rolls 3 times, then passes the dice
   var PHASES = ['welcome', 'lobby', 'lcr', 'trivia', 'price', 'truths', 'auction', 'swap', 'lastcall', 'recap'];
   var TEAM_PRESETS = [
     { name: 'Team Tinsel', color: '#e0b25c' },
@@ -42,7 +42,7 @@
       bank: 0,
       settings: { payoutMode: 'split', muted: false, snow: true, scenes: true, showLedgerOnTv: false, triviaTotal: DEFAULT_TRIVIA_TOTAL, priceTotal: DEFAULT_PRICE_TOTAL },
       tv: { overlay: null, ruleCard: 'overview' },
-      lcr: { round: 1, pot: 0, rollerId: null, inPlay: {}, winners: [], lastRoll: null, done: false },
+      lcr: { round: 1, pot: 0, rollerId: null, inPlay: {}, winners: [], lastRoll: null, done: false, rollInTurn: 1, circleDone: false },
       l2: { wagers: {}, results: {}, payoutMode: 'split' },
       trivia: { currentId: null, revealed: false, stage: 'wager', used: [], custom: [], eraFilter: 'all' },
       price: { currentId: null, revealed: false, used: [], guesses: {}, result: null, archive: {} },
@@ -53,7 +53,7 @@
       stats: { spent: {}, steals: {}, shields: {}, timesStolenFrom: {} },
       flash: null,
       log: [],
-      timer: { duration: 45, remaining: 45000, running: false, endsAt: null, label: 'Ready', startedOnce: false }
+      timer: { duration: 45, remaining: 45000, running: false, endsAt: null, label: 'Ready', startedOnce: false, dismissed: false }
     };
   }
 
@@ -220,8 +220,9 @@
     s.lcr.lastRoll = null;
     var first = s.players.filter(function (p) { return s.lcr.inPlay[p.id] > 0; })[0];
     s.lcr.rollerId = first ? first.id : null;
+    s.lcr.rollInTurn = 1; s.lcr.circleDone = false;
   }
-  function lcrSetRoller(s, pid) { mustPlayer(s, pid); s.lcr.rollerId = pid; }
+  function lcrSetRoller(s, pid) { mustPlayer(s, pid); s.lcr.rollerId = pid; s.lcr.rollInTurn = 1; s.lcr.circleDone = false; }
   function leftOf(s, pid) { var n = s.players.length, i = seatIndex(s, pid); return s.players[(i + 1) % n].id; }
   function rightOf(s, pid) { var n = s.players.length, i = seatIndex(s, pid); return s.players[(i - 1 + n) % n].id; }
   function lcrDiceFor(s, pid) { return Math.min(3, s.lcr.inPlay[pid] || 0); }
@@ -234,6 +235,7 @@
     pid = pid || s.lcr.rollerId;
     var p = mustPlayer(s, pid);
     if (s.lcr.done) throw HeistError('All 3 dice rounds are finished');
+    if (s.lcr.circleDone) throw HeistError('Round ' + s.lcr.round + ' is complete — award the Center Pot');
     var max = lcrDiceFor(s, pid);
     faces = (faces || []).map(int).filter(function (f) { return f >= 1 && f <= 6; });
     if (faces.length > max) throw HeistError(p.name + ' rolls only ' + max + ' dice');
@@ -246,7 +248,7 @@
     });
     s.lcr.lastRoll = { pid: pid, faces: faces, summary: summary };
     log(s, p.name + ' rolled ' + faces.join('-') + (summary.C ? ' · ' + summary.C + ' to the Pot' : ''), 'dice');
-    lcrNextRoller(s);
+    if (s.lcr.rollerId === pid) lcrRollStep(s);
     return summary;
   }
   function lcrNextRoller(s) {
@@ -256,6 +258,49 @@
       var cand = s.players[(i + k + n) % n];
       if ((s.lcr.inPlay[cand.id] || 0) > 0) { s.lcr.rollerId = cand.id; return; }
     }
+  }
+  /* v1.1.3: 3 rolls per player. Next Roll (2/3) → Next Roll (3/3) → Next Player (back to Roll 1 of 3).
+   * When the dice come back around the circle the round counter moves on (1 → 2 → 3, the pot carries over);
+   * after Round 3's last roll the round is flagged complete → award the Center Pot. */
+  function lcrNextIndex(s) { // next seat with chips in front, and whether we wrapped past the end of the circle
+    var n = s.players.length, i = seatIndex(s, s.lcr.rollerId);
+    for (var k = 1; k <= n; k++) { var j = (i + k) % n; if ((s.lcr.inPlay[s.players[j].id] || 0) > 0) return { id: s.players[j].id, wrapped: i < 0 || j <= i }; }
+    return { id: null, wrapped: true };
+  }
+  function lcrPassDice(s) {
+    if (!s.players.length) throw HeistError('Add players first');
+    if (s.lcr.done) throw HeistError('All 3 dice rounds are finished');
+    if (s.lcr.circleDone) throw HeistError('Round ' + s.lcr.round + ' is complete — award the Center Pot');
+    if (!s.lcr.rollerId) { var f = s.players.filter(function (p) { return (s.lcr.inPlay[p.id] || 0) > 0; })[0]; s.lcr.rollerId = f ? f.id : s.players[0].id; s.lcr.rollInTurn = 1; return s.lcr.rollerId; }
+    var nx = lcrNextIndex(s);
+    if (nx.wrapped) {
+      if (s.lcr.round < LCR_ROUNDS) {
+        s.lcr.round++; lcrStartRound(s);
+        log(s, 'Dice went all the way around — Round ' + s.lcr.round + ' of ' + LCR_ROUNDS + ' (everyone re-sets 3 chips in front)', 'dice');
+        return s.lcr.rollerId;
+      }
+      s.lcr.circleDone = true; s.lcr.rollInTurn = LCR_ROLLS;
+      log(s, 'Round ' + s.lcr.round + ' of ' + LCR_ROUNDS + ' complete — award the Center Pot', 'dice');
+      return s.lcr.rollerId;
+    }
+    s.lcr.rollerId = nx.id; s.lcr.rollInTurn = 1;
+    return s.lcr.rollerId;
+  }
+  function lcrRollStep(s) {
+    if (s.lcr.done) throw HeistError('All 3 dice rounds are finished');
+    if (s.lcr.circleDone) throw HeistError('Round ' + s.lcr.round + ' is complete — award the Center Pot');
+    var r = s.lcr.rollInTurn || 1, pid = s.lcr.rollerId;
+    if (pid && r < LCR_ROLLS && (s.lcr.inPlay[pid] || 0) > 0) { s.lcr.rollInTurn = r + 1; return s.lcr.rollInTurn; }
+    lcrPassDice(s); return s.lcr.rollInTurn;
+  }
+  function lcrRollBack(s) { // Prev: Roll 3 → 2 → 1 → previous player's Roll 3 (chip moves are reversed with Undo)
+    if (!s.players.length) throw HeistError('Add players first');
+    if (s.lcr.circleDone) { s.lcr.circleDone = false; return s.lcr.rollInTurn; }
+    var r = s.lcr.rollInTurn || 1;
+    if (r > 1) { s.lcr.rollInTurn = r - 1; return s.lcr.rollInTurn; }
+    var n = s.players.length, i = seatIndex(s, s.lcr.rollerId);
+    for (var k = 1; k < n; k++) { var j = i - k; if (j < 0) break; if ((s.lcr.inPlay[s.players[j].id] || 0) > 0) { s.lcr.rollerId = s.players[j].id; s.lcr.rollInTurn = LCR_ROLLS; return s.lcr.rollInTurn; } }
+    throw HeistError('Already at the first roll of Round ' + s.lcr.round);
   }
   function lcrAddPot(s, n, fromPid) {
     n = int(n);
@@ -272,7 +317,7 @@
     r = int(r); if (r < 1 || r > LCR_ROUNDS) throw HeistError('Rounds are 1–' + LCR_ROUNDS);
     s.lcr.round = r; s.lcr.done = false; lcrStartRound(s);
   }
-  function lcrAdvanceRoller(s) { if (!s.players.length) throw HeistError('Add players first'); if (!s.lcr.rollerId) s.lcr.rollerId = s.players[0].id; lcrNextRoller(s); return s.lcr.rollerId; }
+  function lcrAdvanceRoller(s) { return lcrPassDice(s); } // Next Player / Skip Player
   function lcrSuggestWinner(s) {
     var holders = s.players.filter(function (p) { return (s.lcr.inPlay[p.id] || 0) > 0; });
     return holders.length === 1 ? holders[0].id : null;
@@ -719,25 +764,26 @@
   }
   function timerSet(s, secs, label, now) {
     secs = Math.max(1, Math.min(3600, int(secs)));
-    s.timer = { duration: secs, remaining: secs * 1000, running: false, endsAt: null, label: label || s.timer.label || 'Timer', startedOnce: false };
+    s.timer = { duration: secs, remaining: secs * 1000, running: false, endsAt: null, label: label || s.timer.label || 'Timer', startedOnce: false, dismissed: false };
   }
   function timerStart(s, now) {
     var t = s.timer; if (t.running) return;
     if (t.remaining <= 0) t.remaining = t.duration * 1000;
-    t.running = true; t.endsAt = now + t.remaining; t.startedOnce = true;
+    t.running = true; t.endsAt = now + t.remaining; t.startedOnce = true; t.dismissed = false;
   }
   function timerPause(s, now) { var t = s.timer; if (!t.running) return; t.remaining = Math.max(0, t.endsAt - now); t.running = false; t.endsAt = null; }
-  function timerReset(s) { var t = s.timer; t.running = false; t.endsAt = null; t.remaining = t.duration * 1000; t.startedOnce = false; }
+  function timerReset(s) { var t = s.timer; t.running = false; t.endsAt = null; t.remaining = t.duration * 1000; t.startedOnce = false; t.dismissed = false; }
+  function timerDismiss(s) { s.timer.dismissed = true; } // v1.1.3: ✕ on TIME'S UP!
   function timerAdd(s, secs, now) {
-    var t = s.timer, ms = int(secs) * 1000;
+    var t = s.timer, ms = int(secs) * 1000; t.dismissed = false;
     if (t.running) { t.endsAt = Math.max(now, t.endsAt + ms); if (t.endsAt - now > t.duration * 1000) t.duration = Math.ceil((t.endsAt - now) / 1000); }
     else { t.remaining = Math.max(0, t.remaining + ms); if (t.remaining > t.duration * 1000) t.duration = Math.ceil(t.remaining / 1000); }
   }
   function timerTick(s, now) { var t = s.timer; if (t.running && t.endsAt <= now) { t.running = false; t.remaining = 0; t.endsAt = null; return true; } return false; }
   function timerState(t, now) {
     var ms = timerRemaining(t, now), sec = Math.ceil(ms / 1000);
-    var expired = ms <= 0 && t.startedOnce;
-    return { ms: ms, sec: sec, running: t.running, expired: expired, urgency: expired ? 'done' : sec <= 5 && (t.running || t.startedOnce) ? 'crit' : sec <= 10 && (t.running || t.startedOnce) ? 'warn' : 'ok', label: t.label, duration: t.duration };
+    var expired = ms <= 0 && t.startedOnce, timesUp = expired && !t.dismissed;
+    return { ms: ms, sec: sec, running: t.running, expired: expired, timesUp: timesUp, urgency: timesUp ? 'done' : expired ? 'over' : sec <= 5 && (t.running || t.startedOnce) ? 'crit' : sec <= 10 && (t.running || t.startedOnce) ? 'warn' : 'ok', label: t.label, duration: t.duration };
   }
 
   /* ---------------- Public (TV) projection: NO answers, prices, or lie before reveal ---------------- */
@@ -752,7 +798,7 @@
       results: {}
     };
     var key = roundKey(s); v.results = clone(s.l2.results[key] || {});
-    if (s.phase === 'lcr') v.lcr = { round: s.lcr.round, rounds: LCR_ROUNDS, pot: s.lcr.pot, rollerId: s.lcr.rollerId, inPlay: clone(s.lcr.inPlay), winners: clone(s.lcr.winners), lastRoll: clone(s.lcr.lastRoll), done: s.lcr.done, dice: s.lcr.rollerId ? lcrDiceFor(s, s.lcr.rollerId) : 0 };
+    if (s.phase === 'lcr') v.lcr = { round: s.lcr.round, rounds: LCR_ROUNDS, pot: s.lcr.pot, rollerId: s.lcr.rollerId, inPlay: clone(s.lcr.inPlay), winners: clone(s.lcr.winners), lastRoll: clone(s.lcr.lastRoll), done: s.lcr.done, dice: s.lcr.rollerId ? lcrDiceFor(s, s.lcr.rollerId) : 0, rollInTurn: s.lcr.rollInTurn || 1, rolls: LCR_ROLLS, circleDone: !!s.lcr.circleDone };
     if (s.phase === 'trivia' && s.trivia.currentId) {
       var q = triviaFind(s, decks, s.trivia.currentId);
       var era = decks.ERAS[q.era] ? decks.ERAS[q.era].label : 'Family Trivia';
@@ -788,12 +834,14 @@
     var base = createInitialState();
     Object.keys(base).forEach(function (k) { if (p[k] == null) p[k] = base[k]; });
     Object.keys(base.settings).forEach(function (k) { if (p.settings[k] == null) p.settings[k] = base.settings[k]; });
+    if (p.lcr) { if (!(p.lcr.rollInTurn >= 1 && p.lcr.rollInTurn <= LCR_ROLLS)) p.lcr.rollInTurn = 1; if (typeof p.lcr.circleDone !== 'boolean') p.lcr.circleDone = false; }
+    if (p.timer && typeof p.timer.dismissed !== 'boolean') p.timer.dismissed = false;
     ['triviaTotal', 'priceTotal'].forEach(function (k) { try { p.settings[k] = clampTotal(p.settings[k]); } catch (e) { p.settings[k] = base.settings[k]; } });
     return p;
   }
 
   /* ---------------- Store: undo + persistence ---------------- */
-  var TRANSIENT = { timerSet: 1, timerStart: 1, timerPause: 1, timerReset: 1, timerAdd: 1, timerTick: 1, setMuted: 1, setSnow: 1, setScenes: 1 };
+  var TRANSIENT = { timerDismiss: 1, timerSet: 1, timerStart: 1, timerPause: 1, timerReset: 1, timerAdd: 1, timerTick: 1, setMuted: 1, setSnow: 1, setScenes: 1 };
   function createStore(opts) {
     opts = opts || {};
     var storage = opts.storage || null, decks = opts.decks || null, now = opts.now || function () { return Date.now(); };
@@ -861,13 +909,13 @@
   }
   function buildActions(getDecks, now) {
     function d() { return getDecks(); }
-    return {
+    var A = {
       addPlayer: addPlayer, addPlayers: addPlayers, renamePlayer: renamePlayer, setPlayerGen: setPlayerGen, removePlayer: removePlayer, movePlayer: movePlayer,
       setChips: setChips, adjustChips: adjustChips, resetAllChips: resetAllChips, loadSample: loadSample,
       autoTeams: autoTeams, addTeam: addTeam, removeTeam: removeTeam, renameTeam: renameTeam, setTeamColor: setTeamColor, assignTeam: assignTeam,
       addGift: addGift, editGift: editGift, removeGift: removeGift,
       setPhase: setPhase, showRules: showRules, setOverlay: setOverlay,
-      lcrStartRound: lcrStartRound, lcrSetRoller: lcrSetRoller, lcrApplyRoll: lcrApplyRoll, lcrAddPot: lcrAddPot, lcrSetPot: lcrSetPot, lcrAwardPot: lcrAwardPot, lcrSetRound: lcrSetRound, lcrNextRoller: lcrAdvanceRoller,
+      lcrStartRound: lcrStartRound, lcrSetRoller: lcrSetRoller, lcrApplyRoll: lcrApplyRoll, lcrAddPot: lcrAddPot, lcrSetPot: lcrSetPot, lcrAwardPot: lcrAwardPot, lcrSetRound: lcrSetRound, lcrNextRoller: lcrAdvanceRoller, lcrRollStep: lcrRollStep, lcrRollBack: lcrRollBack, lcrSkipPlayer: lcrPassDice,
       setWager: setWager, setPayoutMode: setPayoutMode, resolveTeam: resolveTeam,
       triviaSelect: function (s, id) { return triviaSelect(s, d(), id); }, triviaNext: function (s, era) { roundGuard(s, 'trivia'); return triviaNext(s, d(), era); },
       setTriviaTotal: function (s, v) { return setRoundTotal(s, 'trivia', v); }, setPriceTotal: function (s, v) { return setRoundTotal(s, 'price', v); },
@@ -884,9 +932,17 @@
       swapStart: swapStart, swapAction: swapAction, lastCallStart: lastCallStart, lastCallAction: lastCallAction,
       setMuted: function (s, m) { s.settings.muted = !!m; }, setSnow: function (s, m) { s.settings.snow = !!m; }, setLedgerOnTv: function (s, m) { s.settings.showLedgerOnTv = !!m; },
       timerSet: function (s, secs, label) { timerSet(s, secs, label, now()); }, timerStart: function (s) { timerStart(s, now()); }, timerPause: function (s) { timerPause(s, now()); },
-      timerReset: timerReset, timerAdd: function (s, secs) { timerAdd(s, secs, now()); }, timerTick: function (s) { return timerTick(s, now()); }
+      timerReset: timerReset, timerAdd: function (s, secs) { timerAdd(s, secs, now()); }, timerTick: function (s) { return timerTick(s, now()); }, timerDismiss: timerDismiss
     };
+    // v1.1.3: moving the game on (Next Question / Next Item / Next Roll / next turn / new round) clears a finished TIME'S UP!
+    Object.keys(A).forEach(function (k) {
+      if (!CLEARS_TIMESUP[k]) return; var fn = A[k];
+      A[k] = function (s) { var r = fn.apply(null, arguments); if (s.timer && timerRemaining(s.timer, now()) <= 0 && s.timer.startedOnce) s.timer.dismissed = true; return r; };
+    });
+    return A;
   }
+  var CLEARS_TIMESUP = { setPhase: 1, triviaNext: 1, triviaForward: 1, triviaPrev: 1, triviaPlayMore: 1, triviaShowQuestion: 1, priceNext: 1, priceForward: 1, pricePrev: 1, pricePlayMore: 1,
+    lcrRollStep: 1, lcrRollBack: 1, lcrNextRoller: 1, lcrSkipPlayer: 1, lcrApplyRoll: 1, lcrSetRound: 1, lcrAwardPot: 1, truthsStep: 1, auctionStep: 1, auctionNext: 1, turnStep: 1, swapAction: 1, lastCallAction: 1 };
 
   var api = {
     STORAGE_KEY: STORAGE_KEY, TV_KEY: TV_KEY, UNDO_KEY: UNDO_KEY, START_CHIPS: START_CHIPS, STEAL_COST: STEAL_COST, SHIELD_COST: SHIELD_COST,
@@ -904,7 +960,7 @@
     truthsSetPresenter: truthsSetPresenter, truthsSetLie: truthsSetLie, truthsReveal: truthsReveal, truthsResult: truthsResult,
     auctionSelect: auctionSelect, auctionNext: auctionNext, auctionBid: auctionBid, auctionSetLeader: auctionSetLeader, auctionSell: auctionSell, claimLeftover: claimLeftover, autoAssignLeftovers: autoAssignLeftovers,
     swapStart: swapStart, swapActive: swapActive, canSteal: canSteal, swapAction: swapAction, lastCallStart: lastCallStart, lastCallActive: lastCallActive, lastCallAction: lastCallAction,
-    superlatives: superlatives, timerSet: timerSet, timerStart: timerStart, timerPause: timerPause, timerReset: timerReset, timerAdd: timerAdd, timerTick: timerTick, timerRemaining: timerRemaining, timerState: timerState,
+    superlatives: superlatives, timerSet: timerSet, timerStart: timerStart, timerPause: timerPause, timerReset: timerReset, timerAdd: timerAdd, timerTick: timerTick, timerDismiss: timerDismiss, lcrNextInfo: lcrNextIndex, lcrRollStep: lcrRollStep, lcrRollBack: lcrRollBack, lcrPassDice: lcrPassDice, LCR_ROLLS: LCR_ROLLS, timerRemaining: timerRemaining, timerState: timerState,
     publicView: publicView
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
