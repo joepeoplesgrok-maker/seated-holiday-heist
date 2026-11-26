@@ -7,6 +7,7 @@
   'use strict';
 
   var STORAGE_KEY = 'holiday_heist_v1';
+  var ROUND_MAX = 150, DEFAULT_TRIVIA_TOTAL = 10, DEFAULT_PRICE_TOTAL = 8; // v1.1.1 round lengths
   var TV_KEY = 'holiday_heist_v1_tv';
   var UNDO_KEY = 'holiday_heist_v1_undo';
   var START_CHIPS = 5;
@@ -39,7 +40,7 @@
       teams: [],
       gifts: [],
       bank: 0,
-      settings: { payoutMode: 'split', muted: false, snow: true, scenes: true, showLedgerOnTv: false },
+      settings: { payoutMode: 'split', muted: false, snow: true, scenes: true, showLedgerOnTv: false, triviaTotal: DEFAULT_TRIVIA_TOTAL, priceTotal: DEFAULT_PRICE_TOTAL },
       tv: { overlay: null, ruleCard: 'overview' },
       lcr: { round: 1, pot: 0, rollerId: null, inPlay: {}, winners: [], lastRoll: null, done: false },
       l2: { wagers: {}, results: {}, payoutMode: 'split' },
@@ -340,6 +341,44 @@
   }
   function teamResult(s, tid, key) { var r = s.l2.results[key || roundKey(s)]; return r ? r[tid] || null : null; }
 
+  /* v1.1.1 Round lengths: how many trivia questions / price items make one round (0 = no limit) */
+  function clampTotal(v) {
+    if (v === 0 || v === '0' || (typeof v === 'string' && /^\s*(no limit|unlimited|none|∞)\s*$/i.test(v))) return 0;
+    if (typeof v === 'string' && /^\s*all/i.test(v)) return ROUND_MAX;
+    var n = Math.round(Number(String(v == null ? '' : v).trim()));
+    if (v === '' || v == null || !isFinite(n)) throw HeistError('Round length must be a number from 1 to ' + ROUND_MAX + ' (or 0 for no limit)');
+    return Math.max(1, Math.min(ROUND_MAX, n));
+  }
+  function roundLimit(s, kind) {
+    var v = s.settings && s.settings[kind === 'price' ? 'priceTotal' : 'triviaTotal'];
+    return v == null ? (kind === 'price' ? DEFAULT_PRICE_TOTAL : DEFAULT_TRIVIA_TOTAL) : v;
+  }
+  function setRoundTotal(s, kind, v) {
+    var n = clampTotal(v); s.settings[kind === 'price' ? 'priceTotal' : 'triviaTotal'] = n;
+    log(s, (kind === 'price' ? 'Price Is Right' : 'Trivia') + ' round length: ' + (n ? n + (kind === 'price' ? ' items' : ' questions') : 'no limit'));
+    return n;
+  }
+  // Where the current question/item sits in its round.
+  function roundInfo(s, kind) {
+    var R = kind === 'price' ? s.price : s.trivia, limit = roundLimit(s, kind);
+    var number = R.used.indexOf(R.currentId) + 1, played = R.used.length, atEnd = !R.currentId || number === played;
+    var revealed = kind === 'price' ? !!R.revealed : (R.currentId ? triviaStage(s) === 'answer' : false);
+    return {
+      limit: limit, played: played, number: number, atEnd: atEnd,
+      last: !!limit && number === limit, bonus: !!limit && number > limit,
+      full: !!limit && atEnd && played >= limit,
+      complete: !!limit && !!R.currentId && atEnd && played >= limit && revealed
+    };
+  }
+  function roundGuard(s, kind) {
+    var ri = roundInfo(s, kind);
+    if (ri.full) throw HeistError('Round complete — ' + ri.played + ' of ' + ri.limit + (kind === 'price' ? ' items' : ' questions') + ' played. Tap "Play 1 More" or raise the round length in Setup.');
+  }
+  function playMore(s, kind) {
+    var ri = roundInfo(s, kind);
+    if (ri.limit) s.settings[kind === 'price' ? 'priceTotal' : 'triviaTotal'] = Math.max(ri.limit, ri.played) + 1;
+  }
+
   /* Trivia */
   function triviaDeck(s, decks) { return decks.TRIVIA.concat(s.trivia.custom); }
   function triviaFind(s, decks, id) { var d = triviaDeck(s, decks); for (var i = 0; i < d.length; i++) if (d[i].id === id) return d[i]; return null; }
@@ -362,6 +401,7 @@
   function triviaForward(s, decks, era) {
     var u = s.trivia.used, i = u.indexOf(s.trivia.currentId);
     if (i >= 0 && i < u.length - 1) { triviaSelect(s, decks, u[i + 1]); return triviaFind(s, decks, u[i + 1]); }
+    roundGuard(s, 'trivia');
     return triviaNext(s, decks, era);
   }
   // Short, spoiler-free category cue for the wager screen (derived from the question wording).
@@ -437,6 +477,7 @@
   function priceForward(s, decks, decade, rand) {
     var u = s.price.used, i = u.indexOf(s.price.currentId);
     if (i >= 0 && i < u.length - 1) { priceSelect(s, decks, u[i + 1]); return priceFind(decks, u[i + 1]); }
+    roundGuard(s, 'price');
     return priceNext(s, decks, decade, rand);
   }
   function priceHide(s) { s.price.revealed = false; s.price.result = null; }
@@ -702,7 +743,7 @@
   /* ---------------- Public (TV) projection: NO answers, prices, or lie before reveal ---------------- */
   function publicView(s, decks) {
     var v = {
-      phase: s.phase, timer: clone(s.timer), tv: clone(s.tv), settings: { muted: s.settings.muted, snow: s.settings.snow, scenes: s.settings.scenes !== false, payoutMode: s.settings.payoutMode, showLedgerOnTv: s.settings.showLedgerOnTv },
+      phase: s.phase, timer: clone(s.timer), tv: clone(s.tv), settings: { muted: s.settings.muted, snow: s.settings.snow, scenes: s.settings.scenes !== false, payoutMode: s.settings.payoutMode, showLedgerOnTv: s.settings.showLedgerOnTv, triviaTotal: roundLimit(s, 'trivia'), priceTotal: roundLimit(s, 'price') },
       flash: s.flash ? clone(s.flash) : null, bank: s.bank,
       players: s.players.map(function (p) { var g = giftOf(s, p.id); return { id: p.id, name: p.name, chips: p.chips, teamId: p.teamId, gen: p.gen, giftNum: g ? g.num : null }; }),
       teams: s.teams.map(function (t) { return { id: t.id, name: t.name, color: t.color, memberIds: t.memberIds.slice(), wager: s.l2.wagers[t.id] || 1, chips: teamChips(s, t.id) }; }),
@@ -717,6 +758,7 @@
       var era = decks.ERAS[q.era] ? decks.ERAS[q.era].label : 'Family Trivia';
       var stg = triviaStage(s);
       v.trivia = { id: q.id, era: q.era, eraLabel: era, topic: triviaTopic(q), period: triviaPeriod(q), stage: stg, revealed: stg === 'answer', number: s.trivia.used.indexOf(q.id) + 1, total: s.trivia.used.length };
+      roundView(v.trivia, roundInfo(s, 'trivia'));
       // Stage 1 (wager): era + category only — the question text stays off the TV
       if (stg !== 'wager') { v.trivia.q = q.q; v.trivia.choices = q.choices; }
       if (stg === 'answer') { v.trivia.a = q.a; v.trivia.fact = q.fact; v.trivia.source = q.source; }
@@ -724,6 +766,7 @@
     if (s.phase === 'price' && s.price.currentId) {
       var it = priceFind(decks, s.price.currentId);
       v.price = { id: it.id, name: it.name, year: it.year, decade: it.decade, desc: it.desc, revealed: s.price.revealed, guesses: clone(s.price.guesses), number: s.price.used.indexOf(it.id) + 1, total: s.price.used.length };
+      roundView(v.price, roundInfo(s, 'price'));
       if (s.price.revealed) { v.price.price = it.price; v.price.note = it.note; v.price.source = it.source; v.price.result = clone(s.price.result); }
     }
     if (s.phase === 'truths') {
@@ -737,6 +780,16 @@
     }
     if (s.phase === 'recap') v.superlatives = superlatives(s);
     return v;
+  }
+
+  function roundView(o, ri) { o.limit = ri.limit; o.last = ri.last; o.bonus = ri.bonus; o.atEnd = ri.atEnd; o.complete = ri.complete; }
+  // Fill in anything an older save (v1.0 / v1.1) doesn't have, e.g. v1.1.1 round lengths.
+  function migrateState(p) {
+    var base = createInitialState();
+    Object.keys(base).forEach(function (k) { if (p[k] == null) p[k] = base[k]; });
+    Object.keys(base.settings).forEach(function (k) { if (p.settings[k] == null) p.settings[k] = base.settings[k]; });
+    ['triviaTotal', 'priceTotal'].forEach(function (k) { try { p.settings[k] = clampTotal(p.settings[k]); } catch (e) { p.settings[k] = base.settings[k]; } });
+    return p;
   }
 
   /* ---------------- Store: undo + persistence ---------------- */
@@ -755,7 +808,7 @@
       } catch (e) { state = null; history = []; }
       if (!state) state = createInitialState();
     }
-    function migrate(p) { var base = createInitialState(); Object.keys(base).forEach(function (k) { if (p[k] == null) p[k] = base[k]; }); return p; }
+    function migrate(p) { return migrateState(p); }
     function persist() {
       if (!storage) return;
       try {
@@ -816,12 +869,14 @@
       setPhase: setPhase, showRules: showRules, setOverlay: setOverlay,
       lcrStartRound: lcrStartRound, lcrSetRoller: lcrSetRoller, lcrApplyRoll: lcrApplyRoll, lcrAddPot: lcrAddPot, lcrSetPot: lcrSetPot, lcrAwardPot: lcrAwardPot, lcrSetRound: lcrSetRound, lcrNextRoller: lcrAdvanceRoller,
       setWager: setWager, setPayoutMode: setPayoutMode, resolveTeam: resolveTeam,
-      triviaSelect: function (s, id) { return triviaSelect(s, d(), id); }, triviaNext: function (s, era) { return triviaNext(s, d(), era); },
+      triviaSelect: function (s, id) { return triviaSelect(s, d(), id); }, triviaNext: function (s, era) { roundGuard(s, 'trivia'); return triviaNext(s, d(), era); },
+      setTriviaTotal: function (s, v) { return setRoundTotal(s, 'trivia', v); }, setPriceTotal: function (s, v) { return setRoundTotal(s, 'price', v); },
+      triviaPlayMore: function (s, era) { playMore(s, 'trivia'); return triviaForward(s, d(), era); }, pricePlayMore: function (s, decade) { playMore(s, 'price'); return priceForward(s, d(), decade); },
       triviaReveal: triviaReveal, triviaHide: triviaHide, addCustomTrivia: addCustomTrivia, setEraFilter: function (s, e) { s.trivia.eraFilter = e || 'all'; },
       triviaShowQuestion: triviaShowQuestion, triviaHideQuestion: triviaHideQuestion, triviaPrev: function (s) { return triviaPrev(s, d()); }, triviaForward: function (s, era) { return triviaForward(s, d(), era); },
       pricePrev: function (s) { return pricePrev(s, d()); }, priceForward: function (s, decade) { return priceForward(s, d(), decade); }, priceHide: priceHide,
       auctionStep: auctionStep, turnStep: turnStep, truthsStep: truthsStep, setScenes: function (s, m) { s.settings.scenes = !!m; },
-      priceSelect: function (s, id) { return priceSelect(s, d(), id); }, priceNext: function (s, decade) { return priceNext(s, d(), decade); },
+      priceSelect: function (s, id) { return priceSelect(s, d(), id); }, priceNext: function (s, decade) { roundGuard(s, 'price'); return priceNext(s, d(), decade); },
       priceSetGuess: priceSetGuess, priceReveal: function (s) { return priceReveal(s, d()); }, priceAutoScore: function (s) { return priceAutoScore(s, d()); },
       truthsSetPresenter: truthsSetPresenter, truthsSetLabel: truthsSetLabel, truthsPrompt: truthsPrompt, truthsSetLie: truthsSetLie, truthsReveal: truthsReveal, truthsResult: truthsResult,
       auctionSelect: auctionSelect, auctionNext: auctionNext, auctionBid: auctionBid, auctionSetLeader: auctionSetLeader, auctionSell: auctionSell,
@@ -842,6 +897,7 @@
     autoTeams: autoTeams, assignTeam: assignTeam, addGift: addGift, editGift: editGift, formatClue: formatClue, setPhase: setPhase, showRules: showRules, defaultRuleCard: defaultRuleCard,
     lcrStartRound: lcrStartRound, lcrApplyRoll: lcrApplyRoll, lcrAddPot: lcrAddPot, lcrAwardPot: lcrAwardPot, lcrSuggestWinner: lcrSuggestWinner, lcrDiceFor: lcrDiceFor,
     setWager: setWager, resolveTeam: resolveTeam, distributeTeamDelta: distributeTeamDelta, teamResult: teamResult, roundKey: roundKey,
+    clampTotal: clampTotal, roundInfo: roundInfo, roundLimit: roundLimit, migrateState: migrateState, ROUND_MAX: ROUND_MAX, DEFAULT_TRIVIA_TOTAL: DEFAULT_TRIVIA_TOTAL, DEFAULT_PRICE_TOTAL: DEFAULT_PRICE_TOTAL,
     triviaSelect: triviaSelect, priceNext: priceNext, triviaNext: triviaNext, triviaReveal: triviaReveal, triviaHide: triviaHide, triviaStage: triviaStage, triviaShowQuestion: triviaShowQuestion, triviaHideQuestion: triviaHideQuestion, triviaPrev: triviaPrev, triviaForward: triviaForward, triviaTopic: triviaTopic, triviaPeriod: triviaPeriod,
     pricePrev: pricePrev, priceForward: priceForward, priceHide: priceHide, lcrSetRound: lcrSetRound, lcrAdvanceRoller: lcrAdvanceRoller, auctionStep: auctionStep, turnStep: turnStep, truthsStep: truthsStep, triviaFind: triviaFind, addCustomTrivia: addCustomTrivia,
     scorePrice: scorePrice, priceFind: priceFind, priceSelect: priceSelect, priceSetGuess: priceSetGuess, priceReveal: priceReveal, priceAutoScore: priceAutoScore,

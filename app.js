@@ -10,6 +10,19 @@
   /* ---------- helpers ---------- */
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function money(n) { return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  // v1.1.1 round progress labels: "Question 3 of 10" / "Item 2 of 8" / "Bonus Question 11"
+  function roundLabel(o, noun) {
+    if (!o) return '';
+    if (o.bonus) return 'Bonus ' + noun + ' ' + o.number;
+    return noun + ' ' + o.number + (o.limit ? ' of ' + o.limit : '');
+  }
+  function roundBadge(o, noun) {
+    if (!o || !o.limit) return '';
+    if (o.complete) return '<span class="round-flag done" data-round-done>Round Complete! → Next Round</span>';
+    if (o.last) return '<span class="round-flag last" data-round-last>Last ' + noun.toLowerCase() + ' of the round</span>';
+    if (o.bonus) return '<span class="round-flag bonus">Bonus round</span>';
+    return '';
+  }
   function fmtTime(sec) { sec = Math.max(0, sec); var m = Math.floor(sec / 60), s = sec % 60; return m + ':' + (s < 10 ? '0' : '') + s; }
   function byId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return null; }
   function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
@@ -169,8 +182,8 @@
     recap: 'Merry Christmas from the Heist crew!'
   };
 
-  function timerRing(t) {
-    return '<div class="tv-timer" data-timer><svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
+  function timerRing(t, C) {
+    return '<div class="tv-timer' + (C ? ' tvc-ring' : '') + '" data-timer' + (C ? ' data-ui="tvTimerToggle" role="button" tabindex="0" id="dkRing" title="Click to start / pause (Space)" aria-label="Timer — click to start or pause"' : '') + '><svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
       '<div class="t-num" data-tnum>' + fmtTime(t.duration) + '</div><div class="t-label" data-tlabel>' + esc(t.label || 'Timer') + '</div></div>';
   }
   function teamChip(t, extra) { return '<span class="team-dot" style="--tc:' + esc(t.color) + '"></span>' + esc(t.name) + (extra || ''); }
@@ -304,20 +317,26 @@
   }
   function sceneHTML(key) { return '<div class="scene scene-' + key + '" data-scene="' + key + '" aria-hidden="true">' + sceneSVG(key) + '</div><div class="scene-scrim" aria-hidden="true"></div>'; }
 
-  function renderTV(v) {
+  // C = integrated single-screen controls (v1.1.1) from ctlFor(); null on the Host preview / hidden-controls TV
+  function renderTV(v, C) {
     var meta = PHASE_META[v.phase] || PHASE_META.welcome;
-    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.scenes !== false ? ' has-scene' : '') + '">';
+    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl' : '') + '">';
     if (v.settings.scenes !== false) h += sceneHTML(sceneFor(v));
     h += '<div class="garland">' + lightsSVG(24) + '</div>';
     if (v.settings.snow) h += snowLayer();
-    h += '<header class="tv-head"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + '</div><h1 class="tv-title">' + meta.title + '</h1></div></div>' + timerRing(v.timer) + '</header>';
-    h += '<main class="tv-main">' + (TV[v.phase] || TV.welcome)(v) + '</main>';
+    h += '<header class="tv-head"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + meta.title + '</h1></div></div>' + (C ? C.corner : '') + timerRing(v.timer, C) + '</header>';
+    var body = (TV[v.phase] || TV.welcome)(v, C);
+    if (C && C.strip && !C.used) body = body.replace(/<\/section>\s*$/, actStrip(C.strip) + '</section>');
+    h += '<main class="tv-main">' + body + '</main>';
     h += '<footer class="tv-foot"><div class="tip">' + (FOOT_TIP[v.phase] || '') + '</div>' + tvLedger(v) + '</footer>';
     if (v.tv.overlay === 'rules') h += '<div class="tv-overlay rules-ov" data-overlay="rules">' + rulesCardHTML(v.tv.ruleCard || 'overview', true) + '</div>';
     if (v.tv.overlay === 'leaderboard') h += '<div class="tv-overlay" data-overlay="leaderboard">' + leaderboardHTML(v) + '</div>';
     h += '<div class="timesup" data-timesup hidden><span>Time\'s Up!</span></div>';
+    if (C && C.layer) h += C.layer;
     return h + '</div>';
   }
+  function ctlStrip(C) { if (!C || !C.strip) return ''; C.used = true; return actStrip(C.strip); }
+  function actStrip(inner) { return '<div class="tv-actions tvc" data-ctl>' + inner + '</div>'; }
   function leaderboardHTML(v) {
     var ps = v.players.slice().sort(function (a, b) { return b.chips - a.chips; });
     var h = '<div class="board-card"><div class="rc-kicker">Chip Ledger</div><h2 class="rc-title">Leaderboard</h2><ol class="lb">';
@@ -377,7 +396,7 @@
       }
       return h + '</section>';
     },
-    lcr: function (v) {
+    lcr: function (v, C) {
       var L = v.lcr || { round: 1, rounds: 3, pot: 0, inPlay: {}, winners: [] };
       var roller = byId(v.players, L.rollerId);
       var h = '<section class="lcr"><div class="dice-sheet">';
@@ -386,11 +405,15 @@
       });
       h += '<div class="dice-note">3 chips in front · 2 in reserve</div></div>';
       h += '<div class="pot-col"><div class="rounds">';
-      for (var r = 1; r <= (L.rounds || 3); r++) h += '<span class="' + (r < L.round || (L.done && r <= L.round) ? 'done' : r === L.round ? 'cur' : '') + '">Round ' + r + '</span>';
-      h += '</div><div class="pot"><div class="pot-label">Center Pot</div><div class="pot-num" data-pot>' + L.pot + '</div><div class="pot-sub">chips</div></div>';
+      for (var r = 1; r <= (L.rounds || 3); r++) {
+        var rc = (r < L.round || (L.done && r <= L.round) ? 'done' : r === L.round ? 'cur' : '');
+        h += C ? '<button class="rp ' + rc + '" data-act="lcrSetRound" data-args="[' + r + ']" id="dkRound' + r + '"' + (r === L.round ? ' aria-pressed="true"' : '') + '>Round ' + r + '</button>' : '<span class="' + rc + '">Round ' + r + '</span>';
+      }
+      h += '</div><div class="pot' + (C ? ' tvc pot-ctl' : '') + '">' + (C ? C.potMinus : '') + '<div class="pot-label">Center Pot</div><div class="pot-num" data-pot>' + L.pot + '</div><div class="pot-sub">chips</div>' + (C ? C.potPlus : '') + '</div>';
       if (L.done) h += '<div class="rolling">All 3 rounds complete!</div>';
       else if (roller) h += '<div class="rolling">Now rolling: <b>' + esc(roller.name) + '</b><span>' + plural(L.dice, 'die').replace('dies', 'dice') + '</span></div>';
       if (L.lastRoll) { var lr = byId(v.players, L.lastRoll.pid); h += '<div class="lastroll">' + esc(lr ? lr.name : '') + ' rolled ' + L.lastRoll.faces.map(function (f) { return '<i class="pip">' + f + '</i>'; }).join('') + '</div>'; }
+      if (C) { h += actStrip(C.strip); C.used = true; }
       h += '</div><div class="circle' + (v.players.length > 12 ? ' many' : '') + '">';
       var n = v.players.length;
       v.players.forEach(function (p, i) {
@@ -401,28 +424,28 @@
       if (L.winners.length) h += '<div class="circle-center">' + L.winners.map(function (w) { var p = byId(v.players, w.pid); return '<div>R' + w.round + ' · <b>' + esc(p ? p.name : '?') + '</b> +' + w.pot + '</div>'; }).join('') + '</div>';
       return h + '</div></section>';
     },
-    trivia: function (v) {
+    trivia: function (v, C) {
       var q = v.trivia;
-      if (!q) return '<section class="qa"><div class="q-wait">' + ICON.ornament + '<div>Christmas Trivia</div><small>Teams — set your wagers (1–5 chips)!</small></div>' + teamStrip(v) + '</section>';
+      if (!q) return '<section class="qa"><div class="q-wait">' + ICON.ornament + '<div>Christmas Trivia</div><small>Teams — set your wagers (1–5 chips)!</small></div>' + ctlStrip(C) + teamStrip(v) + '</section>';
       if (q.stage === 'wager') {
         // Stage 1 — Final-Jeopardy style: era + category only; question and answer stay off the TV
-        var wh = '<section class="qa jeop" data-stage="wager"><div class="jp-board era-b-' + q.era + '"><div class="jp-kicker">Question ' + q.number + ' · The Category Is…</div>';
+        var wh = '<section class="qa jeop" data-stage="wager"><div class="jp-board era-b-' + q.era + '"><div class="jp-kicker" data-qnum>' + esc(roundLabel(q, 'Question')) + ' · The Category Is…</div>' + (q.last || q.bonus ? '<div class="jp-flag">' + roundBadge(q, 'Question') + '</div>' : '');
         wh += '<div class="jp-era">' + esc(q.eraLabel) + '</div><div class="jp-cat">' + esc(q.topic || 'Christmas Trivia') + '</div>' + (q.period ? '<div class="jp-period">Time period · <b>' + esc(q.period) + '</b></div>' : '');
         wh += '<div class="jp-lock">' + ICON.chip + '<span>Lock in your wagers · <b>1–5 chips</b></span></div></div>';
-        return wh + teamStrip(v) + '</section>';
+        return wh + ctlStrip(C) + teamStrip(v) + '</section>';
       }
-      var h = '<section class="qa" data-stage="' + esc(q.stage || 'question') + '"><div class="q-meta"><span class="era era-' + q.era + '">' + esc(q.eraLabel) + '</span>' + (q.topic ? '<span class="q-topic">' + esc(q.topic) + '</span>' : '') + '<span class="qnum">Question ' + q.number + '</span></div>';
+      var h = '<section class="qa" data-stage="' + esc(q.stage || 'question') + '"><div class="q-meta"><span class="era era-' + q.era + '">' + esc(q.eraLabel) + '</span>' + (q.topic ? '<span class="q-topic">' + esc(q.topic) + '</span>' : '') + '<span class="qnum" data-qnum>' + esc(roundLabel(q, 'Question')) + '</span>' + roundBadge(q, 'Question') + '</div>';
       h += '<div class="q-text">' + esc(q.q) + '</div>';
       if (q.choices && !q.revealed) h += '<div class="choices">' + q.choices.map(function (c, i) { var right = q.revealed && q.a.toLowerCase().indexOf(String(c).toLowerCase().replace(/^"|"$/g, '')) >= 0; return '<span class="' + (right ? 'right' : '') + '"><i>' + 'ABCD'[i] + '</i>' + esc(c) + '</span>'; }).join('') + '</div>';
       if (q.revealed) h += '<div class="answer reveal-in" data-answer><div class="ans-k">Answer</div><div class="ans">' + esc(q.a) + '</div>' + (q.fact ? '<div class="fact">' + esc(q.fact) + '</div>' : '') + '<div class="src">Source: ' + esc(q.source) + '</div></div>';
       else h += '<div class="answer hidden-ans"><div class="ans-k">Answer hidden</div><div class="ans">Write it on your whiteboard!</div></div>';
-      return h + teamStrip(v) + '</section>';
+      return h + ctlStrip(C) + teamStrip(v) + '</section>';
     },
     price: function (v) {
       var p = v.price;
       if (!p) return '<section class="pir"><div class="q-wait">' + ICON.tag + '<div>Vintage Price Is Right</div><small>1950s–1980s originals · closest without going over</small></div>' + teamStrip(v) + '</section>';
       var r = p.result || {};
-      var h = '<section class="pir"><div class="pir-card"><div class="pir-year"><span>' + p.year + '</span><small>' + esc(p.decade) + '</small></div><div class="pir-body"><div class="pir-name">' + esc(p.name) + '</div><div class="pir-desc">' + esc(p.desc) + '</div></div>';
+      var h = '<section class="pir"><div class="q-meta pir-meta"><span class="qnum" data-inum>' + esc(roundLabel(p, 'Item')) + '</span>' + roundBadge(p, 'Item') + '</div><div class="pir-card"><div class="pir-year"><span>' + p.year + '</span><small>' + esc(p.decade) + '</small></div><div class="pir-body"><div class="pir-name">' + esc(p.name) + '</div><div class="pir-desc">' + esc(p.desc) + '</div></div>';
       if (p.revealed) h += '<div class="pir-price reveal-in" data-price><small>Original price</small><b class="' + (money(p.price).length >= 9 ? 'len-l' : money(p.price).length >= 7 ? 'len-m' : '') + '">' + money(p.price) + '</b><div class="src">' + esc(p.note) + '<br>Source: ' + esc(p.source) + '</div></div>';
       else h += '<div class="pir-price hidden-ans"><small>Original price</small><b>$ ? ? ?</b><div class="src">Closest without going over!</div></div>';
       h += '</div>';
@@ -461,8 +484,8 @@
       h += '<div class="lot-strip">' + v.gifts.map(function (x) { return '<span class="' + (x.status === 'owned' ? 'gone' : '') + (g && x.id === g.id ? ' cur' : '') + '">' + x.num + '</span>'; }).join('') + '</div>';
       return h + '</section>';
     },
-    swap: function (v) { return swapTV(v, false); },
-    lastcall: function (v) { return swapTV(v, true); },
+    swap: function (v, C) { return swapTV(v, false, C); },
+    lastcall: function (v, C) { return swapTV(v, true, C); },
     recap: function (v) {
       var h = '<section class="recap"><div class="sup">';
       (v.superlatives || []).forEach(function (s) { h += '<div class="sp sp-' + s.key + '"><small>' + esc(s.title) + '</small><b>' + esc(s.name) + '</b><span>' + esc(s.detail) + '</span></div>'; });
@@ -474,19 +497,21 @@
       return h + '</div></section>';
     }
   };
-  function swapTV(v, last) {
+  function swapTV(v, last, C) {
     var s = v.swap || {}, lc = v.lastcall || {};
     var active = last ? lc.active : s.active, ap = byId(v.players, active);
     var h = '<section class="swap">';
     h += '<div class="turn">';
     if (ap) {
-      h += '<div class="turn-now"><small>' + (last ? 'Last Call' : 'Turn ' + (s.idx + 1) + ' of ' + s.order.length) + '</small><b>' + esc(ap.name) + '</b><span>' + plural(ap.chips, 'chip') + '</span></div>';
+      h += '<div class="turn-now"><small>' + (last ? 'Last Call' : 'Turn ' + (s.idx + 1) + ' of ' + s.order.length) + '</small><b>' + esc(ap.name) + '</b><span>' + plural(ap.chips, 'chip') + '</span>' + (C ? '<div class="turn-opts tvc turn-ctl" data-ctl>' + C.strip + '</div>' : '') + '</div>';
+      if (C) C.used = true;
       var queue = last ? lc.queue.slice(lc.idx + 1) : s.order.slice(s.idx + 1);
       h += '<div class="turn-next">Up next: ' + (queue.slice(0, 4).map(function (id) { var p = byId(v.players, id); return esc(p ? p.name : ''); }).join(' · ') || '—') + '</div>';
-      h += '<div class="turn-opts"><span class="o steal">STEAL <b>3</b></span>' + (last ? '' : '<span class="o shield">SHIELD <b>5</b></span>') + '<span class="o pass">PASS</span></div>';
+      if (!C) h += '<div class="turn-opts"><span class="o steal">STEAL <b>3</b></span>' + (last ? '' : '<span class="o shield">SHIELD <b>5</b></span>') + '<span class="o pass">PASS</span></div>';
     } else if (last) {
       h += '<div class="turn-now"><small>Last Call</small><b>' + (lc.queue.length ? 'Complete!' : 'No one has 6+ chips') + '</b><span>On to the recap</span></div>';
     } else h += '<div class="turn-now"><small>Steal &amp; Shield</small><b>Circle complete</b></div>';
+    if (C && !C.used) { h += '<div class="turn-opts tvc turn-ctl" data-ctl>' + C.strip + '</div>'; C.used = true; }
     if (s.lastAction) {
       var la = s.lastAction, lp = byId(v.players, la.pid), tp = byId(v.players, la.target);
       var txt = la.type === 'steal' ? esc(lp ? lp.name : '') + ' stole from ' + esc(tp ? tp.name : '') : la.type === 'shield' ? esc(lp ? lp.name : '') + ' froze their gift' : esc(lp ? lp.name : '') + ' passed';
@@ -579,7 +604,7 @@
   function tvRenderStage() {
     var v = store.publicView(), prevFlash = lastView && lastView.flash ? lastView.flash.id : null;
     lastView = v;
-    tvWrapEl.innerHTML = renderTV(v);
+    tvWrapEl.innerHTML = renderTV(v, ctlFor(S(), 'tv'));
     fitTV(tvWrapEl);
     paintTimer(tvWrapEl, v.timer);
     if (v.flash && v.flash.id !== prevFlash && prevFlash !== null) toast(tvWrapEl.querySelector('.tv-stage'), v.flash);
@@ -589,10 +614,10 @@
     if (fKey && /INPUT|TEXTAREA/.test(fEl.tagName) && !/checkbox|radio|file|color/.test(fEl.type)) { fVal = fEl.value; try { fSel = [fEl.selectionStart, fEl.selectionEnd]; } catch (e) { fSel = null; } }
     var dock = document.getElementById('tvDock'), drawer = document.getElementById('tvDrawer');
     document.body.classList.toggle('dock-hidden', !!ui.dockHidden);
-    dock.className = 'tv-dock' + (ui.dockHidden ? ' collapsed' : '');
-    dock.innerHTML = dockHTML(s, 'tv');
+    dock.className = 'tv-dock collapsed';
+    dock.innerHTML = restoreHTML();
     drawer.hidden = !tvui.drawer; drawer.innerHTML = tvui.drawer ? drawerHTML(s) : '';
-    setDockH(dock);
+    setDockH(null);
     tvRenderStage();
     if (fKey) {
       var nEl = null; try { nEl = document.querySelector(fKey); } catch (e) { nEl = null; }
@@ -613,7 +638,7 @@
       lastRaw = rawState();
       broadcast();
       sfxFor(meta.action, meta);
-      if (ui.quiet) tvRenderStage(); else render();
+      render(); // v1.1.1: controls live on the stage, so always re-render with focus/caret preservation
     });
     if (bc) {
       bc.onmessage = function (ev) { var m = ev.data || {}; if (m.type === 'view') syncFromStorage(); else if (m.type === 'hello') broadcast(); };
@@ -628,8 +653,9 @@
       paintTimer(tvWrapEl, S().timer);
       requestAnimationFrame(frame);
     })();
-    document.getElementById('tvArea').addEventListener('dblclick', function () { if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {}); });
-    window.addEventListener('resize', function () { if (!ui.dockHidden) setDockH(document.getElementById('tvDock')); fitTV(tvWrapEl); });
+    document.getElementById('tvArea').addEventListener('dblclick', function (ev) {
+      if (ev.target.closest && ev.target.closest('button,input,select,label,[data-ctl],[data-ui],[data-act]')) return; if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {}); });
+    window.addEventListener('resize', function () { fitTV(tvWrapEl); });
     window.__heist.store = store;
     window.__heist.tvView = function () { return lastView; };
   }
@@ -682,7 +708,7 @@
       lastRaw = rawState();
       broadcast();
       sfxFor(meta.action, meta);
-      if (ui.quiet) refreshPreview(); else render();
+      if (ui.quiet && !ui.present) refreshPreview(); else render();
     });
     if (bc) bc.onmessage = function (ev) { var m = ev.data || {}; if (m.type === 'hello') broadcast(); else if (m.type === 'view') syncFromStorage(); };
     window.addEventListener('storage', function (ev) { if (ev.key === E.STORAGE_KEY) syncFromStorage(); });
@@ -739,9 +765,12 @@
   function triviaPrimaryLabel(s) {
     if (!s.trivia.currentId) return 'Deal First Question →';
     var st = E.triviaStage(s);
-    return st === 'wager' ? 'Show Question →' : st === 'question' ? 'Reveal Answer' : 'Next Question →';
+    return st === 'wager' ? 'Show Question →' : st === 'question' ? 'Reveal Answer' : E.roundInfo(s, 'trivia').complete ? 'Round Complete → Next Round' : 'Next Question →';
   }
-  function pricePrimaryLabel(s) { return !s.price.currentId ? 'Deal First Item →' : s.price.revealed ? 'Next Item →' : 'Reveal Price'; }
+  function pricePrimaryLabel(s) { return !s.price.currentId ? 'Deal First Item →' : E.roundInfo(s, 'price').complete ? 'Round Complete → Next Round' : s.price.revealed ? 'Next Item →' : 'Reveal Price'; }
+  var NEXT_ROUND = { trivia: ['price', 'Price Is Right'], price: ['truths', 'Two Truths'] };
+  function playMoreBtn(kind) { return btn('Play 1 More', kind === 'price' ? 'pricePlayMore' : 'triviaPlayMore', kind === 'price' ? (ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null) : null, 'gold-o', ' id="dkPlayMore" title="Add a bonus ' + (kind === 'price' ? 'item' : 'question') + ' to this round"'); }
+  function roundCount(s, kind) { var ri = E.roundInfo(s, kind); return ri.number ? '<span class="dk-k dk-count" id="dkCount" title="Round progress">' + (ri.bonus ? 'Bonus ' : '') + ri.number + (ri.limit ? '/' + ri.limit : '') + '</span>' : ''; }
   var DOCK = {
     welcome: function (s) {
       return btn('Start Game →', 'setPhase', ['lobby'], 'gold', ' id="dkStartGame"') + (s.players.length ? '' : btn('Load sample family', 'loadSample')) + uiBtn('Setup Drawer', 'tvDrawer', '', ' id="dkSetup2"');
@@ -763,42 +792,42 @@
       var i = s.trivia.used.indexOf(s.trivia.currentId), st = s.trivia.currentId ? E.triviaStage(s) : null;
       var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev" title="Previous question (←)"' + (i > 0 ? '' : ' disabled') + '>← Prev</button>';
       h += uiBtn(triviaPrimaryLabel(s), 'tvPrimary', 'gold big', ' id="dkPrimary" title="Enter"');
-      if (st === 'question') h += btn('Hide Question', 'triviaHideQuestion', null, '', ' id="dkStepBack"');
-      if (st === 'answer') h += btn('Hide Answer', 'triviaHide', null, '', ' id="dkStepBack"');
+      if (E.roundInfo(s, 'trivia').complete) h += playMoreBtn('trivia');
       h += '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next question (→)">Next →</button>';
-      h += '<span class="dk-seg" role="group" aria-label="Era filter">' + [['all', 'All'], ['classics', 'Classics'], ['movies', 'Movies'], ['modern', 'Modern']].map(function (e) { return btn(e[1], 'setEraFilter', [e[0]], 'seg-b' + ((s.trivia.eraFilter || 'all') === e[0] ? ' on' : '')); }).join('') + '</span>';
-      return h + popBtn('Wagers &amp; Scores', 'wagers', '', 'dkWagers');
+      if (st === 'question') h += btn('Hide Question', 'triviaHideQuestion', null, 'subtle', ' id="dkStepBack"');
+      if (st === 'answer') h += btn('Hide Answer', 'triviaHide', null, 'subtle', ' id="dkStepBack"');
+      return h + popBtn('Wagers', 'wagers', 'subtle', 'dkWagers');
     },
     price: function (s) {
       var i = s.price.used.indexOf(s.price.currentId);
       var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev" title="Previous item (←)"' + (i > 0 ? '' : ' disabled') + '>← Prev</button>';
       h += uiBtn(pricePrimaryLabel(s), 'tvPrimary', 'gold big', ' id="dkPrimary" title="Enter"');
-      if (s.price.revealed) h += btn('Hide Price', 'priceHide', null, '', ' id="dkStepBack"');
+      if (E.roundInfo(s, 'price').complete) h += playMoreBtn('price');
+      h += popBtn('Guesses', 'guesses', s.price.currentId && !s.price.revealed ? 'gold-o' : 'subtle', 'dkGuesses');
       h += '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next item (→)">Next →</button>';
-      h += '<span class="dk-seg" role="group" aria-label="Decade filter">' + [['all', 'All'], ['1950s', '50s'], ['1960s', '60s'], ['1970s', '70s'], ['1980s', '80s']].map(function (d) { return segBtn(d[1], (ui.priceDecade || 'all') === d[0], 'data-ui="tvDecade" data-v="' + d[0] + '"'); }).join('') + '</span>';
-      h += popBtn('Enter Team Guesses', 'guesses', s.price.currentId && !s.price.revealed ? 'gold-o' : '', 'dkGuesses');
-      if (s.price.revealed) h += btn('Auto-score', 'priceAutoScore', null, '', ' id="dkAutoScore"');
-      return h + popBtn('Wagers', 'wagers', '', 'dkWagers');
+      if (s.price.revealed) h += btn('Hide Price', 'priceHide', null, 'subtle', ' id="dkStepBack"') + btn('Auto-score', 'priceAutoScore', null, 'subtle', ' id="dkAutoScore"');
+      return h + popBtn('Wagers', 'wagers', 'subtle', 'dkWagers');
     },
     truths: function (s) {
       var T = s.truths, t = E.team(s, T.teamId), r = t ? E.teamResult(s, t.id, 'truths:' + t.id) : null;
-      var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev">← Prev Presenter</button><button data-ui="tvStep" data-dir="1" id="dkNext">Next Presenter →</button>';
-      if (!t) return h;
+      var nx = '<button data-ui="tvStep" data-dir="1" id="dkNext">Next Presenter →</button>';
+      var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev">← Prev Presenter</button>';
+      if (!t) return h + nx;
       h += uiBtn('Draw Prompt Idea', 'tvPrompt', '', ' id="dkPrompt"') + popBtn('Story Labels', 'labels', '', 'dkLabels');
       h += '<span class="dk-seg" role="group" aria-label="Reveal the lie"><span class="dk-k">Reveal Lie</span>' + [0, 1, 2].map(function (k) { return '<button class="seg-b' + (T.revealed && T.lieIdx === k ? ' on' : '') + '" data-ui="tvRevealLie" data-i="' + k + '" id="dkLie' + (k + 1) + '"' + (T.revealed ? ' disabled' : '') + '>#' + (k + 1) + '</button>'; }).join('') + '</span>';
       if (T.revealed && !r) h += btn('Fooled the Room (+wager)', 'truthsResult', [true], 'win', ' id="dkFooled"') + btn('Caught (−wager)', 'truthsResult', [false], 'lose', ' id="dkCaught"');
       if (r) h += '<span class="pill ' + (r.win ? 'gold' : 'bad') + '">' + (r.win ? 'Fooled the room +' : 'Caught −') + r.wager + '</span>';
-      return h + popBtn('Wager', 'wagers', '', 'dkWagers');
+      return h + popBtn('Wager', 'wagers', 'subtle', 'dkWagers') + nx;
     },
     auction: function (s) {
       var A = s.auction, g = E.gift(s, A.giftId), wrapped = s.gifts.filter(function (x) { return x.status === 'wrapped'; });
-      var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev"' + (wrapped.length ? '' : ' disabled') + '>← Gift</button><button data-ui="tvStep" data-dir="1" id="dkNext"' + (wrapped.length ? '' : ' disabled') + '>' + (g ? 'Gift →' : 'Show First Gift →') + '</button>';
+      var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev"' + (wrapped.length ? '' : ' disabled') + '>← Gift</button>', nx = '<button data-ui="tvStep" data-dir="1" id="dkNext"' + (wrapped.length ? '' : ' disabled') + ' class="' + (g ? '' : 'gold big') + '">' + (g ? 'Gift →' : 'Show First Gift →') + '</button>';
       if (g && g.status === 'wrapped') {
         h += '<span class="dk-k">Gift #' + g.num + ' · Bid <b data-dk-bid>' + A.bid + '</b></span>' + btn('−1', 'auctionBid', [-1, 'add'], '', ' id="dkBidMinus"') + btn('+1', 'auctionBid', [1, 'add'], '', ' id="dkBid1"') + btn('+2', 'auctionBid', [2, 'add'], '', ' id="dkBid2"') + btn('+5', 'auctionBid', [5, 'add'], '', ' id="dkBid5"');
         h += '<select data-change="auctionSetLeader" id="dkLeader" aria-label="Leading bidder">' + playerOptions(s, A.leaderId, function (p) { return !E.giftOf(s, p.id); }, 'Leading bidder…') + '</select>';
         h += '<input id="tvContents" class="dk-text" placeholder="What\'s inside?" aria-label="Unwrapped gift name">' + uiBtn('SOLD!', 'tvSell', 'gold big', ' id="dkSold"');
       }
-      return h + uiBtn('Free Leftover', 'tvLeftover', '', ' id="dkLeftover"');
+      return h + nx + uiBtn('Free Leftover', 'tvLeftover', 'subtle', ' id="dkLeftover"');
     },
     swap: function (s) { return turnDock(s, false); },
     lastcall: function (s) { return turnDock(s, true); },
@@ -808,13 +837,12 @@
   };
   function turnDock(s, last) {
     var active = last ? E.lastCallActive(s) : E.swapActive(s), ap = E.player(s, active), idx = last ? s.lastcall.idx : s.swap.idx;
-    var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev"' + (idx > 0 ? '' : ' disabled') + '>← Prev Turn</button>';
-    if (!ap) return h + '<span class="dk-k">' + (last ? 'Last Call is finished' : 'The circle is finished') + '</span>' + btn(last ? 'Recap →' : 'Last Call →', 'setPhase', [last ? 'recap' : 'lastcall'], 'gold');
-    h += '<span class="dk-k">Now: <b>' + esc(ap.name) + '</b> · ' + plural(ap.chips, 'chip') + '</span>';
+    var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev"' + (idx > 0 ? '' : ' disabled') + ' title="Previous turn (←)">← Prev</button>';
+    if (!ap) return h + btn(last ? 'Recap →' : 'Last Call →', 'setPhase', [last ? 'recap' : 'lastcall'], 'gold big');
     h += popBtn('STEAL (3)', 'steal', 'gold', 'dkSteal');
     if (!last) h += btn('SHIELD (5)', 'swapAction', ['shield', null, { override: ui.override }], 'ice', ' id="dkShield"');
     h += btn('PASS', last ? 'lastCallAction' : 'swapAction', ['pass'], '', ' id="dkPass"');
-    return h + '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next turn = pass (→)">Next Turn →</button>';
+    return h + '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next turn = pass (→)">Next →</button>';
   }
   function popHTML(s, pop) {
     var h = '<div class="pop-head"><b>' + ({ wagers: 'Team wagers &amp; scoring', guesses: 'Whiteboard price guesses', labels: 'Story labels (shown on TV)', award: 'Award the Center Pot', steal: 'Steal a gift (3 chips → victim)' }[pop] || '') + '</b><button data-ui="tvPop" data-pop="" class="xs" aria-label="Close">✕</button></div>';
@@ -846,25 +874,59 @@
     }
     return h;
   }
-  function dockHTML(s, mode) {
-    if (tvui.popPhase !== s.phase) { tvui.pop = null; tvui.popPhase = s.phase; }
-    var hidden = !!ui.dockHidden, i = E.PHASES.indexOf(s.phase);
-    var tog = '<button data-ui="dockToggle" class="gm-handle dock-toggle" id="dkToggle" title="Show / hide the control bar (H)" aria-expanded="' + !hidden + '">' + (hidden ? 'Controls ▴' : 'Hide Bar ▾') + '</button>';
-    if (hidden) return tog;
-    var h = '<div class="dock-body gm-body">';
-    h += '<div class="dock-row dock-ctx"><div class="dock-grp dock-phase">' + btn('◀', 'setPhase', [E.PHASES[Math.max(0, i - 1)]], 'dk-ic', ' aria-label="Previous round"' + (i > 0 ? '' : ' disabled')) +
-      '<select data-ui-change="tvPhase" id="dkPhase" aria-label="Round">' + PHASE_NAV.map(function (p) { return '<option value="' + p[0] + '"' + (p[0] === s.phase ? ' selected' : '') + '>' + p[1] + '</option>'; }).join('') + '</select>' +
-      btn('▶', 'setPhase', [E.PHASES[Math.min(E.PHASES.length - 1, i + 1)]], 'dk-ic', ' aria-label="Next round"' + (i < E.PHASES.length - 1 ? '' : ' disabled')) + '</div>';
-    h += '<div class="dock-grp dock-actions">' + (DOCK[s.phase] || DOCK.welcome)(s) + '</div></div>';
-    h += '<div class="dock-row dock-tools"><div class="dock-grp dock-timer"><input id="tvTime" class="dk-time" inputmode="numeric" placeholder="0:45" aria-label="Timer — type seconds or m:ss, then Enter">' + uiBtn('Set', 'tvTimeSet', '', ' id="dkTimeSet"') +
-      (s.timer.running ? btn('Pause', 'timerPause', null, '', ' id="dkPause" title="Space"') : btn('Start', 'timerStart', null, 'go', ' id="dkStart" title="Space"')) + btn('Reset', 'timerReset', null, '', ' id="dkReset"') + btn('+15s', 'timerAdd', [15], '', ' id="dkPlus"') + btn('−10s', 'timerAdd', [-10], '', ' id="dkMinus"') +
-      [30, 45, 60, 90].map(function (p) { return '<button data-ui="tvPreset" data-secs="' + p + '" class="preset" id="dkPre' + p + '">' + p + 's</button>'; }).join('') + '</div>';
-    h += '<div class="dock-grp dock-sys">' + uiBtn('Rules <kbd>R</kbd>', 'tvRules', '', ' id="dkRules"') + btn(s.settings.muted ? 'Sound Off' : 'Sound On', 'setMuted', [!s.settings.muted]) + btn(s.settings.snow ? 'Snow On' : 'Snow Off', 'setSnow', [!s.settings.snow]) +
-      btn(s.settings.scenes !== false ? 'Scenes On' : 'Scenes Off', 'setScenes', [s.settings.scenes === false], '', ' id="dkScenes"') + uiBtn('Undo', 'undo', '', store.canUndo() ? '' : ' disabled') + uiBtn('Setup', 'tvDrawer', '', ' id="dkSetup"') +
-      (mode === 'tv' ? uiBtn('Host Console', 'tvHost', '', ' id="dkHost"') : uiBtn('Exit Presentation', 'present', '', ' id="dkExit"')) + tog + '</div></div>';
-    if (tvui.pop) h += '<div class="dock-pop" data-pop="' + tvui.pop + '">' + popHTML(s, tvui.pop) + '</div>';
-    return h + '</div>';
+  // v1.1.1 INTEGRATED controls: woven into the TV stage itself (no separate bottom bar).
+  //   C.round  → round pill beside the level kicker (top-left)       C.corner → Rules / ⚙ + timer pills (top-right)
+  //   C.strip  → the round's action strip under its card               C.layer  → popovers + the ⚙ Gear menu
+  function ctlFor(s, mode) {
+    if (ui.dockHidden) return null;
+    if (tvui.popPhase !== s.phase) { if (tvui.pop !== 'gear') tvui.pop = null; tvui.popPhase = s.phase; }
+    var nav = PHASE_NAV.filter(function (p) { return p[0] === s.phase; })[0];
+    var C = { used: false };
+    C.round = '<button class="tvc-pill round-pill" data-ui="tvPop" data-pop="rounds" id="dkRound" aria-expanded="' + (tvui.pop === 'rounds') + '" title="Jump to another round">' + esc(nav ? nav[1] : s.phase) + ' ▾</button>';
+    C.corner = '<div class="tv-corner tvc" data-ctl><div class="tc-row">' + uiBtn('? Rules', 'tvRules', 'subtle', ' id="dkRules" title="Rules Card (R)"') +
+      '<button class="gear' + (tvui.pop === 'gear' ? ' on' : '') + '" data-ui="tvPop" data-pop="gear" id="dkGear" title="Settings &amp; more" aria-label="Settings" aria-expanded="' + (tvui.pop === 'gear') + '">⚙</button></div>' +
+      '<div class="tc-row">' + (s.timer.running ? btn('❚❚ Pause', 'timerPause', null, '', ' id="dkPause" title="Space"') : btn('▶ Start', 'timerStart', null, 'go', ' id="dkStart" title="Space"')) +
+      btn('+15s', 'timerAdd', [15], '', ' id="dkPlus"') + btn('Reset', 'timerReset', null, 'subtle', ' id="dkReset"') +
+      '<button data-ui="tvPop" data-pop="timer" id="dkTimeBtn" class="' + (tvui.pop === 'timer' ? 'on' : 'subtle') + '" title="Type a time or pick a preset" aria-expanded="' + (tvui.pop === 'timer') + '">⏱ Set</button></div></div>';
+    if (s.phase === 'lcr') {
+      var L = s.lcr, roller = E.player(s, L.rollerId);
+      C.potMinus = '<div class="pot-btns l">' + btn('−1', 'lcrAddPot', [-1], '', ' id="dkPotMinus" aria-label="Pot minus 1"') + '</div>';
+      C.potPlus = '<div class="pot-btns r">' + btn('+1', 'lcrAddPot', [1], '', ' id="dkPot1" aria-label="Pot plus 1"') + btn('+3', 'lcrAddPot', [3], '', ' id="dkPot3" aria-label="Pot plus 3"') + '</div>';
+      C.strip = L.done ? btn('Next Round: Trivia →', 'setPhase', ['trivia'], 'gold big') : btn('Next Roller →', 'lcrNextRoller', null, '', ' id="dkNextRoller"' + (roller ? '' : ' disabled')) + popBtn('Award Pot', 'award', 'gold', 'dkAward');
+    } else if (s.phase === 'swap' || s.phase === 'lastcall') C.strip = turnDock(s, s.phase === 'lastcall');
+    else C.strip = (DOCK[s.phase] || DOCK.welcome)(s);
+    var restore = '';
+    C.layer = (tvui.pop ? '<div class="tv-pop tvc pop-' + tvui.pop + '" data-pop="' + tvui.pop + '" data-ctl>' + (tvui.pop === 'gear' ? gearHTML(s, mode) : tvui.pop === 'rounds' ? roundsHTML(s) : tvui.pop === 'timer' ? timerPopHTML(s) : popHTML(s, tvui.pop)) + '</div>' : '') + restore;
+    return C;
   }
+  function popHead(title) { return '<div class="pop-head"><b>' + title + '</b><button data-ui="tvPop" data-pop="" class="xs" aria-label="Close" id="dkPopClose">✕</button></div>'; }
+  function roundsHTML(s) {
+    return popHead('Jump to a round') + '<div class="pop-list rounds-list">' + PHASE_NAV.map(function (p) { return btn(p[1], 'setPhase', [p[0]], p[0] === s.phase ? 'on' : '', ' id="go-' + p[0] + '"'); }).join('') + '</div>';
+  }
+  function timerPopHTML(s) {
+    return popHead('Timer') + '<div class="row tp-row"><input id="tvTime" class="dk-time" inputmode="numeric" placeholder="1:15" aria-label="Timer — type seconds or m:ss, then Enter">' + uiBtn('Set', 'tvTimeSet', 'gold', ' id="dkTimeSet"') + '</div>' +
+      '<div class="row tp-row">' + [30, 45, 60, 90].map(function (p) { return '<button data-ui="tvPreset" data-secs="' + p + '" class="preset" id="dkPre' + p + '">' + p + 's</button>'; }).join('') + btn('−10s', 'timerAdd', [-10], '', ' id="dkMinus"') + btn('+15s', 'timerAdd', [15], '') + '</div>' +
+      '<p class="muted">Type <b>75</b>, <b>1:15</b> or <b>2m</b> and press Enter. Click the timer ring (or Space) to start / pause.</p>';
+  }
+  function gearHTML(s, mode) {
+    var g = popHead('⚙ Settings &amp; Controls');
+    g += '<div class="gear-sec"><div class="gear-h">Game &amp; round settings</div>' + roundLengthsHTML(s, true);
+    g += '<div class="rl-row"><span class="rl-k">Trivia era</span><span class="rl-seg">' + [['all', 'All'], ['classics', 'Classics'], ['movies', 'Movies'], ['modern', 'Modern']].map(function (e) { return btn(e[1], 'setEraFilter', [e[0]], 'seg-b' + ((s.trivia.eraFilter || 'all') === e[0] ? ' on' : ''), ' id="era-' + e[0] + '"'); }).join('') + '</span></div>';
+    g += '<div class="rl-row"><span class="rl-k">Price decade</span><span class="rl-seg">' + [['all', 'All'], ['1950s', '50s'], ['1960s', '60s'], ['1970s', '70s'], ['1980s', '80s']].map(function (d) { return segBtn(d[1], (ui.priceDecade || 'all') === d[0], 'data-ui="tvDecade" data-v="' + d[0] + '" id="dec-' + d[0] + '"'); }).join('') + '</span></div></div>';
+    g += '<div class="gear-sec"><div class="gear-h">Rounds</div><div class="pop-list rounds-list">' + PHASE_NAV.map(function (p) { return btn(p[1], 'setPhase', [p[0]], p[0] === s.phase ? 'on' : '', ' id="gp-' + p[0] + '"'); }).join('') + '</div></div>';
+    g += '<div class="gear-sec"><div class="gear-h">Setup</div><div class="pop-list">' + uiBtn('Players · Teams · Gifts…', 'tvDrawer', 'gold-o', ' id="dkSetup"') + uiBtn('Rules Cards', 'tvRules') + '</div></div>';
+    g += '<div class="gear-sec"><div class="gear-h">Display, audio &amp; backup</div><div class="pop-list">' +
+      btn(s.settings.muted ? 'Sound Off' : 'Sound On', 'setMuted', [!s.settings.muted], s.settings.muted ? '' : 'on', ' id="dkSound"') +
+      btn(s.settings.snow ? 'Snow On' : 'Snow Off', 'setSnow', [!s.settings.snow], s.settings.snow ? 'on' : '', ' id="dkSnow"') +
+      btn(s.settings.scenes !== false ? 'Scenes On' : 'Scenes Off', 'setScenes', [s.settings.scenes === false], s.settings.scenes !== false ? 'on' : '', ' id="dkScenes"') +
+      uiBtn('Hide On-Screen Controls <kbd>H</kbd>', 'dockToggle', '', ' id="dkHide"') + uiBtn('Undo <kbd>Ctrl+Z</kbd>', 'undo', '', ' id="dkUndo"' + (store.canUndo() ? '' : ' disabled')) +
+      uiBtn('Export Backup', 'export', '', ' id="dkExportGear"') + '<label class="filebtn" id="dkImport">Import Backup<input type="file" accept="application/json,.json" data-ui-change="import"></label>' +
+      (mode === 'tv' ? uiBtn('Switch to Host Console', 'tvHost', '', ' id="dkHost"') : uiBtn('Exit Presentation', 'present', '', ' id="dkExit"')) + '</div></div>';
+    return g;
+  }
+  // Pure display mode (H): only a faint ⚙ handle in the corner, outside the 16:9 stage
+  function restoreHTML() { return ui.dockHidden ? '<button data-ui="dockToggle" class="gm-handle dock-toggle" id="dkToggle" title="Show on-screen controls (H)" aria-expanded="false">⚙ Controls</button>' : ''; }
+
   function drawerHTML(s) {
     return '<div class="drawer-head"><b>Setup · Players, Teams &amp; Gifts</b><button data-ui="tvDrawer" id="dkDrawerClose" aria-label="Close setup">Close ✕</button></div><div class="drawer-body panel">' + PANELS.lobby(s) + '</div>';
   }
@@ -885,9 +947,11 @@
       var st = E.triviaStage(s);
       if (st === 'wager') return showQuestion();
       if (st === 'question') return act('triviaReveal');
+      if (E.roundInfo(s, 'trivia').complete) return act('setPhase', 'price');
       return act('triviaForward');
     }
     if (s.phase === 'price') {
+      if (E.roundInfo(s, 'price').complete) return act('setPhase', 'truths');
       if (!s.price.currentId || s.price.revealed) return tvStep(1);
       return act('priceReveal');
     }
@@ -908,9 +972,10 @@
     return false;
   }
   var TV_UI = {
-    dockToggle: function () { ui.dockHidden = !ui.dockHidden; ui.gmCollapsed = ui.dockHidden; render(); },
+    dockToggle: function () { ui.dockHidden = !ui.dockHidden; ui.gmCollapsed = ui.dockHidden; tvui.pop = null; render(); },
+    tvTimerToggle: function () { act(S().timer.running ? 'timerPause' : 'timerStart'); },
     tvPop: function (el) { var p = el.getAttribute('data-pop'); tvui.pop = !p || tvui.pop === p ? null : p; tvui.popPhase = S().phase; render(); },
-    tvDrawer: function () { tvui.drawer = !tvui.drawer; render(); },
+    tvDrawer: function () { tvui.drawer = !tvui.drawer; if (tvui.drawer) tvui.pop = null; render(); },
     tvHost: function () { location.href = location.pathname + (params.has('nosw') ? '?nosw=1' : ''); },
     tvMode: function () { location.href = location.pathname + '?view=tv' + (params.has('nosw') ? '&nosw=1' : ''); },
     tvTimeSet: function () {
@@ -947,11 +1012,17 @@
     return el.id && /INPUT|TEXTAREA|SELECT/.test(el.tagName) ? '#' + el.id : null;
   }
   function refreshPreview() {
-    if (ui.present) { var ps = document.getElementById('presentStage'); if (ps) { ps.innerHTML = renderTV(store.publicView()); fitTV(ps); } }
+    if (ui.present) { var ps = document.getElementById('presentStage'); if (ps) { ps.innerHTML = renderTV(store.publicView(), ctlFor(S(), 'present')); fitTV(ps); } }
     else { var pv = document.getElementById('tvPreview'); if (pv) { pv.innerHTML = renderTV(store.publicView()); fitTV(pv); } }
     paintTimer(document, S().timer);
   }
   function render() {
+    // v1.1.1: a render can blur a focused field whose focusout flushes a live edit → re-entrant render; queue it instead
+    if (ui.rendering) { ui.pendingRender = true; setTimeout(function () { if (ui.pendingRender) render(); }, 0); return; }
+    ui.rendering = true;
+    try { renderNow(); } finally { ui.rendering = false; }
+  }
+  function renderNow() {
     if (ui.pointerDown && Date.now() - (ui.pointerAt || 0) < 3000) { ui.pendingRender = true; setTimeout(function () { if (ui.pendingRender) render(); }, 3050); return; }
     ui.pointerDown = false;
     ui.pendingRender = false;
@@ -972,7 +1043,7 @@
     h += '<div id="hostToast" class="host-toast"></div>';
     $app.innerHTML = h;
     document.body.classList.toggle('dock-hidden', !!(ui.present && ui.dockHidden));
-    setDockH(ui.present ? document.getElementById('presentDock') : null);
+    setDockH(null);
     refreshPreview();
     if (fKey) {
       var nEl = null; try { nEl = $app.querySelector(fKey); } catch (e) { nEl = null; }
@@ -983,6 +1054,19 @@
       }
     }
     window.scrollTo(0, keepScroll);
+  }
+  // v1.1.1 Round lengths (host Lobby + TV Setup drawer): presets, a direct number box, and No limit
+  function roundLengthsHTML(s) {
+    function rowFor(kind, label, presets, unit) {
+      var cur = E.roundLimit(s, kind), act = kind === 'price' ? 'setPriceTotal' : 'setTriviaTotal', id = kind === 'price' ? 'priceTotal' : 'triviaTotal';
+      var h = '<div class="rl-row" id="rl-' + kind + '"><span class="rl-k">' + label + '</span><span class="rl-seg" role="group" aria-label="' + label + '">';
+      presets.forEach(function (n) { h += btn(n === 150 ? 'All (150)' : String(n), act, [n], 'seg-b' + (cur === n ? ' on' : ''), ' data-rl="' + n + '" aria-pressed="' + (cur === n) + '"'); });
+      h += btn('No limit', act, [0], 'seg-b' + (cur === 0 ? ' on' : ''), ' data-rl="0" aria-pressed="' + (cur === 0) + '"') + '</span>';
+      h += '<label class="rl-num">or type <input type="number" min="1" max="150" step="1" inputmode="numeric" id="' + id + 'Input" class="num" value="' + (cur || '') + '" placeholder="∞" data-change="' + act + '" aria-label="' + label + ' (1–150)"> ' + unit + '</label></div>';
+      return h;
+    }
+    return '<div class="round-lengths" id="roundLengths"><div class="sub-h">Round lengths <span class="muted">· how many play in each round (1–150) · TV shows “Question 3 of 10”</span></div>' +
+      rowFor('trivia', 'Trivia questions', [5, 10, 15, 20, 150], 'questions') + rowFor('price', 'Price Is Right items', [5, 8, 10, 15, 150], 'items') + '</div>';
   }
   function btn(label, actName, a, cls, extra) {
     return '<button class="' + (cls || '') + '" data-act="' + actName + '"' + (a ? ' data-args="' + args(a) + '"' : '') + (extra || '') + '>' + label + '</button>';
@@ -1040,7 +1124,7 @@
   }
   function presentHTML(s) {
     // v1.1.0: Presentation Mode uses the same single-screen control dock as ?view=tv
-    return '<div class="present-stage" id="presentStage"></div><div class="tv-dock present-dock gm-bar' + (ui.dockHidden ? ' collapsed' : '') + '" id="presentDock">' + dockHTML(s, 'present') + '</div>' +
+    return '<div class="present-stage" id="presentStage"></div><div class="tv-dock present-dock gm-bar collapsed" id="presentDock">' + restoreHTML() + '</div>' +
       (tvui.drawer ? '<aside class="tv-drawer" id="tvDrawer">' + drawerHTML(s) + '</aside>' : '');
   }
 
@@ -1096,7 +1180,7 @@
         '<ol class="howto"><li>Click <b>Launch TV Display</b> and drag that window onto the TV (double-click it for fullscreen).</li><li>Or use <b>Presentation Mode</b> if you are mirroring one screen — spoilers hide, a small GM bar floats at the bottom.</li><li>Everything saves automatically on this device and works offline.</li></ol>';
     },
     lobby: function (s) {
-      var h = '<h2>Lobby · Roster, Teams &amp; Gifts</h2>';
+      var h = '<h2>Lobby · Roster, Teams &amp; Gifts</h2>' + roundLengthsHTML(s);
       h += '<div class="sub-h">Players around the circle (' + s.players.length + ') <span class="muted">· seat order = turn order · Left = next seat</span></div>';
       h += '<div class="row"><textarea id="quickAdd" rows="2" placeholder="Quick add: Grandma Rose (grand), Uncle Mike (adult), Emma (kid)…"></textarea><button data-ui="quickAdd" class="gold">Add players</button></div>';
       h += '<div class="row">' + btn('Load sample 12-player family', 'loadSample') + btn('Reset all chips to 5', 'resetAllChips', [5]) + '</div>';
@@ -1141,7 +1225,8 @@
     trivia: function (s) {
       var q = s.trivia.currentId ? E.triviaFind(s, D, s.trivia.currentId) : null, key = E.roundKey(s);
       var all = D.TRIVIA.concat(s.trivia.custom);
-      var h = '<h2>Level 2A · Christmas Trivia <small>' + s.trivia.used.length + ' of ' + all.length + ' used</small></h2>';
+      var tri = E.roundInfo(s, 'trivia');
+      var h = '<h2>Level 2A · Christmas Trivia <small>' + s.trivia.used.length + ' of ' + all.length + ' used · round: ' + (tri.limit ? tri.limit + ' questions' : 'no limit') + '</small></h2>';
       h += '<div class="row"><select data-change="setEraFilter"><option value="all">Balanced mix (all eras)</option>' + Object.keys(D.ERAS).map(function (k) { return '<option value="' + k + '"' + (s.trivia.eraFilter === k ? ' selected' : '') + '>' + D.ERAS[k].label + '</option>'; }).join('') + (s.trivia.custom.length ? '<option value="custom"' + (s.trivia.eraFilter === 'custom' ? ' selected' : '') + '>Family (custom)</option>' : '') + '</select>' +
         btn('← Prev', 'triviaPrev', null, '', ' id="prevTrivia"' + (s.trivia.used.indexOf(s.trivia.currentId) > 0 ? '' : ' disabled')) + btn('Next →', 'triviaForward', null, '', ' id="fwdTrivia"') +
         btn('Deal next question', 'triviaNext', null, 'gold', ' id="dealTrivia"') +
@@ -1154,7 +1239,8 @@
           '<div class="row stage-row"><span class="pill stage-pill">TV: ' + ({ wager: 'Stage 1 · Era &amp; category (wagers)', question: 'Stage 2 · Question shown', answer: 'Stage 3 · Answer revealed' })[E.triviaStage(s)] + '</span>' +
           (E.triviaStage(s) === 'wager' ? '<button data-ui="showQuestion" class="gold" id="showQuestion">Show Question →</button>' :
             E.triviaStage(s) === 'question' ? btn('Reveal Answer on TV', 'triviaReveal', null, 'gold', ' id="revealTrivia"') + btn('Hide Question', 'triviaHideQuestion', null, '', ' id="hideQuestion"') :
-            btn('Next Question →', 'triviaForward', null, 'gold', ' id="nextTrivia"') + btn('Hide answer on TV', 'triviaHide')) + '</div></div>';
+            (tri.complete ? btn('Round Complete → Next Round', 'setPhase', ['price'], 'gold', ' id="roundDoneTrivia"') + btn('Play 1 More', 'triviaPlayMore', null, '', ' id="playMoreTrivia"') : btn('Next Question →', 'triviaForward', null, 'gold', ' id="nextTrivia"')) + btn('Hide answer on TV', 'triviaHide')) + '</div>' +
+          '<div class="row round-row"><span class="pill" id="hostQnum">' + esc(roundLabel({ number: tri.number, limit: tri.limit, bonus: tri.bonus }, 'Question')) + '</span>' + roundBadge(tri, 'Question') + '</div></div>';
       } else h += '<p class="muted">Deal a question — the TV first shows only the era &amp; category (wager time), then the question, and the answer only when you Reveal.</p>';
       h += wagerBlock(s, key);
       h += '<details class="custom-q"><summary>+ Add a custom family trivia question</summary><div class="grid2"><input id="cq" placeholder="Question"><input id="ca" placeholder="Answer"><input id="cf" placeholder="Fun fact (optional)"><input id="cs" placeholder="Source (optional, e.g. Grandma)"></div><button data-ui="addCustom" class="gold">Add question</button></details>';
@@ -1163,7 +1249,8 @@
     },
     price: function (s) {
       var it = s.price.currentId ? E.priceFind(D, s.price.currentId) : null, key = E.roundKey(s);
-      var h = '<h2>Level 2B · Vintage Price Is Right <small>' + s.price.used.length + ' of ' + D.PRICE.length + ' used</small></h2>';
+      var pri = E.roundInfo(s, 'price');
+      var h = '<h2>Level 2B · Vintage Price Is Right <small>' + s.price.used.length + ' of ' + D.PRICE.length + ' used · round: ' + (pri.limit ? pri.limit + ' items' : 'no limit') + '</small></h2>';
       var decs = ['1950s', '1960s', '1970s', '1980s'];
       h += '<div class="row"><select data-ui-change="priceDecade" aria-label="Decade for Next item"><option value="all">Balanced mix (all decades)</option>' + decs.map(function (d) { return '<option value="' + d + '"' + (ui.priceDecade === d ? ' selected' : '') + '>' + d + ' only</option>'; }).join('') + '</select>' +
         btn('← Prev', 'pricePrev', null, '', ' id="prevPrice"' + (s.price.used.indexOf(s.price.currentId) > 0 ? '' : ' disabled')) + btn('Next →', 'priceForward', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, '', ' id="fwdPrice"') +
@@ -1182,7 +1269,8 @@
         h += '</div><div class="row">' + (s.price.revealed ? '<span class="pill gold">Price revealed</span>' : btn('Reveal Price on TV', 'priceReveal', null, 'gold', ' id="revealPrice"')) + btn('Auto-score: winner(s) +wager, others −wager', 'priceAutoScore', null, '', ' id="autoScore"') + '</div>';
       } else h += '<p class="muted">Pick an item. The TV shows name, year and description — the price stays hidden until Reveal.</p>';
       h += wagerBlock(s, key);
-      h += '<div class="row end">' + btn('Round C: Two Truths →', 'setPhase', ['truths'], 'gold') + '</div>';
+      if (it) h += '<div class="row round-row"><span class="pill" id="hostInum">' + esc(roundLabel({ number: pri.number, limit: pri.limit, bonus: pri.bonus }, 'Item')) + '</span>' + roundBadge(pri, 'Item') + (pri.complete ? btn('Play 1 More', 'pricePlayMore', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, '', ' id="playMorePrice"') : '') + '</div>';
+      h += '<div class="row end">' + btn('Round C: Two Truths →', 'setPhase', ['truths'], 'gold' + (pri.complete ? ' pulse-gold' : ''), pri.complete ? ' id="roundDonePrice"' : '') + '</div>';
       return h;
     },
     truths: function (s) {
@@ -1267,6 +1355,8 @@
     renameTeam: function (id, v) { act('renameTeam', id, v); },
     setTeamColor: function (id, v) { act('setTeamColor', id, v); },
     setPayoutMode: function (id, v) { act('setPayoutMode', v); },
+    setTriviaTotal: function (id, v) { act('setTriviaTotal', v === '' ? 0 : v); },
+    setPriceTotal: function (id, v) { act('setPriceTotal', v === '' ? 0 : v); },
     editGiftClue: function (id, v) { act('editGift', id, { clue: v }); },
     editGiftBundle: function (id, v) { act('editGift', id, { bundle: v }); },
     editGiftContents: function (id, v) { act('editGift', id, { contents: v }); },

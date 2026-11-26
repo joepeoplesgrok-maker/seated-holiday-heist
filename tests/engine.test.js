@@ -522,3 +522,87 @@ test('v1.1.0 Store.adopt: a second window picks up saved changes without echoing
   tv.dispatch('triviaShowQuestion'); host.adopt(); assert.equal(host.getState().trivia.stage, 'question');
   assert.ok(tv.canUndo(), 'undo history is shared through storage');
 });
+
+/* ---------------- v1.1.1 round lengths ---------------- */
+test('v1.1.1 round lengths: defaults (10 trivia / 8 price) and clamping 1..150 (0 = no limit)', () => {
+  const s = E.createInitialState();
+  assert.equal(s.settings.triviaTotal, 10); assert.equal(s.settings.priceTotal, 8);
+  assert.equal(E.DEFAULT_TRIVIA_TOTAL, 10); assert.equal(E.DEFAULT_PRICE_TOTAL, 8); assert.equal(E.ROUND_MAX, 150);
+  assert.equal(E.clampTotal(12), 12); assert.equal(E.clampTotal('15'), 15); assert.equal(E.clampTotal(' 7 '), 7);
+  assert.equal(E.clampTotal(999), 150); assert.equal(E.clampTotal(151), 150); assert.equal(E.clampTotal(-4), 1); assert.equal(E.clampTotal(2.6), 3);
+  assert.equal(E.clampTotal(0), 0); assert.equal(E.clampTotal('Unlimited'), 0); assert.equal(E.clampTotal('All (150)'), 150);
+  assert.throws(() => E.clampTotal('lots'), /1 to 150/); assert.throws(() => E.clampTotal(''), /1 to 150/);
+  const st = E.createStore({ decks: D });
+  assert.equal(st.dispatch('setTriviaTotal', 5), 5); assert.equal(st.dispatch('setPriceTotal', '300'), 150);
+  assert.equal(st.getState().settings.triviaTotal, 5); assert.equal(st.getState().settings.priceTotal, 150);
+  assert.throws(() => st.dispatch('setPriceTotal', 'abc'), /1 to 150/); assert.equal(st.getState().settings.priceTotal, 150, 'bad input leaves the setting alone');
+  st.undo(); assert.equal(st.getState().settings.priceTotal, 8, 'round lengths are on the Undo stack');
+  const v = E.publicView(st.getState(), D); assert.equal(v.settings.triviaTotal, 5); assert.equal(v.settings.priceTotal, 8);
+});
+
+test('v1.1.1 trivia: QUESTION X OF N, last-question flag, round complete after reveal, Next refuses loudly, Play 1 More', () => {
+  const st = E.createStore({ decks: D });
+  st.dispatch('setPhase', 'trivia'); st.dispatch('setTriviaTotal', 3);
+  const a = st.dispatch('triviaForward').id;
+  let tv = E.publicView(st.getState(), D).trivia;
+  assert.deepEqual([tv.number, tv.limit, tv.last, tv.complete], [1, 3, false, false]);
+  st.dispatch('triviaForward'); const c = st.dispatch('triviaForward').id;
+  tv = E.publicView(st.getState(), D).trivia;
+  assert.deepEqual([tv.number, tv.limit, tv.last, tv.complete], [3, 3, true, false], 'last question, not yet revealed');
+  assert.throws(() => st.dispatch('triviaForward'), /Round complete — 3 of 3 questions/);
+  assert.throws(() => st.dispatch('triviaNext'), /Round complete/, 'the host Deal button is bounded too');
+  st.dispatch('triviaShowQuestion'); st.dispatch('triviaReveal');
+  tv = E.publicView(st.getState(), D).trivia; assert.equal(tv.complete, true); assert.ok(!('a' in tv) || tv.a, 'answer only appears in stage 3');
+  // history still works at the limit
+  st.dispatch('triviaPrev'); st.dispatch('triviaPrev');
+  assert.equal(st.getState().trivia.currentId, a); assert.equal(E.publicView(st.getState(), D).trivia.complete, false);
+  st.dispatch('triviaForward'); assert.equal(st.dispatch('triviaForward').id, c, 'replaying history up to N is allowed');
+  // bonus question
+  const d = st.dispatch('triviaPlayMore').id;
+  assert.equal(st.getState().settings.triviaTotal, 4); assert.equal(st.getState().trivia.used.length, 4); assert.equal(st.getState().trivia.currentId, d);
+  tv = E.publicView(st.getState(), D).trivia; assert.deepEqual([tv.number, tv.limit, tv.last, tv.stage], [4, 4, true, 'wager']);
+  // raising the limit in Setup frees Next again
+  st.dispatch('setTriviaTotal', 6); assert.ok(st.dispatch('triviaForward').id); assert.equal(st.getState().trivia.used.length, 5);
+  // lowering it below what has been played marks the extras as bonus, and Next refuses
+  st.dispatch('setTriviaTotal', 2); tv = E.publicView(st.getState(), D).trivia;
+  assert.equal(tv.bonus, true); assert.equal(tv.last, false); assert.throws(() => st.dispatch('triviaForward'), /Round complete — 5 of 2/);
+  // no limit
+  st.dispatch('setTriviaTotal', 0); assert.ok(st.dispatch('triviaForward').id); assert.equal(E.publicView(st.getState(), D).trivia.limit, 0);
+  assert.equal(E.publicView(st.getState(), D).trivia.complete, false);
+});
+
+test('v1.1.1 price: ITEM X OF N, round complete after the Nth reveal, Play 1 More keeps the decade filter', () => {
+  const st = E.createStore({ decks: D });
+  st.dispatch('loadSample'); st.dispatch('setPhase', 'price'); st.dispatch('setPriceTotal', 2);
+  st.dispatch('priceForward'); st.dispatch('priceForward');
+  let pv = E.publicView(st.getState(), D).price;
+  assert.deepEqual([pv.number, pv.limit, pv.last, pv.complete], [2, 2, true, false]);
+  assert.throws(() => st.dispatch('priceForward'), /Round complete — 2 of 2 items/);
+  assert.throws(() => st.dispatch('priceNext'), /Round complete/);
+  st.dispatch('priceReveal'); assert.equal(E.publicView(st.getState(), D).price.complete, true);
+  const more = st.dispatch('pricePlayMore', '1970s');
+  assert.equal(more.decade, '1970s'); assert.equal(st.getState().settings.priceTotal, 3);
+  pv = E.publicView(st.getState(), D).price; assert.deepEqual([pv.number, pv.limit, pv.revealed, pv.complete], [3, 3, false, false]);
+  assert.equal(pv.price, undefined, 'price stays hidden until Reveal');
+});
+
+test('v1.1.1 migration: v1.0 / v1.1 saves without round lengths get sensible defaults; bad values are repaired', () => {
+  const mem = memStorage();
+  const old = E.createInitialState(); delete old.settings.triviaTotal; delete old.settings.priceTotal; delete old.settings.scenes;
+  old.phase = 'trivia'; old.trivia.used = ['c01', 'c02']; old.trivia.currentId = 'c02';
+  mem.setItem('holiday_heist_v1', JSON.stringify(old));
+  const st = E.createStore({ storage: mem, decks: D });
+  assert.equal(st.getState().settings.triviaTotal, 10); assert.equal(st.getState().settings.priceTotal, 8); assert.equal(st.getState().settings.scenes, true);
+  assert.equal(E.publicView(st.getState(), D).trivia.number, 2); assert.equal(E.publicView(st.getState(), D).trivia.limit, 10);
+  // JSON import of an old backup (and of a hand-edited one with junk values)
+  const junk = E.createInitialState(); junk.settings.triviaTotal = 'lots'; junk.settings.priceTotal = 9999;
+  st.importJSON(JSON.stringify({ app: 'holiday-heist', v: 1, state: junk }));
+  assert.equal(st.getState().settings.triviaTotal, 10); assert.equal(st.getState().settings.priceTotal, 150);
+  const back = JSON.parse(st.exportJSON()).state; assert.equal(back.settings.priceTotal, 150, 'round lengths travel in the JSON backup');
+  // persisted + reloaded by a second window (Host ↔ TV)
+  st.dispatch('setTriviaTotal', 12);
+  const st2 = E.createStore({ storage: mem, decks: D }); assert.equal(st2.getState().settings.triviaTotal, 12);
+  // a legacy save with a raw object state (no settings key at all)
+  const bare = E.createInitialState(); delete bare.settings; mem.setItem('holiday_heist_v1', JSON.stringify(bare));
+  const st3 = E.createStore({ storage: mem, decks: D }); assert.equal(st3.getState().settings.triviaTotal, 10); assert.equal(st3.getState().settings.payoutMode, 'split');
+});

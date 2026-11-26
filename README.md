@@ -1,6 +1,6 @@
 # The Seated Holiday Heist 🎄
 
-**Version 1.1.0**
+**Version 1.1.1**
 
 An offline-first PWA for running a family Christmas gift exchange. The game master runs it from a laptop or phone, and a TV shows the big screen. Dice, chips, whiteboards and gifts all stay physical. The app keeps the round, a huge timer, the questions and clues, an optional chip ledger, the gift board and the rules.
 
@@ -12,9 +12,15 @@ python3 -m http.server 8080      # from this folder
 # open http://localhost:8080/            (host controls)
 # click "Launch TV Display" → opens ?view=tv; drag it onto the TV and full-screen it (F11)
 ```
-Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-1-0`). You can also install it as an app.
+Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-1-1`). You can also install it as an app.
 
-**Single screen?** Click **TV Mode (Single Screen)** on the host, or open `?view=tv`. The TV view has its own **TV Control Dock** along the bottom, so you can run the whole game from one screen. Use it for the round switcher, a type-in timer, Prev/Next and Reveal, plus per-round buttons. **Hide Bar** (or `H`) collapses the dock to a small tab. **Host Console** switches back to the full host page. Presentation Mode (`P`) on the host uses the same dock. Two screens still work exactly as before, and both windows stay in sync both ways.
+**Single screen?** Click **TV Mode (Single Screen)** on the host, or open `?view=tv`. The controls are part of the presentation itself, so there is no separate control bar:
+- **Top left:** a round pill next to the title. Click it to jump to any round.
+- **Top right:** **? Rules** and **⚙** sit beside the timer ring, with Start/Pause, +15s, Reset and **⏱ Set** (type `75` or `1:15`, or pick 30/45/60/90). Clicking the **timer ring** also starts or pauses it.
+- **Under each round's card:** a centered action strip. For Trivia that's ← Prev · Show Question / Reveal Answer / Next Question · Next →. Price adds Guesses. Dice puts −1/+1/+3 on the Center Pot, with Next Roller and Award Pot underneath. In Steal & Shield, the STEAL/SHIELD/PASS buttons sit inside the active player's card.
+- **⚙ menu:** round lengths, era and decade filters, every round, Setup (players, teams & gifts), Sound, Snow, Scenes, **Hide On-Screen Controls** (`H`, a pure display for a second-screen TV), Undo, Export/Import Backup, and Host Console.
+
+Presentation Mode (`P`) on the host uses the same controls. Two screens still work exactly as before and stay in sync both ways.
 
 ## Shortcuts (host)
 | Key | Action |
@@ -32,11 +38,18 @@ Shortcuts are ignored while you're typing in a field.
 | `Space` | Start / pause the timer |
 | `←` / `→` | Previous / next question, item, presenter, gift or turn |
 | `Enter` | Primary step: Show Question → Reveal Answer (Trivia), Reveal (Price), Set (in the time box) |
-| `H` | Hide / show the control bar |
+| `H` | Hide / show the on-screen controls (pure display) |
 | `R` | Rules Card for this round |
 | `Esc` | Close the popover, drawer or overlay |
 
-Timer: type `75`, `1:15` or `2m` and press Enter/Set. Use Start/Pause, Reset, +15s and −10s, or the 30/45/60/90 presets.
+Timer: click **⏱ Set**, type `75`, `1:15` or `2m`, and press Enter or Set. Use Start/Pause, Reset, +15s and −10s, or the 30/45/60/90 presets.
+
+## Round lengths (v1.1.1)
+Set how many **trivia questions** (default 10) and **Price Is Right items** (default 8) make up a round. You can set them in the host **Lobby**, the TV **Setup** drawer, or the **⚙** menu: pick a preset (5 / 10 / 15 / 20 or 5 / 8 / 10 / 15, or All (150)), type any number from 1 to 150, or choose **No limit**.
+- The TV shows **"Question 3 of 10"** / **"Item 2 of 8"**, and flags the last one in the round.
+- Once the final one is revealed, the TV shows **"Round Complete! → Next Round"**. The main button moves on to the next round, and **Play 1 More** adds a bonus question or item.
+- Next → at the limit shows a toast; it is never silently ignored. Prev still walks back through the round.
+- Round lengths are saved in localStorage, JSON backups and Undo, and are synced Host ↔ TV. Older saves pick up the defaults.
 
 ## Game flow
 Welcome → Lobby (roster, 5 chips each, cross-generational teams, gifts with 3-word clues and $40 / 2×$20 badges) → **L1 LCR** (3 rounds, Center Pot) → **L2** team wagers of 1–5 chips: Trivia, Vintage Price Is Right, Two Truths & a Holiday Lie → **L3** Blind Auction → Steal (3 chips to the victim) / Shield (5 chips to the bank, Frozen) / Pass → Last Call (6+ chips) → Recap with superlatives.
@@ -79,6 +92,11 @@ npx playwright test                        # UI: sync/no-leak, timer, rules card
 ```
 
 ## Changelog
+- **v1.1.1**: Integrated single-screen controls and round lengths.
+  - The bottom control bar is gone. Controls are now part of the presentation: a round pill, Rules + ⚙ + timer pills beside a clickable timer ring, a centered action strip for each round, pot buttons on the dice Center Pot, and STEAL/SHIELD/PASS inside the active player's card. Everything else is in a ⚙ slide-over. `H` gives a pure display.
+  - Configurable round lengths (`settings.triviaTotal` / `settings.priceTotal`, 1–150 or no limit), with "Question X of N" / "Item X of N", a last-in-round flag, a Round Complete banner, and Play 1 More.
+  - Re-renders no longer swallow clicks or keystrokes on stage controls.
+  - The service worker cache is `holiday-heist-v1-1-1`.
 - **v1.1.0**: One screen does everything.
   - **TV Control Dock** on `?view=tv` and in Presentation Mode. It has a phase switcher, a type-in timer with presets, Prev/Next/Reveal, Rules, Sound, Snow, Scenes, Undo and Host Console.
   - **Context controls for each round:**
