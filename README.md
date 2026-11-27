@@ -1,6 +1,6 @@
 # The Seated Holiday Heist 🎄
 
-**Version 1.1.3**
+**Version 1.1.4**
 
 An offline-first PWA for running a family Christmas gift exchange. The game master runs it from a laptop or phone, and a TV shows the big screen. Dice, chips, whiteboards and gifts all stay physical. The app keeps the round, a huge timer, the questions and clues, an optional chip ledger, the gift board and the rules.
 
@@ -12,7 +12,7 @@ python3 -m http.server 8080      # from this folder
 # open http://localhost:8080/            (host controls)
 # click "Launch TV Display" → opens ?view=tv; drag it onto the TV and full-screen it (F11)
 ```
-Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-1-3`). You can also install it as an app.
+Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-1-4`). You can also install it as an app.
 
 **Single screen?** Click **TV Mode (Single Screen)** on the host, or open `?view=tv`. The controls are part of the presentation itself, so there is no separate control bar:
 - **Top left:** a round pill next to the title. Click it to jump to any round.
@@ -45,14 +45,14 @@ Shortcuts are ignored while you're typing in a field.
 Timer: click **⏱ Set**, type `75`, `1:15` or `2m`, and press Enter or Set. Use Start/Pause, Reset, +15s and −10s, or the 30/45/60/90 presets.
 
 ## Round lengths (v1.1.1)
-Set how many **trivia questions** (default 10) and **Price Is Right items** (default 8) make up a round. You can set them in the host **Lobby**, the TV **Setup** drawer, or the **⚙** menu: pick a preset (5 / 10 / 15 / 20 or 5 / 8 / 10 / 15, or All (150)), type any number from 1 to 150, or choose **No limit**.
-- The TV shows **"Question 3 of 10"** / **"Item 2 of 8"**, and flags the last one in the round.
+Set how many **trivia questions** (default 6) and **Price Is Right items** (default 6) make up a round. You can set them in the host **Lobby**, the TV **Setup** drawer, or the **⚙** menu: pick a preset (5 / 6 / 10 / 15 / 20 or 5 / 6 / 8 / 10 / 15, or All (150)), type any number from 1 to 150, or choose **No limit**.
+- The TV shows **"Question 3 of 6"** / **"Item 2 of 6"**, and flags the last one in the round.
 - Once the final one is revealed, the TV shows **"Round Complete! → Next Round"**. The main button moves on to the next round, and **Play 1 More** adds a bonus question or item.
 - Next → at the limit shows a toast; it is never silently ignored. Prev still walks back through the round.
 - Round lengths are saved in localStorage, JSON backups and Undo, and are synced Host ↔ TV. Older saves pick up the defaults.
 
 ## Game flow
-Welcome → Lobby (roster, 5 chips each, cross-generational teams, gifts with 3-word clues and $40 / 2×$20 badges) → **L1 LCR** (3 rounds, 3 rolls per player per turn, Center Pot) → **L2** team wagers of 1–5 chips: Trivia, Vintage Price Is Right, Two Truths & a Holiday Lie → **L3** Blind Auction → Steal (3 chips to the victim) / Shield (5 chips to the bank, Frozen) / Pass → Last Call (6+ chips) → Recap with superlatives.
+Welcome → Lobby (roster, 5 chips each, cross-generational teams, gifts with 3-word clues and $40 / 2×$20 badges) → **L1 Holiday Dice** (one trip around the circle, 3 rolls per player, Center Pot → award it or roll it into the Trivia Bonus Pot, then the **Update Chip Totals** prompt) → **L2** team wagers of 1–5 chips (0-chip teams get a free 1-chip house wager): Trivia (6), Vintage Price Is Right (6), Two Truths & a Holiday Lie (fool the majority; +1 per team that spots the lie) → **L3** Blind Auction (optional Lock at Auction, 3 chips) → Part 2, lowest chips first: Steal (4 chips to the victim, no instant steal-back) / Shield (5 chips to the bank, Frozen) / Pass → Last Call (6+ chips, highest first: All-In Steal of every chip, or the victim pays 5 to Counter-Shield) → Recap with superlatives.
 
 ## Spoiler safety
 The TV renders **only** `publicView(state)`, which is synced via BroadcastChannel `holiday_heist_sync` with a localStorage fallback. Answers, prices, sources, the lie and gift contents are stripped from it until the host clicks Reveal. The Playwright suite checks the TV DOM for leaks.
@@ -92,6 +92,14 @@ npx playwright test                        # UI: sync/no-leak, timer, rules card
 ```
 
 ## Changelog
+- **v1.1.4**: single-circle Holiday Dice, Update Chip Totals, Reset, Shuffle, and five balance fixes
+  - **Holiday Dice** is one trip around the circle: 3 rolls per player, then pass. The TV shows "Player X of 12 · Roll 2 of 3" with roll dots and a ✓ on finished seats. The Round 1/2/3 pills are gone. The last player's 3rd roll shows **Finish Holiday Dice →**. Prev / Undo / Skip Player / seat jump / Award Pot still work. v1.1.3 saves mid-"Round 3" load as the single circle.
+  - **Update Chip Totals** prompt opens automatically when the dice finish (TV, Presentation Mode and Host, synced), and again from **Update Chips**. It has −1 / +1 / type-in counts per player, a live total with a gentle note versus the starting total, and closes with ✕ / Esc / click-outside. The pot bar offers **Award Pot to Player** or **Roll Pot into Trivia Bonus**. **Save Chip Totals & Go to Trivia →** is one undoable step; **Save & Stay** keeps you on the dice.
+  - **Trivia Bonus Pot** badge on the Trivia screen; award it to one team or split it (winners or everyone), from the TV pop or the Host.
+  - **TV ⚙ Reset**: **Reset This Round** (2-click "Confirm Reset Round?") restores the chips/bank/gifts from when the round started; **Reset Whole Game** ("Confirm Reset Game?") goes back to the Lobby with 5 chips each, keeps the roster, teams and gifts, and reshuffles both decks. Both are undoable and work in Presentation Mode.
+  - **🔀 Shuffle Trivia / 🔀 Shuffle Price Items** in the TV ⚙ drawer, plus **Shuffle Questions / Shuffle Items** on the Host panels: a Fisher-Yates order stored in state (synced, saved, undoable). Shuffling goes back to item 1 and keeps era/decade filters and round caps.
+  - **Balance**: default rounds are 6 trivia + 6 price; 0-chip teams wager a free house chip (a miss costs nothing); Steal is 4 chips to the victim; **Lock at Auction** (3 chips to the bank) right after a sale; Part 2 runs lowest chips first (toggle: seat order) with no immediate steal-back (host override); Last Call runs highest first with an **All-In Steal** (all the thief's chips to the victim) or the victim's **Counter-Shield (5)**; Two Truths pays the presenter when they fool the majority, and **+1 Spotted Lie** for each team that finds it.
+  - All 7 Rules Cards and the footer tips match these numbers. The service worker cache is `holiday-heist-v1-1-4`.
 - **v1.1.3**: Holiday Dice turns and a dismissable TIME'S UP!
   - **3 rolls per player.** Each player rolls 3 times, then the dice pass to the next seat with chips in front.
     - The TV shows **Roll X of 3** with progress pips, under "Now rolling" and on the active seat. The Host shows the same.

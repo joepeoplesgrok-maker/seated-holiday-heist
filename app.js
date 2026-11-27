@@ -70,48 +70,48 @@
       ['5', 'Everyone starts with <b>5 chips</b> and plays three seated party levels to earn more.'],
       ['SIT', 'Stay <b>seated</b> the whole time — designated <b>runners</b> pass the dice, chips &amp; gifts.'],
       ['$40', 'Bring <b>one $40 gift</b> or a bundle of <b>two $20 gifts</b> wrapped together, with a <b>3-word clue</b> on the tag.'],
-      ['1·2·3', '<b>Level 1</b> Holiday Dice · <b>Level 2</b> The Parlor Gauntlet · <b>Level 3</b> Blind Auction &amp; Final Swap.'],
-      ['★', 'At the end your chips <b>bid on, steal, and lock down</b> the gifts.']
+      ['1·2·3', '<b>Level 1</b> Holiday Dice · <b>Level 2</b> The Parlor Gauntlet (6 trivia · 6 prices · Two Truths) · <b>Level 3</b> Blind Auction &amp; Final Swap.'],
+      ['★', 'At the end your chips <b>bid on, steal (4), and lock down (5)</b> the gifts.']
     ] },
     lcr: { kicker: 'Level 1', title: 'Holiday Dice · Left-Right-Center', icon: 'dice', items: [
       ['3+2', 'Put <b>3 chips in front</b> of you and keep <b>2 in reserve</b>. Roll one die per chip in front (max 3).'],
-      ['1', 'Pass a chip <b>LEFT</b>'],
-      ['2', 'Pass a chip <b>RIGHT</b>'],
-      ['3', 'Put a chip in the <b>CENTER POT</b>'],
+      ['1·2·3', '<b>1</b> = pass a chip <b>LEFT</b> · <b>2</b> = pass <b>RIGHT</b> · <b>3</b> = into the <b>CENTER POT</b>'],
       ['4·5·6', '<b>KEEP</b> your chips'],
-      ['×3', 'Each player <b>rolls 3 times</b>, then passes the dice to the next seat.'],
-      ['★', '<b>3 quick rounds</b> — once around the circle each. The last person holding chips wins the <b>entire Center Pot</b>.']
+      ['×3', '<b>One trip around the circle:</b> each player takes <b>3 rolls</b>, then passes the dice to the next seat.'],
+      ['★', 'Leftover <b>Center Pot</b>? We recommend rolling it into the <b>Trivia Bonus Pot</b> (or award it to the last chip holder) — then <b>update everyone\'s chip totals</b>.']
     ] },
     trivia: { kicker: 'Level 2 · Round A', title: 'Christmas Trivia', icon: 'ornament', items: [
       ['ERA', 'Final-Jeopardy style: first you see only the <b>era &amp; category</b> — 1950s–70s classics, holiday movies or modern hits.'],
-      ['1–5', 'Your team <b>locks in a 1–5 chip wager up front</b>, before the question appears.'],
+      ['1–5', 'Your team <b>locks in a 1–5 chip wager up front</b>. Out of chips? You get a <b>free 1-chip house wager</b>.'],
       ['✎', 'Then see the question, <b>confer quietly</b> and write your answer on the <b>whiteboard</b>.'],
-      ['×2', 'Get it right and you <b>double your wager</b>. Wrong answers lose the wager.']
+      ['×2', 'Right = <b>double your wager</b>. Wrong = lose the wager. <b>6 questions</b> per round.'],
+      ['+', 'A <b>Trivia Bonus Pot</b> from Holiday Dice goes to the winning team (or is split).']
     ] },
     price: { kicker: 'Level 2 · Round B', title: 'Vintage Price Is Right', icon: 'tag', items: [
       ['$', 'Guess the <b>original US retail price</b> of an iconic 1950s–1980s toy, gadget or holiday staple.'],
-      ['1–5', 'Wager <b>1 to 5 chips</b>, then write your price on the whiteboard.'],
+      ['1–5', 'Wager <b>1 to 5 chips</b> (0 chips = free 1-chip house wager), then write your price on the whiteboard.'],
       ['≤', '<b>Closest without going over</b> wins and doubles the wager. Over the price = <b>BUST</b>.'],
-      ['=', 'Exact ties both win. If every team busts, nobody wins that item.']
+      ['=', 'Exact ties both win. If every team busts, nobody wins that item. <b>6 items</b> per round.']
     ] },
     truths: { kicker: 'Level 2 · Round C', title: 'Two Truths &amp; a Holiday Lie', icon: 'wreath', items: [
       ['1', '<b>One speaker per team</b> shares three short holiday or childhood winter memories.'],
-      ['2+1', '<b>Two are true.</b> One is <b>completely made up</b>.'],
-      ['?', 'The room picks the lie: <b>#1, #2 or #3</b>.'],
-      ['×2', '<b>Fool the room</b> to double your wager. Caught = lose the wager.']
+      ['2+1', '<b>Two are true.</b> One is <b>completely made up</b>. The room picks the lie: <b>#1, #2 or #3</b>.'],
+      ['×2', 'Fool the <b>majority of the room</b> to double your wager. Caught = lose the wager.'],
+      ['+1', 'Every guessing team that <b>spots the lie</b> earns a <b>+1 bonus chip</b>.']
     ] },
     auction: { kicker: 'Level 3 · Part 1', title: 'The Blind Auction', icon: 'gift', items: [
       ['CLUE', 'Each wrapped gift is held up and its <b>3-word clue</b> is read aloud.'],
       ['↑', '<b>Bid with your chips.</b> Highest bidder wins the gift and <b>opens it right away</b>.'],
-      ['1', 'One gift per person. Winning bids go to the bank.'],
+      ['3', '<b>Lock at Auction:</b> love it? Pay <b>3 more chips</b> right then for a <b>Frozen</b> coaster — 2 less than a Shield later.'],
+      ['1', 'One gift per person. Winning bids and locks go to the bank.'],
       ['0', '<b>Out of chips?</b> You automatically get one of the <b>leftover gifts for free</b>.']
     ] },
     swap: { kicker: 'Level 3 · Part 2', title: 'Steal, Shield &amp; Last Call', icon: 'snow', items: [
-      ['↻', 'Once every gift is unwrapped we go <b>around the circle once</b>, in order. Do ONE thing:'],
-      ['3', '<b>STEAL</b> — pay <b>3 chips directly to another player</b> and swap gifts with them.'],
+      ['↻', 'Once every gift is unwrapped we go around once, <b>lowest chips first</b>. Do ONE thing:'],
+      ['4', '<b>STEAL</b> — pay <b>4 chips directly to the victim</b> and swap gifts. No stealing it straight back on your next turn.'],
       ['5', '<b>SHIELD</b> — pay <b>5 chips to the bank</b>; a <b>Frozen</b> coaster locks your gift permanently.'],
       ['—', '<b>PASS</b> — keep your gift and save your chips.'],
-      ['6+', '<b>LAST CALL:</b> after the circle, anyone holding <b>6 or more chips</b> gets one final steal.']
+      ['6+', '<b>LAST CALL</b> (6+ chips, <b>highest first</b>): an <b>All-In Steal</b> costs <b>all your chips</b> — unless the victim pays <b>5 to Counter-Shield</b>.']
     ] }
   };
   var RULE_TABS = [['overview', 'Overview'], ['lcr', 'L1 Dice'], ['trivia', '2A Trivia'], ['price', '2B Price'], ['truths', '2C Truths'], ['auction', '3A Auction'], ['swap', '3B Steal & Shield']];
@@ -173,13 +173,13 @@
   var FOOT_TIP = {
     welcome: 'Everyone starts with 5 chips · Stay seated — runners handle dice, chips &amp; gifts',
     lobby: 'Find your seat · Teams pair up across generations for Level 2',
-    lcr: '3 rolls each, then pass the dice · 1 = Left · 2 = Right · 3 = Center Pot · 4–6 = Keep · last one holding chips wins the pot',
-    trivia: 'See the era &amp; category · lock in a 1–5 chip wager · then the question · whiteboard answers · right = double',
+    lcr: 'One trip around the circle · 3 rolls each, then pass the dice · 1 = Left · 2 = Right · 3 = Center Pot · 4–6 = Keep · last one holding chips wins the pot',
+    trivia: 'See the era &amp; category · lock in a 1–5 chip wager (0 chips = free 1-chip house wager) · whiteboard answers · right = double',
     price: 'Original US retail price · closest WITHOUT going over wins · over = BUST',
-    truths: 'Two truths, one made-up memory · fool the room to double your wager',
-    auction: 'Highest bid wins &amp; opens it right away · 0 chips = free leftover gift',
-    swap: 'STEAL 3 chips → to the victim · SHIELD 5 chips → bank, Frozen forever · or PASS',
-    lastcall: '6+ chips = one final steal · Frozen gifts are safe',
+    truths: 'Two truths, one made-up memory · fool the room to double your wager · spot the lie = +1 chip',
+    auction: 'Highest bid wins &amp; opens it right away · Lock at Auction = 3 more chips · 0 chips = free leftover gift',
+    swap: 'Lowest chips first · STEAL 4 chips → to the victim (no instant steal-back) · SHIELD 5 chips → bank, Frozen forever · or PASS',
+    lastcall: '6+ chips, highest first · ALL-IN STEAL = all your chips → victim · victim can Counter-Shield for 5 · Frozen gifts are safe',
     recap: 'Merry Christmas from the Heist crew!'
   };
 
@@ -334,6 +334,8 @@
     h += '<footer class="tv-foot"><div class="tip">' + (FOOT_TIP[v.phase] || '') + '</div>' + tvLedger(v) + '</footer>';
     if (v.tv.overlay === 'rules') h += live ? liveOverlay('rules', rulesCardHTML(v.tv.ruleCard || 'overview', true), ruleTabsHTML(v.tv.ruleCard || 'overview'), 'Close Rules') : '<div class="tv-overlay rules-ov" data-overlay="rules">' + rulesCardHTML(v.tv.ruleCard || 'overview', true) + '</div>';
     if (v.tv.overlay === 'leaderboard') h += live ? liveOverlay('leaderboard', leaderboardHTML(v), '', 'Close Leaderboard') : '<div class="tv-overlay" data-overlay="leaderboard">' + leaderboardHTML(v) + '</div>';
+    if (live && v.phase === 'lcr' && v.lcr && v.lcr.chipPrompt) h += chipPromptHTML(v, 'tv');
+    if (v.phase === 'trivia' && v.bonusPot > 0) h += '<div class="bonus-pot" data-bonus-pot>' + ICON.chip + '<span>Trivia Bonus Pot</span><b>' + v.bonusPot + '</b></div>';
     h += '<div class="timesup" data-timesup hidden><div class="tu-box"><span>Time\'s Up!</span><button class="tu-x"' + (live ? ' id="tuClose"' : '') + ' data-ui="timesUpDismiss" aria-label="Dismiss time\'s up" title="Dismiss (Esc)">✕</button></div></div>';
     if (C && C.layer) h += C.layer;
     return h + '</div>';
@@ -345,9 +347,41 @@
     var L = s.lcr, r = L.rollInTurn || 1, n = E.LCR_ROLLS;
     if (r < n && (L.inPlay[L.rollerId] || 0) > 0) return 'Next Roll (' + (r + 1) + '/' + n + ') →';
     var nx = E.lcrNextInfo(s);
-    if (nx.wrapped) return L.round < 3 ? 'Next Player → Round ' + (L.round + 1) : 'Finish Round 3 →';
+    if (nx.wrapped) return 'Finish Holiday Dice →';
     return 'Next Player →';
   }
+  // v1.1.4 "Update Chip Totals" — dice & chips are physical, so the table's real counts win
+  function chipVal(p) { var d = (ui.chipDraft || {})[p.id]; return d == null || d === '' ? p.chips : d; }
+  function chipSumHTML(v) {
+    var tot = 0; v.players.forEach(function (p) { var n = parseInt(chipVal(p), 10); tot += isNaN(n) ? 0 : n; });
+    var pot = (v.lcr ? v.lcr.pot : 0) || 0, bonus = v.bonusPot || 0, start = v.lcr && v.lcr.startTotal || 0, diff = tot + pot + bonus - start;
+    return 'Table total <b data-chip-total>' + tot + '</b> chips' + (pot ? ' + pot ' + pot : '') + (bonus ? ' + Trivia bonus ' + bonus : '') +
+      (start ? ' · started with ' + start + (diff ? ' <span class="cp-diff">(' + (diff > 0 ? '+' : '') + diff + ' vs start — that\'s OK, the table\'s count wins)</span>' : ' <span class="cp-ok">✓ matches</span>') : '');
+  }
+  function chipPromptHTML(v, where) {
+    var L = v.lcr || { pot: 0 };
+    var h = '<div class="cp-head"><div><div class="cp-kick">Holiday Dice ' + (L.done ? 'complete' : 'in progress') + '</div><h2 class="cp-title">Update Chip Totals</h2><div class="cp-sub">Count the real chips at the table and type them in — the table is the truth.</div></div>' +
+      '<button class="ov-x cp-x" id="chipX" data-ui="chipClose" aria-label="Close chip totals" title="Close (Esc)">✕</button></div>';
+    if (L.pot > 0) {
+      var sug = null; v.players.forEach(function (p) { if ((L.inPlay[p.id] || 0) > 0) sug = sug === null ? p.id : false; });
+      h += '<div class="cp-pot" data-cp-pot><span class="cp-pot-k">Center Pot <b>' + L.pot + '</b> chips</span><select id="chipPotWinner" aria-label="Pot winner"><option value="">Pick winner…</option>' +
+        v.players.map(function (p) { return '<option value="' + p.id + '"' + (p.id === sug ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select>' +
+        '<button class="gold" data-ui="chipAward" id="chipAwardPot">Award Pot to Player</button><span class="cp-or">or</span>' +
+        '<button data-act="lcrPotToBonus" id="chipPotBonus">Roll Pot into Trivia Bonus</button></div>';
+    } else if (v.bonusPot > 0) h += '<div class="cp-pot cp-pot-done" data-cp-bonus>✓ <b>' + v.bonusPot + '</b> chips are waiting in the <b>Trivia Bonus Pot</b></div>';
+    h += '<div class="cp-grid' + (v.players.length > 12 ? ' many' : '') + '">' + v.players.map(function (p) {
+      var val = chipVal(p), edited = String(val) !== String(p.chips);
+      return '<div class="cp-row' + (edited ? ' edited' : '') + '"><span class="cp-name">' + esc(p.name) + '<small>' + (edited ? 'was ' + p.chips : 'now ' + p.chips) + '</small></span>' +
+        '<button data-ui="chipStep" data-pid="' + p.id + '" data-d="-1" id="chipMinus-' + p.id + '" aria-label="' + esc(p.name) + ' minus 1">−1</button>' +
+        '<input class="cp-in" id="chipIn-' + p.id + '" data-chip="' + p.id + '" inputmode="numeric" value="' + esc(String(val)) + '" aria-label="' + esc(p.name) + ' chips">' +
+        '<button data-ui="chipStep" data-pid="' + p.id + '" data-d="1" id="chipPlus-' + p.id + '" aria-label="' + esc(p.name) + ' plus 1">+1</button></div>';
+    }).join('') + '</div>';
+    h += '<div class="cp-foot"><div class="cp-sum" id="chipSum">' + chipSumHTML(v) + '</div><div class="cp-btns"><button data-ui="chipSave" data-go="0" id="chipSaveStay">Save &amp; Stay</button>' +
+      '<button class="gold big" data-ui="chipSave" data-go="1" id="chipSaveGo">Save Chip Totals &amp; Go to Trivia →</button></div></div>';
+    return where === 'host' ? '<div class="modal-back" data-ui="chipClose"></div><div class="modal chip-modal tvc" role="dialog" aria-modal="true" aria-label="Update Chip Totals" data-chip-prompt>' + h + '</div>'
+      : '<div class="tv-overlay ov-live chip-ov" data-overlay="chips" data-ui="chipClose" role="dialog" aria-modal="true" aria-label="Update Chip Totals"><div class="ov-box chip-box tvc" data-ui="noop" data-chip-prompt>' + h + '</div></div>';
+  }
+  function chipPromptOpen(s) { return s && s.phase === 'lcr' && s.lcr && s.lcr.chipPrompt; }
   function ctlStrip(C) { if (!C || !C.strip) return ''; C.used = true; return actStrip(C.strip); }
   // v1.1.2: every TV overlay has a big ✕, a Close button, backdrop-click and Esc to dismiss
   function liveOverlay(kind, card, tabs, closeLabel) {
@@ -403,7 +437,7 @@
       var h = '<section class="welcome"><div class="wl-hero"><div class="wl-kicker">Our $40 Christmas Gift Exchange</div><div class="wl-big">The Seated<br><em>Holiday Heist</em></div>';
       h += '<div class="wl-facts"><span><b>5</b> starting chips</span><span>Stay <b>seated</b> — runners do the walking</span><span><b>$40</b> gift or <b>2×$20</b> bundle + 3-word clue</span></div></div>';
       h += '<div class="wl-levels">';
-      [['dice', 'Level 1', 'Holiday Dice', 'Left · Right · Center — 3 quick rounds'], ['ornament', 'Level 2', 'The Parlor Gauntlet', 'Team wagers: Trivia · Price Is Right · Two Truths'], ['gift', 'Level 3', 'Auction &amp; Final Swap', 'Bid · Steal · Shield · Last Call']].forEach(function (l) {
+      [['dice', 'Level 1', 'Holiday Dice', 'Left · Right · Center — 3 rolls each, once around'], ['ornament', 'Level 2', 'The Parlor Gauntlet', 'Team wagers: Trivia · Price Is Right · Two Truths'], ['gift', 'Level 3', 'Auction &amp; Final Swap', 'Bid · Steal · Shield · Last Call']].forEach(function (l) {
         h += '<div class="wl-card"><span class="wl-ico">' + ICON[l[0]] + '</span><div class="wl-lv">' + l[1] + '</div><div class="wl-name">' + l[2] + '</div><div class="wl-sub">' + l[3] + '</div></div>';
       });
       return h + '</div></section>';
@@ -429,14 +463,9 @@
         h += '<div class="die-tile d' + i + '"><div class="die-face">' + d[0] + '</div><div class="die-arrow">' + d[3] + '</div><div class="die-txt">' + d[1] + ' <b>' + d[2] + '</b></div></div>';
       });
       h += '<div class="dice-note">3 chips in front · 2 in reserve</div></div>';
-      h += '<div class="pot-col"><div class="rounds">';
-      for (var r = 1; r <= (L.rounds || 3); r++) {
-        var rc = (r < L.round || (L.done && r <= L.round) ? 'done' : r === L.round ? 'cur' : '');
-        h += C ? '<button class="rp ' + rc + '" data-act="lcrSetRound" data-args="[' + r + ']" id="dkRound' + r + '"' + (r === L.round ? ' aria-pressed="true"' : '') + '>Round ' + r + '</button>' : '<span class="' + rc + '">Round ' + r + '</span>';
-      }
-      h += '</div><div class="pot' + (C ? ' tvc pot-ctl' : '') + '">' + (C ? C.potMinus : '') + '<div class="pot-label">Center Pot</div><div class="pot-num" data-pot>' + L.pot + '</div><div class="pot-sub">chips</div>' + (C ? C.potPlus : '') + '</div>';
-      if (L.done) h += '<div class="rolling">All 3 rounds complete!</div>';
-      else if (L.circleDone) h += '<div class="rolling round-up" data-lcr-complete>Round ' + L.round + ' of 3 complete!<span>Award the Center Pot to the last chip holder</span></div>';
+      var P = L.progress || { player: 1, players: v.players.length, roll: L.rollInTurn || 1, rolls: 3 };
+      h += '<div class="pot-col"><div class="circle-prog" data-lcr-progress>' + (L.done ? 'Everyone has rolled ✓' : 'Player <b>' + P.player + '</b> of ' + P.players + ' · Roll <b>' + P.roll + '</b> of ' + P.rolls) + '</div><div class="pot' + (C ? ' tvc pot-ctl' : '') + '">' + (C ? C.potMinus : '') + '<div class="pot-label">Center Pot</div><div class="pot-num" data-pot>' + L.pot + '</div><div class="pot-sub">chips</div>' + (C ? C.potPlus : '') + '</div>';
+      if (L.done) h += '<div class="rolling round-up" data-lcr-complete>Holiday Dice complete!<span>' + (L.pot > 0 ? 'Award the Center Pot (or roll it into Trivia), then update chips' : 'Update everyone\'s chip totals') + '</span></div>';
       else if (roller) h += '<div class="rolling">Now rolling: <b>' + esc(roller.name) + '</b><span class="roll-line">' + rollBadge(L.rollInTurn || 1, L.rolls || 3, 'big') + '<small>' + plural(L.dice, 'die').replace('dies', 'dice') + '</small></span></div>';
       if (L.lastRoll) { var lr = byId(v.players, L.lastRoll.pid); h += '<div class="lastroll">' + esc(lr ? lr.name : '') + ' rolled ' + L.lastRoll.faces.map(function (f) { return '<i class="pip">' + f + '</i>'; }).join('') + '</div>'; }
       if (C) { h += actStrip(C.strip); C.used = true; }
@@ -446,9 +475,10 @@
         var a = (i / Math.max(1, n)) * Math.PI * 2 - Math.PI / 2, x = 50 + 40 * Math.cos(a), y = 50 + 43 * Math.sin(a);
         var inp = L.inPlay[p.id] || 0;
         var now = p.id === L.rollerId && !L.done;
-        h += '<div class="seat' + (now ? ' rolling-now' : '') + (inp === 0 ? ' out' : '') + '" style="left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%"' + (C && !L.done ? ' data-act="lcrSetRoller" data-args="' + args([p.id]) + '" role="button" tabindex="0" title="Make ' + esc(p.name) + ' the roller (Roll 1 of 3)"' : '') + '><b>' + esc(p.name) + '</b><span>' + inp + ' in front</span>' + (now && !L.circleDone ? '<em class="seat-roll" data-seat-roll>' + (L.rollInTurn || 1) + '/' + (L.rolls || 3) + rollPips(L.rollInTurn || 1, L.rolls || 3) + '</em>' : '') + '</div>';
+        var fin = (L.rolled || []).indexOf(p.id) >= 0;
+        h += '<div class="seat' + (now ? ' rolling-now' : '') + (fin && !now ? ' rolled' : '') + (inp === 0 ? ' out' : '') + '" style="left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%"' + (C && !L.done ? ' data-act="lcrSetRoller" data-args="' + args([p.id]) + '" role="button" tabindex="0" title="Make ' + esc(p.name) + ' the roller (Roll 1 of 3)"' : '') + '><b>' + (fin && !now ? '<i class="seat-done" aria-label="already rolled">✓</i>' : '') + esc(p.name) + '</b><span>' + inp + ' in front</span>' + (now && !L.circleDone ? '<em class="seat-roll" data-seat-roll>' + (L.rollInTurn || 1) + '/' + (L.rolls || 3) + rollPips(L.rollInTurn || 1, L.rolls || 3) + '</em>' : '') + '</div>';
       });
-      if (L.winners.length) h += '<div class="circle-center">' + L.winners.map(function (w) { var p = byId(v.players, w.pid); return '<div>R' + w.round + ' · <b>' + esc(p ? p.name : '?') + '</b> +' + w.pot + '</div>'; }).join('') + '</div>';
+      if (L.winners.length) h += '<div class="circle-center">' + L.winners.map(function (w) { var p = byId(v.players, w.pid); return '<div>Pot · <b>' + esc(p ? p.name : '?') + '</b> +' + w.pot + '</div>'; }).join('') + '</div>';
       return h + '</div></section>';
     },
     trivia: function (v, C) {
@@ -807,12 +837,11 @@
         uiBtn('Edit Players · Teams · Gifts', 'tvDrawer', '', ' id="dkSetup2"') + btn('Next Round: Holiday Dice →', 'setPhase', ['lcr'], 'gold');
     },
     lcr: function (s) {
-      var L = s.lcr, h = '<span class="dk-seg" role="group" aria-label="Dice round">';
-      for (var r = 1; r <= 3; r++) h += r === L.round ? segBtn('Round ' + r, true, 'disabled') : btn('Round ' + r, 'lcrSetRound', [r], 'seg-b');
-      h += '</span><span class="dk-k">Pot <b data-dk-pot>' + L.pot + '</b></span>' + btn('−1', 'lcrAddPot', [-1], '', ' id="dkPotMinus"') + btn('+1', 'lcrAddPot', [1], '', ' id="dkPot1"') + btn('+3', 'lcrAddPot', [3], '', ' id="dkPot3"');
+      var L = s.lcr, h = '';
+      h += '<span class="dk-k">Pot <b data-dk-pot>' + L.pot + '</b></span>' + btn('−1', 'lcrAddPot', [-1], '', ' id="dkPotMinus"') + btn('+1', 'lcrAddPot', [1], '', ' id="dkPot1"') + btn('+3', 'lcrAddPot', [3], '', ' id="dkPot3"');
       var roller = E.player(s, L.rollerId);
-      h += '<span class="dk-k">Rolling: <b>' + esc(roller ? roller.name : '—') + '</b> · Roll ' + (L.rollInTurn || 1) + ' of 3</span>' + btn('← Prev', 'lcrRollBack', null, '', ' id="dkLcrPrev"') + btn(L.circleDone ? 'Round complete' : lcrStepLabel(s), 'lcrRollStep', null, '', ' id="dkNextRoll"' + (L.done || L.circleDone ? ' disabled' : '')) + btn('Skip Player', 'lcrNextRoller', null, '', ' id="dkNextRoller"' + (L.done || L.circleDone ? ' disabled' : ''));
-      h += L.done ? btn('Next Round: Trivia →', 'setPhase', ['trivia'], 'gold') : popBtn('Award Pot to Winner', 'award', 'gold', 'dkAward');
+      h += '<span class="dk-k">Rolling: <b>' + esc(roller ? roller.name : '—') + '</b> · Roll ' + (L.rollInTurn || 1) + ' of 3</span>' + btn('← Prev', 'lcrRollBack', null, '', ' id="dkLcrPrev"') + btn(L.done ? 'Everyone has rolled' : lcrStepLabel(s), 'lcrRollStep', null, '', ' id="dkNextRoll"' + (L.done ? ' disabled' : '')) + btn('Skip Player', 'lcrNextRoller', null, '', ' id="dkNextRoller"' + (L.done || L.circleDone ? ' disabled' : ''));
+      h += uiBtn('Update Chips', 'chipOpen', L.done ? 'gold' : '', ' id="dkUpdateChips"') + (L.done ? btn('Next: Trivia →', 'setPhase', ['trivia'], 'gold') : popBtn('Award Pot to Winner', 'award', 'gold', 'dkAward'));
       return h;
     },
     trivia: function (s) {
@@ -823,7 +852,7 @@
       h += '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next question (→)">Next →</button>';
       if (st === 'question') h += btn('Hide Question', 'triviaHideQuestion', null, 'subtle', ' id="dkStepBack"');
       if (st === 'answer') h += btn('Hide Answer', 'triviaHide', null, 'subtle', ' id="dkStepBack"');
-      return h + popBtn('Wagers', 'wagers', 'subtle', 'dkWagers');
+      return h + popBtn('Wagers', 'wagers', 'subtle', 'dkWagers') + (s.trivia.bonusPot > 0 ? popBtn('Bonus Pot (' + s.trivia.bonusPot + ')', 'bonus', 'gold-o', 'dkBonus') : '');
     },
     price: function (s) {
       var i = s.price.used.indexOf(s.price.currentId);
@@ -844,6 +873,7 @@
       h += '<span class="dk-seg" role="group" aria-label="Reveal the lie"><span class="dk-k">Reveal Lie</span>' + [0, 1, 2].map(function (k) { return '<button class="seg-b' + (T.revealed && T.lieIdx === k ? ' on' : '') + '" data-ui="tvRevealLie" data-i="' + k + '" id="dkLie' + (k + 1) + '"' + (T.revealed ? ' disabled' : '') + '>#' + (k + 1) + '</button>'; }).join('') + '</span>';
       if (T.revealed && !r) h += btn('Fooled the Room (+wager)', 'truthsResult', [true], 'win', ' id="dkFooled"') + btn('Caught (−wager)', 'truthsResult', [false], 'lose', ' id="dkCaught"');
       if (r) h += '<span class="pill ' + (r.win ? 'gold' : 'bad') + '">' + (r.win ? 'Fooled the room +' : 'Caught −') + r.wager + '</span>';
+      if (T.revealed) h += popBtn('+1 Spotted Lie', 'spotted', 'gold', 'dkSpotted');
       return h + popBtn('Wager', 'wagers', 'subtle', 'dkWagers') + nx;
     },
     auction: function (s) {
@@ -854,6 +884,9 @@
         h += '<select data-change="auctionSetLeader" id="dkLeader" aria-label="Leading bidder">' + playerOptions(s, A.leaderId, function (p) { return !E.giftOf(s, p.id); }, 'Leading bidder…') + '</select>';
         h += '<input id="tvContents" class="dk-text" placeholder="What\'s inside?" aria-label="Unwrapped gift name">' + uiBtn('SOLD!', 'tvSell', 'gold big', ' id="dkSold"');
       }
+      var ls = A.lastSold, lg = ls && E.gift(s, ls.giftId);
+      if (lg && !lg.frozen && lg.ownerId === ls.pid && !(g && g.status === 'wrapped')) h += btn('🔒 Lock at Auction (' + E.AUCTION_LOCK_COST + ')', 'auctionLock', [{ override: ui.override }], 'ice', ' id="dkAuctionLock" title="Freeze Gift #' + lg.num + ' now for 3 chips"');
+      else if (lg && lg.lockedAtAuction && !(g && g.status === 'wrapped')) h += '<span class="pill ice" id="dkLockedPill">❄ Gift #' + lg.num + ' locked</span>';
       return h + nx + uiBtn('Free Leftover', 'tvLeftover', 'subtle', ' id="dkLeftover"');
     },
     swap: function (s) { return turnDock(s, false); },
@@ -866,20 +899,24 @@
     var active = last ? E.lastCallActive(s) : E.swapActive(s), ap = E.player(s, active), idx = last ? s.lastcall.idx : s.swap.idx;
     var h = '<button data-ui="tvStep" data-dir="-1" id="dkPrev"' + (idx > 0 ? '' : ' disabled') + ' title="Previous turn (←)">← Prev</button>';
     if (!ap) return h + btn(last ? 'Recap →' : 'Last Call →', 'setPhase', [last ? 'recap' : 'lastcall'], 'gold big');
-    h += popBtn('STEAL (3)', 'steal', 'gold', 'dkSteal');
+    var pend = last && s.lastcall.pending;
+    if (pend) { var vp = E.player(s, pend.victim);
+      return h + '<span class="dk-k allin-k" data-allin>ALL-IN STEAL on ' + esc(vp ? vp.name : '') + '</span>' + btn('Counter-Shield (5)', 'lastCallAction', ['counter', null, { override: ui.override }], 'ice big', ' id="dkCounter"') + btn('Let It Happen · All-In (' + pend.cost + ')', 'lastCallAction', ['allow'], 'gold', ' id="dkAllow"'); }
+    if (!last && idx === 0 && !s.swap.lastAction) h += '<span class="dk-seg" role="group" aria-label="Turn order">' + btn('Lowest First', 'swapSetOrder', ['low'], 'seg-b' + ((s.swap.orderMode || 'low') === 'low' ? ' on' : ''), ' id="dkOrderLow"') + btn('Seat Order', 'swapSetOrder', ['seat'], 'seg-b' + (s.swap.orderMode === 'seat' ? ' on' : ''), ' id="dkOrderSeat"') + '</span>';
+    h += popBtn(last ? 'ALL-IN STEAL (' + E.stealCost(s, active) + ')' : 'STEAL (' + E.STEAL_COST + ')', 'steal', 'gold', 'dkSteal');
     if (!last) h += btn('SHIELD (5)', 'swapAction', ['shield', null, { override: ui.override }], 'ice', ' id="dkShield"');
     h += btn('PASS', last ? 'lastCallAction' : 'swapAction', ['pass'], '', ' id="dkPass"');
     return h + '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next turn = pass (→)">Next →</button>';
   }
   function popHTML(s, pop) {
-    var h = popHead(({ wagers: 'Team wagers &amp; scoring', guesses: 'Whiteboard price guesses', labels: 'Story labels (shown on TV)', award: 'Award the Center Pot', steal: 'Steal a gift (3 chips → victim)' }[pop] || ''));
+    var h = popHead(({ wagers: 'Team wagers &amp; scoring', guesses: 'Whiteboard price guesses', labels: 'Story labels (shown on TV)', award: 'Award the Center Pot', bonus: 'Trivia Bonus Pot', steal: s.phase === 'lastcall' ? 'All-In Steal (every chip → victim)' : 'Steal a gift (4 chips → victim)', spotted: 'Who spotted the lie? (+1 each)' }[pop] || ''));
     if (pop === 'wagers') {
       var key = E.roundKey(s), scoring = s.phase !== 'truths';
       if (!s.teams.length) return h + '<p class="muted">No teams yet — open Setup.</p>';
       h += '<div class="pop-grid">' + s.teams.map(function (t) {
-        var r = E.teamResult(s, t.id, key), w = s.l2.wagers[t.id] || 1;
-        return '<div class="pw" style="--tc:' + esc(t.color) + '"><span class="pw-n"><span class="team-dot"></span>' + esc(t.name) + '</span><span class="dk-seg">' + [1, 2, 3, 4, 5].map(function (i) { return btn(String(i), 'setWager', [t.id, i], 'seg-b' + (w === i ? ' on' : ''), r ? ' disabled' : ''); }).join('') + '</span>' +
-          (r ? '<span class="pill ' + (r.win ? 'gold' : 'bad') + '">' + (r.win ? 'WIN +' : 'MISS −') + r.wager + '</span>' : scoring ? btn('Win', 'resolveTeam', [t.id, true], 'win xs') + btn('Miss', 'resolveTeam', [t.id, false], 'lose xs') : '') + '</div>';
+        var r = E.teamResult(s, t.id, key), w = E.houseWager(s, t.id) ? 1 : s.l2.wagers[t.id] || 1;
+        return '<div class="pw" style="--tc:' + esc(t.color) + '"><span class="pw-n"><span class="team-dot"></span>' + esc(t.name) + (E.houseWager(s, t.id) ? ' <em class="house" title="0 chips — a free 1-chip house wager">House 1</em>' : '') + '</span><span class="dk-seg">' + [1, 2, 3, 4, 5].map(function (i) { return btn(String(i), 'setWager', [t.id, i], 'seg-b' + (w === i ? ' on' : ''), r ? ' disabled' : ''); }).join('') + '</span>' +
+          (r ? '<span class="pill ' + (r.win ? 'gold' : 'bad') + '">' + (r.house && !r.win ? 'MISS · free house chip' : (r.win ? 'WIN +' : 'MISS −') + r.wager) + '</span>' : scoring ? btn('Win', 'resolveTeam', [t.id, true], 'win xs') + btn('Miss', 'resolveTeam', [t.id, false], 'lose xs') : '') + '</div>';
       }).join('') + '</div>';
     } else if (pop === 'guesses') {
       if (!s.price.currentId) return h + '<p class="muted">Deal an item first.</p>';
@@ -889,14 +926,23 @@
       }).join('') + '</div><p class="muted">Type each team\'s whiteboard number, then press Reveal Price. Closest without going over lights up — over is BUST.</p>';
     } else if (pop === 'labels') {
       h += '<div class="pop-grid">' + [0, 1, 2].map(function (i) { return '<input class="dk-text" placeholder="#' + (i + 1) + ' e.g. The 1978 blizzard" value="' + esc(s.truths.labels[i]) + '" maxlength="40" data-live="truthsSetLabel" data-id="' + i + '" aria-label="Memory ' + (i + 1) + ' label">'; }).join('') + '</div>';
+    } else if (pop === 'bonus') {
+      var bk = E.roundKey(s), winners = s.teams.filter(function (t) { var r = E.teamResult(s, t.id, bk); return r && r.win; }).map(function (t) { return t.id; });
+      h += '<p class="muted">Trivia Bonus Pot: <b>' + (s.trivia.bonusPot || 0) + '</b> chips. Give it to one team, or split it.</p><div class="pop-list">' + s.teams.map(function (t) { return btn(esc(t.name), 'triviaAwardBonus', [[t.id]], '', ' style="--tc:' + esc(t.color) + '"'); }).join('') + '</div><div class="pop-list">' +
+        (winners.length > 1 ? btn('Split between this question\'s winners', 'triviaAwardBonus', [winners], 'gold', ' id="bonusSplitWinners"') : '') + btn('Split between all teams', 'triviaAwardBonus', [s.teams.map(function (t) { return t.id; })], '', ' id="bonusSplitAll"') + '</div>';
     } else if (pop === 'award') {
       var sug = E.lcrSuggestWinner(s);
       h += '<div class="pop-list">' + s.players.map(function (p) { return '<button data-ui="tvAward" data-pid="' + p.id + '" class="' + (p.id === sug ? 'gold' : '') + '">' + esc(p.name) + ' <small>' + (s.lcr.inPlay[p.id] || 0) + ' in front</small></button>'; }).join('') + '</div>';
+    } else if (pop === 'spotted') {
+      var T = s.truths, sp = T.spotted || {};
+      h += '<div class="pop-list">' + s.teams.filter(function (t) { return t.id !== T.teamId; }).map(function (t) {
+        return sp[t.id] ? '<span class="pill gold">✓ ' + esc(t.name) + ' +1</span>' : btn('+1 Spotted Lie · ' + esc(t.name), 'truthsSpotted', [t.id], '', ' id="spot-' + t.id + '"');
+      }).join('') + '</div><p class="muted">Every guessing team that picked the lie earns +1 bonus chip.</p>';
     } else if (pop === 'steal') {
       var last = s.phase === 'lastcall', active = last ? E.lastCallActive(s) : E.swapActive(s);
       h += '<div class="pop-list">' + s.players.filter(function (p) { return p.id !== active && E.giftOf(s, p.id); }).map(function (p) {
-        var g = E.giftOf(s, p.id), c = E.canSteal(s, active, p.id), dis = !c.ok && !(c.chips && ui.override);
-        return '<button class="tgt' + (g.frozen ? ' frozen' : '') + '" data-act="' + (last ? 'lastCallAction' : 'swapAction') + '" data-args="' + args(['steal', p.id, { override: ui.override }]) + '"' + (dis ? ' disabled title="' + esc(c.why) + '"' : '') + '><b>#' + g.num + ' ' + esc(g.contents || 'Gift') + '</b> <small>' + esc(p.name) + (g.frozen ? ' · FROZEN' : '') + '</small></button>';
+        var g = E.giftOf(s, p.id), c = E.canSteal(s, active, p.id), dis = !c.ok && !((c.chips || c.backsteal) && ui.override);
+        return '<button class="tgt' + (g.frozen ? ' frozen' : '') + (c.backsteal ? ' nsb' : '') + '" data-act="' + (last ? 'lastCallAction' : 'swapAction') + '" data-args="' + args(['steal', p.id, { override: ui.override }]) + '"' + (dis ? ' disabled title="' + esc(c.why) + '"' : '') + ' data-target="' + p.id + '"><b>#' + g.num + ' ' + esc(g.contents || 'Gift') + '</b> <small>' + esc(p.name) + (g.frozen ? ' · FROZEN' : '') + '</small>' + (c.backsteal ? '<em class="nsb-badge" title="' + esc(c.why) + '">No steal-back</em>' : '') + '</button>';
       }).join('') + '</div><label class="chk"><input type="checkbox" data-ui-change="override" ' + (ui.override ? 'checked' : '') + '> host override (chips differ)</label>';
     }
     return h;
@@ -907,6 +953,7 @@
   function ctlFor(s, mode) {
     if (ui.dockHidden) return null;
     if (tvui.popPhase !== s.phase) { if (tvui.pop !== 'gear') tvui.pop = null; tvui.popPhase = s.phase; }
+    if (tvui.pop !== 'gear') tvui.confirm = null;
     var nav = PHASE_NAV.filter(function (p) { return p[0] === s.phase; })[0];
     var C = { used: false };
     C.round = '<button class="tvc-pill round-pill" data-ui="tvPop" data-pop="rounds" id="dkRound" aria-expanded="' + (tvui.pop === 'rounds') + '" title="Jump to another round">' + esc(nav ? nav[1] : s.phase) + ' ▾</button>';
@@ -919,14 +966,14 @@
       var L = s.lcr, roller = E.player(s, L.rollerId);
       C.potMinus = '<div class="pot-btns l">' + btn('−1', 'lcrAddPot', [-1], '', ' id="dkPotMinus" aria-label="Pot minus 1"') + '</div>';
       C.potPlus = '<div class="pot-btns r">' + btn('+1', 'lcrAddPot', [1], '', ' id="dkPot1" aria-label="Pot plus 1"') + btn('+3', 'lcrAddPot', [3], '', ' id="dkPot3" aria-label="Pot plus 3"') + '</div>';
-      C.strip = L.done ? btn('Next Round: Trivia →', 'setPhase', ['trivia'], 'gold big') :
-        btn('← Prev', 'lcrRollBack', null, '', ' id="dkLcrPrev" title="Previous roll (←)"') +
-        (L.circleDone ? popBtn('Award the Center Pot', 'award', 'gold big', 'dkAward') :
+      C.strip = btn('← Prev', 'lcrRollBack', null, '', ' id="dkLcrPrev" title="Previous roll (←)"') +
+        (L.done ? uiBtn('Update Chips', 'chipOpen', 'gold big', ' id="dkUpdateChips"') + (L.pot > 0 ? popBtn('Award Pot', 'award', '', 'dkAward') : '') + btn('Next: Trivia →', 'setPhase', ['trivia'], '', ' id="dkToTrivia"') :
           btn(lcrStepLabel(s), 'lcrRollStep', null, 'gold big', ' id="dkNextRoll" title="Next roll (→ / Enter)"' + (roller ? '' : ' disabled')) +
           btn('Skip Player', 'lcrNextRoller', null, 'subtle', ' id="dkNextRoller" title="Pass the dice now (Roll 1 of 3 for the next player)"' + (roller ? '' : ' disabled')) + popBtn('Award Pot', 'award', '', 'dkAward'));
     } else if (s.phase === 'swap' || s.phase === 'lastcall') C.strip = turnDock(s, s.phase === 'lastcall');
     else C.strip = (DOCK[s.phase] || DOCK.welcome)(s);
     var restore = '';
+    if (tvui.pop === 'steal' && (s.lastcall.pending || (s.phase === 'swap' ? !E.swapActive(s) : s.phase === 'lastcall' ? !E.lastCallActive(s) : true))) tvui.pop = null; // v1.1.4: the victim's choice replaces the target list
     C.layer = (tvui.pop ? '<div class="tv-pop tvc pop-' + tvui.pop + '" data-pop="' + tvui.pop + '" data-ctl>' + (tvui.pop === 'gear' ? gearHTML(s, mode) : tvui.pop === 'rounds' ? roundsHTML(s) : tvui.pop === 'timer' ? timerPopHTML(s) : popHTML(s, tvui.pop)) + '</div>' : '') + restore;
     return C;
   }
@@ -942,6 +989,7 @@
   function gearHTML(s, mode) {
     var g = popHead('⚙ Settings &amp; Controls');
     g += '<div class="gear-sec"><div class="gear-h">Game &amp; round settings</div>' + roundLengthsHTML(s, true);
+    g += '<div class="rl-row shuffle-row"><span class="rl-k">Shuffle</span><span class="rl-seg">' + btn('🔀 Shuffle Trivia', 'shuffleTrivia', null, '', ' id="dkShuffleTrivia" title="New random question order · back to Question 1"') + btn('🔀 Shuffle Price Items', 'shufflePrice', null, '', ' id="dkShufflePrice" title="New random item order · back to Item 1"') + '</span></div>';
     g += '<div class="rl-row"><span class="rl-k">Trivia era</span><span class="rl-seg">' + [['all', 'All'], ['classics', 'Classics'], ['movies', 'Movies'], ['modern', 'Modern']].map(function (e) { return btn(e[1], 'setEraFilter', [e[0]], 'seg-b' + ((s.trivia.eraFilter || 'all') === e[0] ? ' on' : ''), ' id="era-' + e[0] + '"'); }).join('') + '</span></div>';
     g += '<div class="rl-row"><span class="rl-k">Price decade</span><span class="rl-seg">' + [['all', 'All'], ['1950s', '50s'], ['1960s', '60s'], ['1970s', '70s'], ['1980s', '80s']].map(function (d) { return segBtn(d[1], (ui.priceDecade || 'all') === d[0], 'data-ui="tvDecade" data-v="' + d[0] + '" id="dec-' + d[0] + '"'); }).join('') + '</span></div></div>';
     g += '<div class="gear-sec"><div class="gear-h">Rounds</div><div class="pop-list rounds-list">' + PHASE_NAV.map(function (p) { return btn(p[1], 'setPhase', [p[0]], p[0] === s.phase ? 'on' : '', ' id="gp-' + p[0] + '"'); }).join('') + '</div></div>';
@@ -953,6 +1001,14 @@
       uiBtn('Hide On-Screen Controls <kbd>H</kbd>', 'dockToggle', '', ' id="dkHide"') + uiBtn('Undo <kbd>Ctrl+Z</kbd>', 'undo', '', ' id="dkUndo"' + (store.canUndo() ? '' : ' disabled')) +
       uiBtn('Export Backup', 'export', '', ' id="dkExportGear"') + '<label class="filebtn" id="dkImport">Import Backup<input type="file" accept="application/json,.json" data-ui-change="import"></label>' +
       (mode === 'tv' ? uiBtn('Switch to Host Console', 'tvHost', '', ' id="dkHost"') : uiBtn('Exit Presentation', 'present', '', ' id="dkExit"')) + '</div></div>';
+    // v1.1.4 Reset — 2-click confirm, both undoable
+    var canRound = ['lcr', 'trivia', 'price', 'truths', 'auction', 'swap', 'lastcall'].indexOf(s.phase) >= 0, cf = tvui.confirm;
+    g += '<div class="gear-sec gear-reset"><div class="gear-h">Reset</div><div class="pop-list">' +
+      (cf === 'round' ? uiBtn('Confirm Reset Round?', 'resetRoundGo', 'danger', ' id="dkResetRoundGo"') + uiBtn('Cancel', 'resetCancel', 'subtle', ' id="dkResetCancel"')
+        : uiBtn('Reset This Round', 'resetAsk', '', ' id="dkResetRound" data-kind="round"' + (canRound ? ' title="Put ' + esc((PHASE_META[s.phase] || {}).title || 'this round') + ' back to its start (Undo-able)"' : ' disabled title="Nothing to reset on this screen"'))) +
+      (cf === 'game' ? uiBtn('Confirm Reset Game?', 'resetGameGo', 'danger', ' id="dkResetGameGo"') + uiBtn('Cancel', 'resetCancel', 'subtle', ' id="dkResetCancel"')
+        : uiBtn('Reset Whole Game', 'resetAsk', '', ' id="dkResetGame" data-kind="game" title="Everyone back to 5 chips, back to the Lobby — roster, teams &amp; gifts stay (Undo-able)"')) +
+      '</div><div class="gear-note">' + (cf === 'round' ? 'Puts this round back to its start — chips too. You can Undo it.' : cf === 'game' ? 'Everyone back to 5 chips and the Lobby. Players, teams &amp; gifts stay. You can Undo it.' : 'Both ask to confirm and can be undone.') + '</div></div>';
     return g;
   }
   // Pure display mode (H): only a faint ⚙ handle in the corner, outside the 16:9 stage
@@ -968,7 +1024,7 @@
     if (p === 'truths') return act('truthsStep', dir);
     if (p === 'auction') return act('auctionStep', dir);
     if (p === 'swap' || p === 'lastcall') return act('turnStep', dir);
-    if (p === 'lcr') { if (s.lcr.done || s.lcr.circleDone && dir > 0) return; return act(dir < 0 ? 'lcrRollBack' : 'lcrRollStep'); }
+    if (p === 'lcr') { if (s.lcr.done && dir > 0) return; return act(dir < 0 ? 'lcrRollBack' : 'lcrRollStep'); }
   }
   function showQuestion() { if (act('triviaShowQuestion') && !S().timer.running) act('timerSet', 45, 'Confer & Write'); }
   function tvPrimary() {
@@ -987,14 +1043,15 @@
       return act('priceReveal');
     }
     if (s.phase === 'lcr') {
-      if (s.lcr.done) return act('setPhase', 'trivia');
-      if (s.lcr.circleDone) { tvui.pop = 'award'; return render(); }
+      if (s.lcr.done) return s.lcr.chipPrompt ? undefined : act('chipPrompt', true);
       return act('lcrRollStep');
     }
   }
   // Keyboard on the TV (and in Presentation Mode). Ignored while typing in a field.
   function tvKey(ev) {
     var tg = ev.target || {}, tag = tg.tagName || '';
+    if (ev.key === 'Escape' && chipPromptOpen(S())) { ev.preventDefault(); act('chipPrompt', false); return true; }
+    if (ev.key === 'Enter' && tg.hasAttribute && tg.hasAttribute('data-chip')) { ev.preventDefault(); var ins = Array.prototype.slice.call(document.querySelectorAll('[data-chip]')), nx = ins[ins.indexOf(tg) + 1]; if (nx) { nx.focus(); nx.select(); } return true; }
     if (tg.id === 'tvTime' && ev.key === 'Enter') { ev.preventDefault(); UI.tvTimeSet(); return true; }
     if (/INPUT|TEXTAREA|SELECT/.test(tag) || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
     var k = ev.key;
@@ -1010,6 +1067,26 @@
   }
   function timesUpNow() { var s = S(); return !!(s && s.timer && E.timerState(s.timer, Date.now()).timesUp); }
   var TV_UI = {
+    chipOpen: function () { if (S().phase !== 'lcr') return; act('chipPrompt', true); },
+    chipClose: function () { act('chipPrompt', false); },
+    chipStep: function (el) {
+      var pid = el.getAttribute('data-pid'), p = E.player(S(), pid); if (!p) return;
+      ui.chipDraft = ui.chipDraft || {};
+      var cur = parseInt(chipVal(p), 10); if (isNaN(cur)) cur = p.chips;
+      ui.chipDraft[pid] = Math.max(0, cur + parseInt(el.getAttribute('data-d'), 10)); render();
+    },
+    chipAward: function () { var sel = document.getElementById('chipPotWinner'), pid = sel && sel.value; if (!pid) return showToast('Pick who wins the Center Pot', true); if (ui.chipDraft) delete ui.chipDraft[pid]; act('lcrAwardPot', pid); },
+    chipSave: function (el) {
+      var s = S(), counts = {}, bad = null;
+      s.players.forEach(function (p) { var raw = String(chipVal(p)).trim(), n = parseInt(raw, 10); if (raw === '' || isNaN(n) || n < 0 || !/^\d+$/.test(raw)) bad = bad || p.name; counts[p.id] = n; });
+      if (bad) return showToast('Type a whole number of chips for ' + bad, true);
+      var go = el.getAttribute('data-go') === '1';
+      if (act('saveChipTotals', counts, go) !== undefined) { ui.chipDraft = {}; showToast(go ? 'Chip totals saved — on to Trivia!' : 'Chip totals saved'); }
+    },
+    resetAsk: function (el) { tvui.confirm = el.getAttribute('data-kind'); render(); },
+    resetCancel: function () { tvui.confirm = null; render(); },
+    resetRoundGo: function () { tvui.confirm = null; var r = act('resetRound'); if (r) { tvui.pop = null; showToast('Round reset — Undo (Ctrl+Z / ⚙ Undo) brings it back'); } render(); },
+    resetGameGo: function () { tvui.confirm = null; if (act('resetGame') !== undefined) { tvui.pop = null; ui.chipDraft = {}; showToast('New game — everyone has 5 chips. Undo brings the night back'); } render(); },
     timesUpDismiss: function () { act('timerDismiss'); paintTimer(document, S().timer); },
     dockToggle: function () { ui.dockHidden = !ui.dockHidden; ui.gmCollapsed = ui.dockHidden; tvui.pop = null; render(); },
     tvCloseOverlay: function () { tvui.pop = null; if (ui.rulesOpen) ui.rulesOpen = false; act('setOverlay', null); },
@@ -1081,6 +1158,7 @@
       h += '<aside class="host-side">' + previewHTML(s) + ledgerHTML(s) + logHTML(s) + '</aside></div>';
     }
     if (ui.rulesOpen) h += rulesModal(s);
+    if (!ui.present && chipPromptOpen(s)) h += chipPromptHTML(store.publicView(), 'host');
     h += '<div id="hostToast" class="host-toast"></div>';
     $app.innerHTML = h;
     document.body.classList.toggle('dock-hidden', !!(ui.present && ui.dockHidden));
@@ -1106,8 +1184,8 @@
       h += '<label class="rl-num">or type <input type="number" min="1" max="150" step="1" inputmode="numeric" id="' + id + 'Input" class="num" value="' + (cur || '') + '" placeholder="∞" data-change="' + act + '" aria-label="' + label + ' (1–150)"> ' + unit + '</label></div>';
       return h;
     }
-    return '<div class="round-lengths" id="roundLengths"><div class="sub-h">Round lengths <span class="muted">· how many play in each round (1–150) · TV shows “Question 3 of 10”</span></div>' +
-      rowFor('trivia', 'Trivia questions', [5, 10, 15, 20, 150], 'questions') + rowFor('price', 'Price Is Right items', [5, 8, 10, 15, 150], 'items') + '</div>';
+    return '<div class="round-lengths" id="roundLengths"><div class="sub-h">Round lengths <span class="muted">· how many play in each round (1–150) · default 6 + 6 keeps stacks balanced</span></div>' +
+      rowFor('trivia', 'Trivia questions', [5, 6, 10, 15, 20, 150], 'questions') + rowFor('price', 'Price Is Right items', [5, 6, 8, 10, 15, 150], 'items') + '</div>';
   }
   function btn(label, actName, a, cls, extra) {
     return '<button class="' + (cls || '') + '" data-act="' + actName + '"' + (a ? ' data-args="' + args(a) + '"' : '') + (extra || '') + '>' + label + '</button>';
@@ -1178,10 +1256,10 @@
   }
   function wagerRow(s, t, key) {
     var w = s.l2.wagers[t.id] || 1, r = E.teamResult(s, t.id, key);
-    var h = '<div class="wr" style="--tc:' + esc(t.color) + '"><span class="wr-name"><span class="team-dot"></span>' + esc(t.name) + ' <small>' + E.teamChips(s, t.id) + ' chips</small></span><span class="seg">';
+    var h = '<div class="wr" style="--tc:' + esc(t.color) + '"><span class="wr-name"><span class="team-dot"></span>' + esc(t.name) + ' <small>' + E.teamChips(s, t.id) + ' chips</small>' + (E.houseWager(s, t.id) ? ' <em class="house" title="0 chips — a free 1-chip house wager">House 1</em>' : '') + '</span><span class="seg">';
     for (var i = 1; i <= 5; i++) h += btn(String(i), 'setWager', [t.id, i], i === w ? 'on' : '', r ? ' disabled' : '');
     h += '</span>';
-    if (r) h += '<span class="wr-res ' + (r.win ? 'win' : 'lose') + '">' + (r.win ? 'WIN +' : 'MISS −') + r.wager + '</span>';
+    if (r) h += '<span class="wr-res ' + (r.win ? 'win' : 'lose') + '">' + (r.house && !r.win ? 'MISS · free house chip' : (r.win ? 'WIN +' : 'MISS −') + r.wager) + '</span>';
     else h += btn('✓ Correct', 'resolveTeam', [t.id, true, key], 'win') + btn('✗ Wrong', 'resolveTeam', [t.id, false, key], 'lose');
     return h + '</div>';
   }
@@ -1248,7 +1326,8 @@
     },
     lcr: function (s) {
       var L = s.lcr, roller = E.player(s, L.rollerId), sug = E.lcrSuggestWinner(s), nd = roller ? E.lcrDiceFor(s, roller.id) : 0;
-      var h = '<h2>Level 1 · Holiday Dice <small>Round ' + L.round + ' of 3' + (L.done ? ' · complete' : '') + '</small></h2>';
+      var P = E.lcrProgress(s);
+      var h = '<h2>Level 1 · Holiday Dice <small id="hostLcrProg">' + (L.done ? 'everyone has rolled ✓' : 'one trip around the circle · Player ' + P.player + ' of ' + P.players) + '</small></h2>';
       h += '<div class="lcr-host"><div class="pot-ctl"><div class="sub-h">Center Pot</div><div class="pot-big">' + L.pot + '</div><div class="row">' + btn('−1', 'lcrAddPot', [-1]) + btn('+1', 'lcrAddPot', [1]) + btn('+3', 'lcrAddPot', [3]) + '<input type="number" min="0" class="num" value="' + L.pot + '" data-change="lcrSetPot" aria-label="Set pot"></div></div>';
       h += '<div class="roll-ctl"><div class="sub-h">Who\'s rolling</div><select data-change="lcrSetRoller">' + playerOptions(s, L.rollerId) + '</select>';
       if (roller && !L.done) {
@@ -1256,13 +1335,14 @@
         for (var d = 0; d < nd; d++) { h += '<div class="die-pick">'; for (var f = 1; f <= 6; f++) h += '<button data-ui="die" data-d="' + d + '" data-f="' + f + '" class="' + (ui.dice[d] === f ? 'on' : '') + '">' + f + '</button>'; h += '</div>'; }
         h += '</div><div class="row"><button data-ui="applyRoll" class="gold" ' + (nd && !L.circleDone ? '' : 'disabled') + '>Apply roll</button></div>';
       }
-      if (roller && !L.done) h += '<div class="row roll-row">' + (L.circleDone ? '<span class="pill gold" id="hostRoundUp">Round ' + L.round + ' of 3 complete — award the pot ↓</span>' : rollBadge(L.rollInTurn || 1, E.LCR_ROLLS, 'host') .replace('class="roll-badge', 'id="hostRoll" class="roll-badge')) +
-        btn('← Prev roll', 'lcrRollBack', null, '', ' id="hostRollPrev"') + (L.circleDone ? '' : btn(lcrStepLabel(s), 'lcrRollStep', null, 'gold', ' id="hostNextRoll"') + btn('Skip Player', 'lcrNextRoller', null, '', ' id="hostSkipPlayer"')) + '</div>';
+      if (roller || L.done) h += '<div class="row roll-row">' + (L.done ? '<span class="pill gold" id="hostRoundUp">Holiday Dice complete — update chip totals</span>' : rollBadge(L.rollInTurn || 1, E.LCR_ROLLS, 'host') .replace('class="roll-badge', 'id="hostRoll" class="roll-badge')) +
+        btn('← Prev roll', 'lcrRollBack', null, '', ' id="hostRollPrev"') + (L.done ? '' : btn(lcrStepLabel(s), 'lcrRollStep', null, 'gold', ' id="hostNextRoll"') + btn('Skip Player', 'lcrNextRoller', null, '', ' id="hostSkipPlayer"')) + uiBtn('Update Chip Totals…', 'chipOpen', L.done ? 'gold' : '', ' id="hostUpdateChips"') + '</div>';
       h += '</div></div>';
       h += '<div class="sub-h">Round winner</div><div class="row">' + (sug ? '<span class="pill gold">Last holder: ' + esc(E.player(s, sug).name) + '</span>' + btn('Award pot to ' + esc(E.player(s, sug).name), 'lcrAwardPot', [sug], 'gold') : '') +
-        '<select id="lcrWinner">' + playerOptions(s, sug, null, 'Round winner…') + '</select><button data-ui="awardPot" ' + (L.done ? 'disabled' : '') + '>Round Winner → award ' + L.pot + ' chips</button>' + btn('Restart round (re-set chips in front)', 'lcrStartRound') + '</div>';
-      if (L.winners.length) h += '<ul class="winners">' + L.winners.map(function (w) { return '<li>Round ' + w.round + ': <b>' + esc((E.player(s, w.pid) || {}).name) + '</b> +' + w.pot + '</li>'; }).join('') + '</ul>';
+        '<select id="lcrWinner">' + playerOptions(s, sug, null, 'Pot winner…') + '</select><button data-ui="awardPot" ' + (L.pot > 0 ? '' : 'disabled') + '>Award pot (' + L.pot + ' chips)</button>' + btn('Roll pot into Trivia Bonus', 'lcrPotToBonus', null, '', ' id="hostPotBonus"' + (L.pot > 0 ? '' : ' disabled')) + btn('Restart Holiday Dice (re-set chips in front)', 'lcrStartRound') + '</div>';
+      if (L.winners.length) h += '<ul class="winners">' + L.winners.map(function (w) { return '<li>Center Pot: <b>' + esc((E.player(s, w.pid) || {}).name) + '</b> +' + w.pot + '</li>'; }).join('') + '</ul>';
       if (L.done) h += '<div class="row end">' + btn('Start Level 2A: Trivia →', 'setPhase', ['trivia'], 'gold') + '</div>';
+      if (s.trivia.bonusPot > 0) h += '<p class="muted" id="hostBonusNote">Trivia Bonus Pot: <b>' + s.trivia.bonusPot + '</b> chips waiting for Level 2A.</p>';
       return h;
     },
     trivia: function (s) {
@@ -1272,7 +1352,7 @@
       var h = '<h2>Level 2A · Christmas Trivia <small>' + s.trivia.used.length + ' of ' + all.length + ' used · round: ' + (tri.limit ? tri.limit + ' questions' : 'no limit') + '</small></h2>';
       h += '<div class="row"><select data-change="setEraFilter"><option value="all">Balanced mix (all eras)</option>' + Object.keys(D.ERAS).map(function (k) { return '<option value="' + k + '"' + (s.trivia.eraFilter === k ? ' selected' : '') + '>' + D.ERAS[k].label + '</option>'; }).join('') + (s.trivia.custom.length ? '<option value="custom"' + (s.trivia.eraFilter === 'custom' ? ' selected' : '') + '>Family (custom)</option>' : '') + '</select>' +
         btn('← Prev', 'triviaPrev', null, '', ' id="prevTrivia"' + (s.trivia.used.indexOf(s.trivia.currentId) > 0 ? '' : ' disabled')) + btn('Next →', 'triviaForward', null, '', ' id="fwdTrivia"') +
-        btn('Deal next question', 'triviaNext', null, 'gold', ' id="dealTrivia"') +
+        btn('Deal next question', 'triviaNext', null, 'gold', ' id="dealTrivia"') + btn('🔀 Shuffle Questions', 'shuffleTrivia', null, '', ' id="shuffleTrivia" title="New random order · back to Question 1"') +
         '</div>' + picker('trivPick', 'triviaSelect', 'Search ' + all.length + ' questions…', groupsOf(all, function (x) { return D.ERAS[x.era] ? D.ERAS[x.era].label : 'Family (custom)'; }), function (x) { return x.id; }, function (x) { return x.q; }, s.trivia.used, q && q.id) + leftCounts(all, s.trivia.used, function (x) { return D.ERAS[x.era] ? D.ERAS[x.era].short : 'Family'; });
       if (q) {
         h += '<div class="host-card"><div class="hc-meta"><span class="era era-' + q.era + '">' + esc(D.ERAS[q.era] ? D.ERAS[q.era].label : 'Family Trivia') + '</span><span class="spoiler-tag">HOST ONLY</span></div><div class="hc-q">' + esc(q.q) + '</div>' +
@@ -1285,6 +1365,7 @@
             (tri.complete ? btn('Round Complete → Next Round', 'setPhase', ['price'], 'gold', ' id="roundDoneTrivia"') + btn('Play 1 More', 'triviaPlayMore', null, '', ' id="playMoreTrivia"') : btn('Next Question →', 'triviaForward', null, 'gold', ' id="nextTrivia"')) + btn('Hide answer on TV', 'triviaHide')) + '</div>' +
           '<div class="row round-row"><span class="pill" id="hostQnum">' + esc(roundLabel({ number: tri.number, limit: tri.limit, bonus: tri.bonus }, 'Question')) + '</span>' + roundBadge(tri, 'Question') + '</div></div>';
       } else h += '<p class="muted">Deal a question — the TV first shows only the era &amp; category (wager time), then the question, and the answer only when you Reveal.</p>';
+      if (s.trivia.bonusPot > 0) h += '<div class="row bonus-row" id="hostBonus"><span class="pill gold">Trivia Bonus Pot: ' + s.trivia.bonusPot + ' chips</span>' + s.teams.map(function (t) { return btn('→ ' + esc(t.name), 'triviaAwardBonus', [[t.id]], 'xs'); }).join('') + btn('Split between all teams', 'triviaAwardBonus', [s.teams.map(function (t) { return t.id; })], 'xs', ' id="hostBonusSplit"') + '</div>';
       h += wagerBlock(s, key);
       h += '<details class="custom-q"><summary>+ Add a custom family trivia question</summary><div class="grid2"><input id="cq" placeholder="Question"><input id="ca" placeholder="Answer"><input id="cf" placeholder="Fun fact (optional)"><input id="cs" placeholder="Source (optional, e.g. Grandma)"></div><button data-ui="addCustom" class="gold">Add question</button></details>';
       h += '<div class="row end">' + btn('Round B: Vintage Price Is Right →', 'setPhase', ['price'], 'gold') + '</div>';
@@ -1297,7 +1378,7 @@
       var decs = ['1950s', '1960s', '1970s', '1980s'];
       h += '<div class="row"><select data-ui-change="priceDecade" aria-label="Decade for Next item"><option value="all">Balanced mix (all decades)</option>' + decs.map(function (d) { return '<option value="' + d + '"' + (ui.priceDecade === d ? ' selected' : '') + '>' + d + ' only</option>'; }).join('') + '</select>' +
         btn('← Prev', 'pricePrev', null, '', ' id="prevPrice"' + (s.price.used.indexOf(s.price.currentId) > 0 ? '' : ' disabled')) + btn('Next →', 'priceForward', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, '', ' id="fwdPrice"') +
-        btn('Next item', 'priceNext', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, 'gold', ' id="nextPrice"') + '</div>' +
+        btn('Next item', 'priceNext', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, 'gold', ' id="nextPrice"') + btn('🔀 Shuffle Items', 'shufflePrice', null, '', ' id="shufflePrice" title="New random order · back to Item 1"') + '</div>' +
         picker('pricePick', 'priceSelect', 'Search ' + D.PRICE.length + ' items…', groupsOf(D.PRICE, function (x) { return x.decade; }), function (x) { return x.id; }, function (x) { return x.year + ' · ' + x.name; }, s.price.used, it && it.id) + leftCounts(D.PRICE, s.price.used, function (x) { return x.decade; });
       if (it) {
         var live = E.scorePrice(s.price.guesses, it.price);
@@ -1328,7 +1409,8 @@
         h += '<div class="sub-h">Which one was the lie? <span class="spoiler-tag">HOST ONLY</span></div><div class="row seg">' + [0, 1, 2].map(function (i) { return btn('#' + (i + 1), 'truthsSetLie', [i], T.lieIdx === i ? 'on' : ''); }).join('') + (T.revealed ? '<span class="pill gold">Revealed</span>' : btn('Reveal Lie on TV', 'truthsReveal', null, 'gold', ' id="revealLie"')) + '</div>';
         var r = E.teamResult(s, t.id, 'truths:' + t.id);
         h += '<div class="sub-h">Result for ' + esc(t.name) + ' (wager ' + (s.l2.wagers[t.id] || 1) + ')</div><div class="row seg">' + [1, 2, 3, 4, 5].map(function (i) { return btn(String(i), 'setWager', [t.id, i], (s.l2.wagers[t.id] || 1) === i ? 'on' : '', r ? ' disabled' : ''); }).join('') +
-          (r ? '<span class="wr-res ' + (r.win ? 'win' : 'lose') + '">' + (r.win ? 'Fooled the room +' : 'Caught −') + r.wager + '</span>' : btn('Fooled the room (+wager)', 'truthsResult', [true], 'win', ' id="fooled"') + btn('Caught (−wager)', 'truthsResult', [false], 'lose', ' id="caught"')) + '</div>';
+          (r ? '<span class="wr-res ' + (r.win ? 'win' : 'lose') + '">' + (r.win ? 'Fooled the room +' : 'Caught −') + r.wager + '</span>' : btn('Fooled the room (+wager)', 'truthsResult', [true], 'win', ' id="fooled"') + btn('Caught (−wager)', 'truthsResult', [false], 'lose', ' id="caught"')) +
+          (T.revealed ? '</div><div class="sub-h">Spotted the lie? <span class="muted">+1 bonus chip per guessing team</span></div><div class="row spot-row">' + s.teams.filter(function (x) { return x.id !== t.id; }).map(function (x) { return (T.spotted || {})[x.id] ? '<span class="pill gold">✓ ' + esc(x.name) + ' +1</span>' : btn('+1 Spotted Lie · ' + esc(x.name), 'truthsSpotted', [x.id], '', ' id="hostSpot-' + x.id + '"'); }).join('') : '') + '</div>';
       }
       h += '<div class="row end">' + btn('Level 3: Blind Auction →', 'setPhase', ['auction'], 'gold') + '</div>';
       return h;
@@ -1344,6 +1426,9 @@
         h += '<div class="row"><label>Leading bidder <select data-change="auctionSetLeader" id="leader">' + playerOptions(s, A.leaderId, function (p) { return !E.giftOf(s, p.id); }) + '</select></label></div>';
         h += '<div class="row"><input id="contents" placeholder="What\'s inside? e.g. Yeti Tumbler + Coffee"><button data-ui="sell" class="gold big" id="soldBtn">SOLD!</button><label class="chk"><input type="checkbox" data-ui-change="override" ' + (ui.override ? 'checked' : '') + '> host override (chips differ)</label></div></div></div>';
       }
+      var ls = A.lastSold, lg = ls && E.gift(s, ls.giftId), lp = ls && E.player(s, ls.pid);
+      if (lg && lp && lg.ownerId === lp.id) h += '<div class="row lock-row">' + (lg.frozen ? '<span class="pill ice">❄ Gift #' + lg.num + (lg.lockedAtAuction ? ' locked at auction' : ' is Frozen') + '</span>' :
+        '<span class="pill">' + esc(lp.name) + ' just opened Gift #' + lg.num + '</span>' + btn('🔒 Lock at Auction — 3 chips to bank', 'auctionLock', [{ override: ui.override }], 'ice', ' id="hostAuctionLock"' + (lp.chips < 3 && !ui.override ? ' disabled title="Needs 3 chips"' : ''))) + '</div>';
       var broke = s.players.filter(function (p) { return p.chips === 0 && !E.giftOf(s, p.id); });
       h += '<div class="sub-h">Leftover gifts (free for 0-chip players)</div>';
       if (broke.length && wrapped.length) h += '<div class="row">' + broke.map(function (p) { return btn('Give ' + esc(p.name) + ' a leftover', 'claimLeftover', [p.id]); }).join('') + btn('Auto-assign all', 'autoAssignLeftovers', null, 'gold') + '</div>';
@@ -1366,24 +1451,28 @@
   };
   function swapPanel(s, last) {
     var active = last ? E.lastCallActive(s) : E.swapActive(s), ap = E.player(s, active), myGift = active ? E.giftOf(s, active) : null;
-    var h = '<h2>' + (last ? 'Last Call <small>6+ chips · one final steal</small>' : 'Level 3B · Steal &amp; Shield <small>turn ' + Math.min(s.swap.idx + 1, s.swap.order.length) + ' of ' + s.swap.order.length + '</small>') + '</h2>';
+    var h = '<h2>' + (last ? 'Last Call <small>6+ chips · highest first · All-In Steal or Counter-Shield</small>' : 'Level 3B · Steal &amp; Shield <small>turn ' + Math.min(s.swap.idx + 1, s.swap.order.length) + ' of ' + s.swap.order.length + '</small>') + '</h2>';
     if (!last && !s.swap.order.length) h += '<p class="warn">Nobody owns a gift yet — finish the auction first.</p>' + btn('Build turn order', 'swapStart');
     if (ap) {
       h += '<div class="active-card"><small>' + (last ? 'Last Call' : 'Now') + '</small><b>' + esc(ap.name) + '</b><span>' + plural(ap.chips, 'chip') + ' · holds #' + (myGift ? myGift.num + ' ' + esc(myGift.contents || '') + (myGift.frozen ? ' (Frozen)' : '') : '—') + '</span></div>';
-      h += '<div class="sub-h">STEAL (3 chips → victim) — pick a target</div><div class="targets">';
+      var pend = last && s.lastcall.pending;
+      if (pend) { var pv = E.player(s, pend.victim); h += '<div class="allin-row" data-allin><b>' + esc(ap.name) + '</b> goes <b>ALL-IN (' + pend.cost + ' chips)</b> for ' + esc(pv.name) + '\'s gift. ' + esc(pv.name) + ' chooses:</div><div class="row">' + btn('Counter-Shield — ' + esc(pv.name) + ' pays 5, gift locked, steal cancelled', 'lastCallAction', ['counter', null, { override: ui.override }], 'ice big', ' id="counterBtn"') + btn('Let it happen — All-In Steal', 'lastCallAction', ['allow'], 'gold big', ' id="allowBtn"') + '</div>'; }
+      h += pend ? '<div class="targets" hidden>' : '<div class="sub-h">' + (last ? 'ALL-IN STEAL (all ' + E.stealCost(s, active) + ' chips → victim; victim may Counter-Shield for 5)' : 'STEAL (' + E.STEAL_COST + ' chips → victim)') + ' — pick a target</div><div class="targets">';
       s.players.forEach(function (p) {
         if (p.id === active) return;
         var g = E.giftOf(s, p.id); if (!g) return;
-        var c = E.canSteal(s, active, p.id), dis = !c.ok && !(c.chips && ui.override);
-        h += '<button class="tgt' + (g.frozen ? ' frozen' : '') + '" data-act="' + (last ? 'lastCallAction' : 'swapAction') + '" data-args="' + args(['steal', p.id, { override: ui.override }]) + '"' + (dis ? ' disabled title="' + esc(c.why) + '"' : '') + '><b>#' + g.num + ' ' + esc(g.contents || 'Gift') + '</b><span>' + esc(p.name) + '</span>' + (g.frozen ? '<i class="badge ice">FROZEN</i>' : '') + '</button>';
+        var c = E.canSteal(s, active, p.id), dis = !c.ok && !((c.chips || c.backsteal) && ui.override);
+        h += '<button class="tgt' + (g.frozen ? ' frozen' : '') + (c.backsteal ? ' nsb' : '') + '"' + (c.backsteal ? ' data-nsb="1"' : '') + ' data-act="' + (last ? 'lastCallAction' : 'swapAction') + '" data-args="' + args(['steal', p.id, { override: ui.override }]) + '"' + (dis ? ' disabled title="' + esc(c.why) + '"' : '') + '><b>#' + g.num + ' ' + esc(g.contents || 'Gift') + '</b><span>' + esc(p.name) + '</span>' + (g.frozen ? '<i class="badge ice">FROZEN</i>' : '') + '</button>';
       });
       h += '</div><div class="row">';
       if (!last) h += btn('SHIELD — 5 chips to bank', 'swapAction', ['shield', null, { override: ui.override }], 'ice big', (ap.chips < 5 && !ui.override) || (myGift && myGift.frozen) ? ' disabled id="shieldBtn"' : ' id="shieldBtn"');
       h += btn('PASS', last ? 'lastCallAction' : 'swapAction', ['pass'], 'big', ' id="passBtn"') + '<label class="chk"><input type="checkbox" data-ui-change="override" ' + (ui.override ? 'checked' : '') + '> host override (physical chips differ)</label></div>';
-      if (ap.chips < 3) h += '<p class="warn">' + esc(ap.name) + ' has fewer than 3 chips — Steal is disabled unless you use the override.</p>';
+      if (!last && ap.chips < E.STEAL_COST) h += '<p class="warn">' + esc(ap.name) + ' has fewer than ' + E.STEAL_COST + ' chips — Steal is disabled unless you use the override.</p>';
+      if (s.swap.noStealBack && s.swap.noStealBack[active]) h += '<p class="muted" id="nsbNote">No immediate steal-back: ' + esc(ap.name) + ' can\'t take Gift #' + (E.gift(s, s.swap.noStealBack[active]) || {}).num + ' straight back this turn (host override allows it).</p>';
+      if (!last && s.swap.idx === 0 && !s.swap.lastAction) h += '<div class="row order-row"><span class="pill">Turn order</span>' + btn('Lowest chips first', 'swapSetOrder', ['low'], (s.swap.orderMode || 'low') === 'low' ? 'on' : '', ' id="hostOrderLow"') + btn('Seat order', 'swapSetOrder', ['seat'], s.swap.orderMode === 'seat' ? 'on' : '', ' id="hostOrderSeat"') + '</div>';
     }
     var order = last ? s.lastcall.queue : s.swap.order, idx = last ? s.lastcall.idx : s.swap.idx;
-    h += '<div class="sub-h">' + (last ? 'Last Call queue (6+ chips when the circle finished)' : 'Circle order') + '</div><div class="order">' + (order.length ? order.map(function (id, i) { var p = E.player(s, id); return '<span class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '">' + esc(p ? p.name : '?') + '</span>'; }).join('') : '<span class="muted">Nobody qualifies.</span>') + '</div>';
+    h += '<div class="sub-h">' + (last ? 'Last Call queue (6+ chips, highest first)' : 'Circle order (' + ((s.swap.orderMode || 'low') === 'seat' ? 'seat order' : 'lowest chips first') + ')') + '</div><div class="order">' + (order.length ? order.map(function (id, i) { var p = E.player(s, id); return '<span class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '">' + esc(p ? p.name : '?') + '</span>'; }).join('') : '<span class="muted">Nobody qualifies.</span>') + '</div>';
     if (last || s.swap.done) h += '<div class="row end">' + (last ? '' : btn('Go to Last Call →', 'setPhase', ['lastcall'], 'gold')) + btn('Heist Recap →', 'setPhase', ['recap'], 'gold', ' id="toRecap"') + '</div>';
     if (!last) h += '<div class="row">' + btn('Restart the circle', 'swapStart') + '</div>';
     return h;
@@ -1452,7 +1541,7 @@
       if (faces.length < n) { showToast('Tap a result for all ' + n + ' dice', true); return; }
       ui.dice = []; act('lcrApplyRoll', faces);
     },
-    awardPot: function () { var v = document.getElementById('lcrWinner').value; if (!v) return showToast('Pick the round winner', true); act('lcrAwardPot', v); },
+    awardPot: function () { var v = document.getElementById('lcrWinner').value; if (!v) return showToast('Pick the pot winner', true); act('lcrAwardPot', v); },
     addCustom: function () { var g = function (id) { return document.getElementById(id).value; }; if (act('addCustomTrivia', { q: g('cq'), a: g('ca'), fact: g('cf'), source: g('cs') })) showToast('Custom question added'); },
     randPrompt: function () { var p = D.TRUTH_PROMPTS[Math.floor(Math.random() * D.TRUTH_PROMPTS.length)]; act('truthsPrompt', p, false); },
     sell: function () { var c = document.getElementById('contents'); act('auctionSell', { contents: c ? c.value : '', override: ui.override }); }
@@ -1512,6 +1601,12 @@
       act.apply(null, [el.getAttribute('data-act')].concat(list));
     });
     document.addEventListener('input', function (ev) { var el = ev.target; if (el && el.hasAttribute && el.hasAttribute('data-search')) filterPicker(el); });
+    document.addEventListener('input', function (ev) { // v1.1.4 chip totals: keep typing smooth — update the draft + total without a re-render
+      var el = ev.target; if (!el || !el.hasAttribute || !el.hasAttribute('data-chip')) return;
+      ui.chipDraft = ui.chipDraft || {}; ui.chipDraft[el.getAttribute('data-chip')] = el.value.replace(/[^0-9]/g, '');
+      var sums = document.querySelectorAll('#chipSum'); for (var i = 0; i < sums.length; i++) sums[i].innerHTML = chipSumHTML(store.publicView());
+      var row = el.closest('.cp-row'), p = E.player(S(), el.getAttribute('data-chip')); if (row && p) row.classList.toggle('edited', String(el.value) !== String(p.chips));
+    });
     document.addEventListener('change', function (ev) {
       var el = ev.target;
       if (el.hasAttribute('data-ui-change')) { var u = UI_CHANGE[el.getAttribute('data-ui-change')]; if (u) u(el); return; }
@@ -1520,6 +1615,8 @@
     });
     document.addEventListener('keydown', function (ev) {
       if ((IS_TV || ui.present) && tvKey(ev)) return;
+      if (!IS_TV && !ui.present && chipPromptOpen(S()) && ev.key === 'Escape') { ev.preventDefault(); act('chipPrompt', false); return; }
+      if (!IS_TV && !ui.present && chipPromptOpen(S()) && ev.key === 'Enter' && ev.target.hasAttribute && ev.target.hasAttribute('data-chip')) { ev.preventDefault(); var ins = Array.prototype.slice.call(document.querySelectorAll('[data-chip]')), nx = ins[ins.indexOf(ev.target) + 1]; if (nx) { nx.focus(); nx.select(); } return; }
       var typing = /INPUT|TEXTAREA|SELECT/.test((ev.target || {}).tagName || '');
       if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && !typing) { ev.preventDefault(); UI.undo(); return; }
       if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || IS_TV) return;

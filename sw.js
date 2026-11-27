@@ -1,5 +1,5 @@
 /* The Seated Holiday Heist — offline service worker */
-const CACHE = 'holiday-heist-v1-1-3';
+const CACHE = 'holiday-heist-v1-1-4';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './engine.js', './decks.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (e) => {

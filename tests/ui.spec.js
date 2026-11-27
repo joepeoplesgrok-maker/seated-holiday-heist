@@ -3,10 +3,10 @@ const { test, expect } = require('@playwright/test');
 const path = require('path');
 const fs = require('fs');
 const SCREENS_ROOT = path.resolve(__dirname, '../../screens');
-// v1.1.3: archived release folders (v1_0_1/, v1_1_0/, v1_1_1/, v1_1_2/) stay untouched — this release's shots go to v1_1_3/
-const SCREENS = path.join(SCREENS_ROOT, 'v1_1_3', 'regression');
+// v1.1.4: archived release folders (v1_0_1/ … v1_1_3/) stay untouched — this release's shots go to v1_1_4/
+const SCREENS = path.join(SCREENS_ROOT, 'v1_1_4', 'regression');
 fs.mkdirSync(SCREENS, { recursive: true });
-const SCREENS_111 = path.join(SCREENS_ROOT, 'v1_1_3', 'integrated');
+const SCREENS_111 = path.join(SCREENS_ROOT, 'v1_1_4', 'integrated');
 const D = require('../decks.js');
 
 let problems = [];
@@ -169,8 +169,8 @@ test('Rules Cards: R pops a card on Host + TV, every card selectable, round & ti
     await expect(tv.locator('[data-overlay="rules"] .rc-title')).toContainText(title);
     await expect(host.locator('.rules-modal .rc-title')).toContainText(title);
   }
-  await expect(tv.locator('.rc-list')).toContainText('3 chips directly to another player');
-  await expect(tv.locator('.rc-list')).toContainText('6 or more chips');
+  await expect(tv.locator('.rc-list')).toContainText('4 chips directly to the victim');
+  await expect(tv.locator('.rc-list')).toContainText('6+ chips');
   await tv.waitForTimeout(400);
   await tv.screenshot({ path: path.join(SCREENS, '07-tv-rules-card-steal-shield.png') });
   const during = await state(host);
@@ -212,14 +212,15 @@ test('End-to-end playthrough: Welcome → LCR → Trivia → Price → Truths �
   expect(st.players[0].chips).toBe(3); expect(st.players[1].chips).toBe(6);
   await host.getByRole('button', { name: '+3', exact: true }).click();
   await expect(tv.locator('.pot-num')).toHaveText('4');
-  for (let r = 1; r <= 3; r++) {
-    await host.locator('#lcrWinner').selectOption({ index: r });
-    await host.getByRole('button', { name: /Round Winner → award/ }).click();
-    if (r < 3) { await host.getByRole('button', { name: '+1', exact: true }).first().click(); }
-  }
+  await host.locator('#lcrWinner').selectOption({ index: 1 });
+  await host.getByRole('button', { name: /Award pot \(4 chips\)/ }).click();
   st = await state(host);
-  expect(st.lcr.done).toBe(true); expect(st.lcr.winners.map((w) => w.pot)).toEqual([4, 1, 1]);
-  await expect(tv.locator('.rolling')).toContainText('All 3 rounds complete');
+  expect(st.lcr.winners.map((w) => w.pot)).toEqual([4]); expect(st.lcr.done).toBe(false);
+  // v1.1.4: one trip around the circle — skip everyone through → Holiday Dice complete → the chip prompt opens
+  for (let i = 0; i < 12 && !(await state(host)).lcr.done; i++) await host.locator('#hostSkipPlayer').click();
+  await expect(tv.locator('.rolling')).toContainText('Holiday Dice complete');
+  await expect(host.locator('.chip-modal')).toBeVisible();
+  await host.locator('.chip-modal #chipX').click(); await expect(host.locator('.chip-modal')).toHaveCount(0);
 
   // ---- Level 2A Trivia
   await host.getByRole('button', { name: 'Start Level 2A: Trivia →' }).click();
@@ -298,10 +299,13 @@ test('End-to-end playthrough: Welcome → LCR → Trivia → Price → Truths �
   for (const [i, c] of [[0, 9], [1, 6], [2, 2], [3, 7]]) await dispatch(host, 'setChips', st.players[i].id, c);
   await host.getByRole('button', { name: 'Part 2: Steal & Shield →' }).click();
   await expect(tv.locator('.gift-board .gb')).toHaveCount(12);
+  await expect(host.locator('#hostOrderLow')).toHaveClass(/on/);               // v1.1.4 default: lowest chips first
+  await host.locator('#hostOrderSeat').click();                                // this script plays in seat order
+  await expect(host.locator('#hostOrderSeat')).toHaveClass(/on/);
   await host.locator('#shieldBtn').click();                                   // P0 shields (9→4)
   await expect(tv.locator('.gb.frozen')).toHaveCount(1);
   await expect(host.locator('.tgt.frozen')).toBeDisabled();                    // P1 cannot target frozen gift
-  await host.locator('.tgt', { hasText: st.players[4].name }).click();         // P1 steals from P4 (6→3, P4 +3)
+  await host.locator('.tgt', { hasText: st.players[4].name }).click();         // P1 steals from P4 (6→2, P4 +4)
   await expect(tv.locator('.last-act.steal')).toBeVisible();
   await expect(host.locator('.tgt').first()).toBeDisabled();                   // P2 has 2 chips → steal disabled
   await expect(host.locator('#shieldBtn')).toBeDisabled();
@@ -316,6 +320,7 @@ test('End-to-end playthrough: Welcome → LCR → Trivia → Price → Truths �
   expect(qNames).toContain(st.players[3].name);
   // ---- Last Call: first in queue steals, rest pass
   await host.locator('.tgt:not(.frozen)').first().click();
+  if ((await state(host)).lastcall.pending) await host.locator('#allowBtn').click();   // victim declines the Counter-Shield
   while ((await state(host)).lastcall.done === false) await host.locator('#passBtn').click();
   await host.locator('#toRecap').click();
   await expect(tv.locator('.phase-recap .sp')).toHaveCount(5);
@@ -471,12 +476,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-1-3) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-1-4) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-1-3'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-1-3')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-1-4'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-1-4')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -841,9 +846,8 @@ test('v1.1.0 TV-only Level 1 dice, Two Truths, Auction (bid + SOLD) and Steal & 
   const winner = (await state(tv)).players[4];
   await tv.locator('#tvWrap .tv-pop').getByRole('button', { name: new RegExp('^' + winner.name) }).click();
   let st = await state(tv);
-  expect(st.lcr.winners).toEqual([{ round: 1, pid: winner.id, pot: 3 }]); expect(st.lcr.round).toBe(2); expect(st.lcr.pot).toBe(0);
-  await tv.locator('#dkRound3').click();
-  expect((await state(tv)).lcr.round).toBe(3);
+  expect(st.lcr.winners).toEqual([{ round: 1, pid: winner.id, pot: 3 }]); expect(st.lcr.round).toBe(1); expect(st.lcr.pot).toBe(0);
+  await expect(tv.locator('#dkRound2, #dkRound3, .rounds .rp')).toHaveCount(0);
   // ---- Two Truths
   await goPhase(tv, 'truths');
   await tv.locator('#dkNext').click();
@@ -872,8 +876,14 @@ test('v1.1.0 TV-only Level 1 dice, Two Truths, Auction (bid + SOLD) and Steal & 
   await expect(tv.locator('#tvWrap')).toContainText('SOLD');
   // give everybody a gift quickly, then Steal & Shield from the TV
   await tv.evaluate(() => { const s = window.__heist.store; const g = s.getState(); g.players.forEach((p) => { const st2 = s.getState(); if (!st2.gifts.some((x) => x.ownerId === p.id)) { const w = st2.gifts.find((x) => x.status === 'wrapped'); s.dispatch('auctionSelect', w.id); s.dispatch('auctionSetLeader', p.id); s.dispatch('auctionSell', { bid: 0 }); } }); });
+  await tv.evaluate(() => { const s = window.__heist.store; s.getState().players.forEach((p, i) => s.dispatch('setChips', p.id, 16 - i)); });
   await goPhase(tv, 'swap');
   st = await state(tv);
+  expect(st.swap.orderMode).toBe('low'); expect(st.swap.order[0]).toBe(st.players[st.players.length - 1].id); // v1.1.4 lowest chips first
+  await expect(tv.locator('#dkOrderLow')).toHaveClass(/on/);
+  await tv.locator('#dkOrderSeat').click();
+  st = await state(tv); expect(st.swap.orderMode).toBe('seat'); expect(st.swap.order[0]).toBe(st.players[0].id);
+  await expect(tv.locator('#dkSteal')).toContainText('STEAL (4)');
   const actor = st.swap.order[0], victim = st.players.find((p) => p.id !== actor);
   await tv.locator('#dkSteal').click();
   await tv.locator('#tvWrap .tv-pop button.tgt').filter({ hasText: victim.name }).first().click();
@@ -1076,7 +1086,7 @@ test('v1.1.1 round lengths from the Host Lobby: presets + typed number, synced l
   await host.getByRole('tab', { name: 'Lobby' }).click();
   const rl = host.locator('.phase-panel #roundLengths');
   await expect(rl).toBeVisible();
-  await expect(rl.locator('#rl-trivia button.on')).toHaveText('10'); await expect(rl.locator('#rl-price button.on')).toHaveText('8');
+  await expect(rl.locator('#rl-trivia button.on')).toHaveText('6'); await expect(rl.locator('#rl-price button.on')).toHaveText('6');
   await rl.locator('#rl-trivia').getByRole('button', { name: '5', exact: true }).click();
   await expect.poll(async () => (await state(host)).settings.triviaTotal).toBe(5);
   await host.locator('#priceTotalInput').fill('3'); await host.locator('#priceTotalInput').press('Tab');
@@ -1180,13 +1190,13 @@ test('v1.1.1 TV-only: round lengths from the ⚙ menu + Setup drawer, "Question 
   await expect.poll(async () => { const st = await state(tv); return [st.settings.triviaTotal, st.settings.priceTotal]; }).toEqual([3, 2]);
 });
 
-test('v1.1.1 integrated screenshots: trivia wager (Question 1 of 10) + revealed, ⚙ menu, Holiday Dice, Steal & Shield', async ({ context }) => {
+test('v1.1.1 integrated screenshots: trivia wager (Question 1 of 6) + revealed, ⚙ menu, Holiday Dice, Steal & Shield', async ({ context }) => {
   const tv = await soloTV(context);
   await soloSetup(tv);
   const snap = async (name) => { await tv.waitForTimeout(700); await tv.mouse.move(5, 5); await tv.screenshot({ path: path.join(SCREENS_111, name) }); };
   await goPhase(tv, 'trivia');
   await dispatch(tv, 'triviaSelect', 'c13');
-  await expect(tv.locator('.jp-kicker')).toContainText('Question 1 of 10');
+  await expect(tv.locator('.jp-kicker')).toContainText('Question 1 of 6');
   await expect(tv.locator('#tvWrap .tv-actions #dkPrimary')).toHaveText('Show Question →');
   await expect(tv.locator('.tv-dock .dock-row')).toHaveCount(0);
   const q = D.TRIVIA.find((x) => x.id === 'c13');
@@ -1220,7 +1230,7 @@ test('v1.1.1 integrated screenshots: trivia wager (Question 1 of 10) + revealed,
 });
 
 /* ======================= v1.1.2 — never get stuck in an overlay ======================= */
-const SCREENS_112 = path.join(SCREENS_ROOT, 'v1_1_3', 'overlays');
+const SCREENS_112 = path.join(SCREENS_ROOT, 'v1_1_4', 'overlays');
 fs.mkdirSync(SCREENS_112, { recursive: true });
 async function topmost(page, sel) { // the element is visible, inside the stage, and nothing covers its center
   return page.evaluate((sel) => {
@@ -1349,57 +1359,58 @@ test('v1.1.2 Host Rules modal has a ✕ (and backdrop / Esc), Presentation Mode 
 });
 
 /* ======================= v1.1.3 — 3 rolls per player + dismissable TIME'S UP! ======================= */
-const SCREENS_113 = path.join(SCREENS_ROOT, 'v1_1_3');
+const SCREENS_113 = path.join(SCREENS_ROOT, 'v1_1_4', 'v1_1_3-suite');
+const SCREENS_114 = path.join(SCREENS_ROOT, 'v1_1_4');
+fs.mkdirSync(SCREENS_114, { recursive: true });
 fs.mkdirSync(SCREENS_113, { recursive: true });
 const rollerName = async (page) => { const s = await state(page); return (s.players.find(p => p.id === s.lcr.rollerId) || {}).name; };
 
-test('v1.1.3 TV Holiday Dice: Roll 1 of 3 → 2 of 3 → 3 of 3 → next player; Prev / Undo step back; full circles move Round 1 → 2 → 3 → award cue', async ({ context }) => {
+test('v1.1.4 TV Holiday Dice: one trip around the circle — Player X of 12 · Roll 1/2/3 of 3, no Round pills, Prev / Undo / Skip / seat jump, Finish Holiday Dice →', async ({ context }) => {
   const tv = await soloTV(context);
   await soloSetup(tv);
   await goPhase(tv, 'lcr');
   const s0 = await state(tv), names = s0.players.map(p => p.name);
-  const badge = tv.locator('#tvWrap .rolling .roll-badge'), seatRoll = tv.locator('#tvWrap .seat.rolling-now [data-seat-roll]'), next = tv.locator('#dkNextRoll');
+  const badge = tv.locator('#tvWrap .rolling .roll-badge'), seatRoll = tv.locator('#tvWrap .seat.rolling-now [data-seat-roll]'), next = tv.locator('#dkNextRoll'), prog = tv.locator('#tvWrap [data-lcr-progress]');
+  await expect(tv.locator('#tvWrap .rounds, #dkRound1, #dkRound2, #dkRound3')).toHaveCount(0);
+  await expect(tv.locator('#tvWrap .phase-lcr')).not.toContainText('Round 2');
+  await expect(prog).toHaveText('Player 1 of 12 · Roll 1 of 3');
   await expect(badge).toHaveText('Roll 1 of 3'); await expect(seatRoll).toHaveText('1/3');
-  await expect(tv.locator('#tvWrap .seat.rolling-now b')).toHaveText(names[0]);
   await expect(next).toHaveText('Next Roll (2/3) →');
-  await next.click();
-  await expect(badge).toHaveText('Roll 2 of 3'); await expect(seatRoll).toHaveText('2/3'); await expect(next).toHaveText('Next Roll (3/3) →');
-  await expect(tv.locator('#tvWrap .rolling .roll-pips i.done')).toHaveCount(1); await expect(tv.locator('#tvWrap .rolling .roll-pips i.cur')).toHaveCount(1);
-  await noOverflow(tv, 'lcr roll 2 of 3');
+  await next.click(); await expect(badge).toHaveText('Roll 2 of 3'); await expect(next).toHaveText('Next Roll (3/3) →');
+  await next.click(); await expect(badge).toHaveText('Roll 3 of 3'); await expect(next).toHaveText('Next Player →');
+  await next.click(); await expect(prog).toHaveText('Player 2 of 12 · Roll 1 of 3'); expect(await rollerName(tv)).toBe(names[1]);
+  await expect(tv.locator('#tvWrap .seat.rolled')).toHaveCount(1); await expect(tv.locator('#tvWrap .seat.rolled')).toContainText(names[0]);
+  await next.click(); await next.click(); await next.click();
+  await next.click(); // Player 3 · Roll 2 of 3
+  await expect(prog).toHaveText('Player 3 of 12 · Roll 2 of 3'); await expect(badge).toHaveText('Roll 2 of 3');
+  await expect(tv.locator('#tvWrap .seat.rolled')).toHaveCount(2);
+  await expect(tv.locator('#tvWrap .rolling .roll-pips i.done')).toHaveCount(1);
+  await noOverflow(tv, 'lcr single circle');
   await tv.waitForTimeout(400); await tv.mouse.move(5, 5);
-  await tv.screenshot({ path: path.join(SCREENS_113, 'tv-lcr-roll-progress-1280x720.png') });
-  await next.click();
-  await expect(badge).toHaveText('Roll 3 of 3'); await expect(next).toHaveText('Next Player →');
-  expect(await rollerName(tv)).toBe(names[0]);
-  await next.click();
-  await expect(badge).toHaveText('Roll 1 of 3'); expect(await rollerName(tv)).toBe(names[1]);
-  await expect(tv.locator('#tvWrap .seat.rolling-now b')).toHaveText(names[1]);
-  // Prev → back to the previous player's Roll 3 of 3; → / Enter go forward again; Undo reverses a step
-  await tv.locator('#dkLcrPrev').click(); await expect(badge).toHaveText('Roll 3 of 3'); expect(await rollerName(tv)).toBe(names[0]);
-  await tv.keyboard.press('ArrowRight'); await expect(badge).toHaveText('Roll 1 of 3'); expect(await rollerName(tv)).toBe(names[1]);
+  await tv.screenshot({ path: path.join(SCREENS_114, 'tv-lcr-single-circle-1280x720.png') });
+  // Prev → Roll 1; Prev again → Player 2 Roll 3 (Player 2 no longer marked done); → forward; Undo reverses
+  await tv.locator('#dkLcrPrev').click(); await expect(badge).toHaveText('Roll 1 of 3');
+  await tv.keyboard.press('ArrowLeft'); await expect(prog).toHaveText('Player 2 of 12 · Roll 3 of 3'); await expect(tv.locator('#tvWrap .seat.rolled')).toHaveCount(1);
+  await tv.keyboard.press('ArrowRight'); await expect(prog).toHaveText('Player 3 of 12 · Roll 1 of 3');
   await tv.keyboard.press('Enter'); await expect(badge).toHaveText('Roll 2 of 3');
-  await tv.keyboard.press('ArrowLeft'); await expect(badge).toHaveText('Roll 1 of 3');
-  await next.click(); await expect(badge).toHaveText('Roll 2 of 3');
   await openGear(tv); await tv.locator('#dkUndo').click(); await expect(badge).toHaveText('Roll 1 of 3');
   if (await tv.locator('#tvWrap .tv-pop').count()) await closePop(tv);
-  // Skip Player → next player at Roll 1
-  await next.click(); await tv.locator('#dkNextRoller').click(); await expect(badge).toHaveText('Roll 1 of 3'); expect(await rollerName(tv)).toBe(names[2]);
-  // click any seat to jump: the last seat, then 3 rolls → dice come back around → Round 2
-  const seatOf = (i) => tv.locator('#tvWrap .seat').nth(i);
-  await seatOf(11).click(); expect(await rollerName(tv)).toBe(names[11]); await expect(badge).toHaveText('Roll 1 of 3');
-  await next.click(); await next.click(); await expect(next).toHaveText('Next Player → Round 2');
+  // Skip Player, then click the last seat to jump
+  await tv.locator('#dkNextRoller').click(); expect(await rollerName(tv)).toBe(names[3]); await expect(badge).toHaveText('Roll 1 of 3');
+  await tv.locator('#tvWrap .seat').nth(11).click(); expect(await rollerName(tv)).toBe(names[11]);
+  await expect(prog).toHaveText('Player 12 of 12 · Roll 1 of 3');
+  await next.click(); await next.click(); await expect(next).toHaveText('Finish Holiday Dice →');
   await next.click();
-  await expect.poll(async () => (await state(tv)).lcr.round).toBe(2);
-  await expect(badge).toHaveText('Roll 1 of 3'); expect(await rollerName(tv)).toBe(names[0]);
-  await expect(tv.locator('#dkRound2')).toHaveAttribute('aria-pressed', 'true');
-  await seatOf(11).click(); for (let i = 0; i < 3; i++) await next.click();
-  await expect.poll(async () => (await state(tv)).lcr.round).toBe(3);
-  await seatOf(11).click(); await next.click(); await next.click(); await expect(next).toHaveText('Finish Round 3 →'); await next.click();
-  await expect(tv.locator('#tvWrap [data-lcr-complete]')).toContainText('Round 3 of 3 complete');
-  await expect(tv.locator('#dkAward')).toBeVisible(); await expect(next).toHaveCount(0);
-  await tv.keyboard.press('Enter'); await expect(tv.locator('#tvWrap .pop-award')).toBeVisible();
-  await tv.locator('#tvWrap .pop-award [data-ui="tvAward"]').first().click();
-  await expect.poll(async () => (await state(tv)).lcr.done).toBe(true);
+  const st = await state(tv); expect(st.lcr.done).toBe(true); expect(st.lcr.round).toBe(1); expect(st.lcr.chipPrompt).toBe(true);
+  await expect(tv.locator('#tvWrap [data-overlay="chips"]')).toBeVisible(); // the Update Chip Totals prompt opens by itself
+  await tv.locator('#chipX').click(); await expect(tv.locator('#tvWrap [data-overlay="chips"]')).toHaveCount(0);
+  await expect(tv.locator('#tvWrap [data-lcr-complete]')).toContainText('Holiday Dice complete');
+  await expect(prog).toHaveText('Everyone has rolled ✓');
+  await expect(next).toHaveCount(0); await expect(tv.locator('#dkUpdateChips')).toBeVisible();
+  // ← Prev re-opens the last roll
+  await tv.locator('#dkLcrPrev').click(); await expect(next).toHaveText('Finish Holiday Dice →');
+  await next.click(); await expect(tv.locator('#tvWrap [data-overlay="chips"]')).toBeVisible();
+  await tv.keyboard.press('Escape'); await expect(tv.locator('#tvWrap [data-overlay="chips"]')).toHaveCount(0);
   await noOverflow(tv, 'lcr done');
 });
 
@@ -1428,7 +1439,7 @@ test('v1.1.3 Host Holiday Dice shows Roll X of 3 + Next Roll / Prev / Skip Playe
   await expect(tv.locator('.rolling .roll-badge')).toHaveText('Roll 1 of 3');
   // the rules card says so
   await host.locator('body').press('r');
-  await expect(host.locator('.rules-modal')).toContainText('rolls 3 times');
+  await expect(host.locator('.rules-modal')).toContainText('3 rolls');
   await host.locator('#rulesX').click();
 });
 
@@ -1492,3 +1503,317 @@ test("v1.1.3 Host TIME'S UP! pill with ✕ (and Esc) dismisses it on the host, p
   await expect(host.locator('#presentStage [data-timesup]')).toBeHidden(); await expect(tvUp).toBeHidden();
   await host.locator('body').press('Escape');
 });
+
+/* ======================= v1.1.4 — Update Chip Totals, Trivia Bonus Pot, Reset section ======================= */
+async function finishDice(tv) { // jump to the last seat and take its 3 rolls
+  await tv.locator('#tvWrap .seat').last().click();
+  for (let i = 0; i < 3; i++) await tv.locator('#dkNextRoll').click();
+}
+test('v1.1.4 TV Update Chip Totals opens at the end of Holiday Dice: edit counts (type / −1 / +1), ✕ / Esc / backdrop, pot → Trivia Bonus, Save & Go to Trivia, Undo', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  await goPhase(tv, 'lcr');
+  await tv.locator('#dkPot3').click(); await expect(tv.locator('[data-pot]')).toHaveText('3');
+  await finishDice(tv);
+  const ov = tv.locator('#tvWrap [data-overlay="chips"]');
+  await expect(ov).toBeVisible(); await expect(ov).toContainText('Update Chip Totals');
+  await expect(tv.locator('#chipX')).toBeVisible(); await expect(tv.locator('#chipX')).toHaveAttribute('aria-label', 'Close chip totals');
+  expect(await topmost(tv, '#chipX')).toBe('ok'); expect(await topmost(tv, '#chipSaveGo')).toBe('ok');
+  await expect(tv.locator('#chipSaveGo')).toHaveText('Save Chip Totals & Go to Trivia →'); await expect(tv.locator('#chipSaveStay')).toBeVisible();
+  await expect(ov.locator('[data-cp-pot]')).toContainText('Center Pot 3');
+  await expect(tv.locator('#chipAwardPot')).toHaveText('Award Pot to Player'); await expect(tv.locator('#chipPotBonus')).toHaveText('Roll Pot into Trivia Bonus');
+  const st0 = await state(tv), [p0, p1, p2] = st0.players;
+  await expect(ov.locator('.cp-row')).toHaveCount(12);
+  await tv.locator('#chipIn-' + p0.id).fill('9');
+  await tv.locator('#chipPlus-' + p1.id).click(); await tv.locator('#chipPlus-' + p1.id).click();
+  await tv.locator('#chipMinus-' + p2.id).click();
+  await expect(tv.locator('#chipIn-' + p1.id)).toHaveValue(String(p1.chips + 2));
+  await expect(tv.locator('#chipIn-' + p2.id)).toHaveValue(String(p2.chips - 1));
+  const tableNow = st0.players.reduce((a, p) => a + p.chips, 0) - p0.chips + 9 + 2 - 1;
+  await expect(tv.locator('[data-chip-total]')).toHaveText(String(tableNow));
+  await expect(tv.locator('#chipSum')).toContainText('vs start');
+  await expect(ov.locator('.cp-row.edited')).toHaveCount(3);
+  await noOverflow(tv, 'chip prompt');
+  await tv.waitForTimeout(300); await tv.mouse.move(5, 5);
+  await tv.screenshot({ path: path.join(SCREENS_114, 'tv-lcr-chip-update-prompt-1280x720.png') });
+  // ✕ / Esc / backdrop dismiss without losing anything; Update Chips re-opens with the edits kept
+  await tv.locator('#chipX').click(); await expect(ov).toHaveCount(0);
+  expect((await state(tv)).players[0].chips).toBe(p0.chips);
+  await tv.locator('#dkUpdateChips').click(); await expect(ov).toBeVisible(); await expect(tv.locator('#chipIn-' + p0.id)).toHaveValue('9');
+  await tv.locator('#chipIn-' + p0.id).focus(); await tv.keyboard.press('Escape'); await expect(ov).toHaveCount(0);
+  await tv.locator('#dkUpdateChips').click(); await ov.click({ position: { x: 8, y: 360 } }); await expect(ov).toHaveCount(0);
+  await tv.locator('#dkUpdateChips').click();
+  // roll the leftover pot into the Trivia Bonus Pot
+  await tv.locator('#chipPotBonus').click();
+  await expect(ov.locator('[data-cp-pot]')).toHaveCount(0); await expect(ov.locator('[data-cp-bonus]')).toContainText('3');
+  let st = await state(tv); expect(st.lcr.pot).toBe(0); expect(st.trivia.bonusPot).toBe(3);
+  // Save & Go to Trivia → one undoable action
+  await tv.locator('#chipSaveGo').click();
+  await expect(tv.locator('#tvWrap .tv-stage')).toHaveClass(/phase-trivia/);
+  st = await state(tv);
+  expect([st.players[0].chips, st.players[1].chips, st.players[2].chips]).toEqual([9, p1.chips + 2, p2.chips - 1]);
+  expect(st.lcr.chipPrompt).toBe(false);
+  await expect(tv.locator('#tvWrap [data-bonus-pot]')).toContainText('3');
+  await dispatch(tv, 'setOverlay', 'leaderboard'); await expect(tv.locator('#tvWrap [data-overlay="leaderboard"]')).toContainText(p0.name);
+  await tv.locator('#ovClose').click();
+  // award the Trivia Bonus Pot to a team from the TV
+  await tv.locator('#dkBonus').click(); await expect(tv.locator('#tvWrap .pop-bonus')).toBeVisible();
+  await tv.locator('#tvWrap .pop-bonus').getByRole('button', { name: st.teams[0].name, exact: true }).click();
+  await expect.poll(async () => (await state(tv)).trivia.bonusPot).toBe(0);
+  await expect(tv.locator('#tvWrap [data-bonus-pot]')).toHaveCount(0);
+  // Undo: bonus award, leaderboard close/open, then the save itself → back to the dice with the old counts
+  await openGear(tv); await tv.locator('#dkUndo').click();                 // the TV Undo button: bonus award comes back
+  await expect.poll(async () => (await state(tv)).trivia.bonusPot).toBe(3);
+  for (let i = 0; i < 6 && (await state(tv)).phase !== 'lcr'; i++) await tv.evaluate(() => window.__heist.store.undo());   // leaderboard close/open, then the save
+  st = await state(tv); expect(st.phase).toBe('lcr'); expect(st.players[0].chips).toBe(p0.chips);
+});
+
+test('v1.1.4 Host ↔ TV: the prompt opens on both; award pot from the Host modal, type counts, Save & Stay; Presentation Mode prompt; v1.1.3 save migrates', async ({ context }) => {
+  const host = await openHost(context);
+  await setupSample(host);
+  const tv = await openTV(context);
+  await dispatch(host, 'setPhase', 'lcr'); await dispatch(host, 'lcrAddPot', 2);
+  for (let i = 0; i < 12; i++) await dispatch(host, 'lcrSkipPlayer');
+  const modal = host.locator('.chip-modal'), tvOv = tv.locator('[data-overlay="chips"]');
+  await expect(modal).toBeVisible(); await expect(tvOv).toBeVisible();
+  await expect(host.locator('.chip-modal #chipX')).toBeVisible();
+  const st0 = await state(host), w = st0.players[5];
+  await host.locator('#chipPotWinner').selectOption(w.id); await host.locator('#chipAwardPot').click();
+  await expect.poll(async () => (await state(host)).players[5].chips).toBe(w.chips + 2);
+  await expect(tv.locator('#chipIn-' + w.id)).toHaveValue(String(w.chips + 2));
+  await expect(host.locator('.chip-modal [data-cp-pot]')).toHaveCount(0);
+  await host.locator('#chipIn-' + st0.players[0].id).fill('11'); await host.locator('#chipIn-' + st0.players[0].id).press('Enter');
+  await expect(host.locator('#chipIn-' + st0.players[1].id)).toBeFocused();
+  await host.locator('#chipSaveStay').click();
+  await expect(modal).toHaveCount(0); await expect(tvOv).toHaveCount(0);
+  let st = await state(host); expect(st.phase).toBe('lcr'); expect(st.players[0].chips).toBe(11);
+  await expect.poll(async () => (await state(tv)).players[0].chips).toBe(11);
+  // backdrop + Esc on the host
+  await host.locator('#hostUpdateChips').click(); await expect(modal).toBeVisible(); await expect(tvOv).toBeVisible();
+  await host.locator('.modal-back').click({ position: { x: 5, y: 5 } }); await expect(modal).toHaveCount(0); await expect(tvOv).toHaveCount(0);
+  await host.locator('#hostUpdateChips').click(); await host.locator('body').press('Escape'); await expect(modal).toHaveCount(0);
+  // Presentation Mode: the prompt lives on the stage
+  await host.locator('body').press('p');
+  await host.locator('#presentStage #dkUpdateChips').click();
+  await expect(host.locator('#presentStage [data-overlay="chips"]')).toBeVisible(); await expect(host.locator('.chip-modal')).toHaveCount(0);
+  expect(await topmost(host, '#presentStage #chipX')).toBe('ok');
+  await host.locator('#presentStage #chipSaveGo').click();
+  await expect.poll(async () => (await state(host)).phase).toBe('trivia');
+  await expect(tv.locator('.tv-stage')).toHaveClass(/phase-trivia/);
+  await host.locator('body').press('Escape');
+  // a v1.1.3 save in the middle of "Round 3" of dice loads as the single-circle game, no crash
+  const old = await state(host); old.phase = 'lcr'; old.lcr.round = 3; old.lcr.circleDone = false; old.lcr.done = false; old.lcr.roller = old.players[2].id; old.lcr.rollInTurn = 1; delete old.lcr.rolled; delete old.lcr.chipPrompt; delete old.lcr.startTotal; delete old.trivia.bonusPot; delete old.roundSnap;
+  const page = await context.newPage(); watch(page, 'migrate'); await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?view=tv&nosw=1');
+  await page.evaluate((o) => { localStorage.setItem('holiday_heist_v1', JSON.stringify(o)); }, old); await page.reload();
+  await expect(page.locator('#tvWrap .phase-lcr')).toBeVisible();
+  await expect(page.locator('#tvWrap [data-lcr-progress]')).toContainText('Roll');
+  expect((await state(page)).lcr.round).toBe(1);
+  await page.locator('#dkNextRoll').click(); await expect(page.locator('#tvWrap .rolling .roll-badge')).toBeVisible();
+  await page.close();
+});
+
+test('v1.1.4 ⚙ Reset: Reset This Round + Reset Whole Game with 2-click confirm / Cancel, real resets, Undo; works in Presentation Mode and syncs to the Host', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  await goPhase(tv, 'lcr');
+  const names = (await state(tv)).players.map(p => p.name);
+  await tv.locator('#dkPot3').click(); await tv.locator('#dkNextRoll').click(); await tv.locator('#dkNextRoller').click();
+  expect(await rollerName(tv)).toBe(names[1]);
+  await openGear(tv);
+  await expect(tv.locator('#tvWrap .gear-reset')).toBeVisible();
+  // cancel path
+  await tv.locator('#dkResetRound').click(); await expect(tv.locator('#dkResetRoundGo')).toHaveText('Confirm Reset Round?');
+  await tv.locator('#dkResetCancel').click(); await expect(tv.locator('#dkResetRound')).toBeVisible(); await expect(tv.locator('#dkResetRoundGo')).toHaveCount(0);
+  expect((await state(tv)).lcr.pot).toBe(3);
+  // confirm path
+  await tv.locator('#dkResetRound').click(); await tv.locator('#dkResetRoundGo').click();
+  let st = await state(tv); expect(st.lcr.pot).toBe(0); expect(st.lcr.rollInTurn).toBe(1); expect(await rollerName(tv)).toBe(names[0]);
+  expect(st.players.every(p => p.chips === 5)).toBe(true);
+  await expect(tv.locator('#tvWrap [data-lcr-progress]')).toHaveText('Player 1 of 12 · Roll 1 of 3');
+  // Undo brings it back
+  await openGear(tv); await tv.locator('#dkUndo').click(); expect((await state(tv)).lcr.pot).toBe(3);
+  // the confirm resets itself when the menu closes
+  await tv.locator('#dkResetRound').click(); await closePop(tv); await openGear(tv); await expect(tv.locator('#dkResetRoundGo')).toHaveCount(0);
+  await closePop(tv);
+  // trivia round reset
+  await goPhase(tv, 'trivia'); await tv.locator('#dkPrimary').click(); await tv.locator('#dkPrimary').click(); await tv.locator('#dkPrimary').click(); await tv.locator('#dkNext').click();
+  expect((await state(tv)).trivia.used.length).toBe(2);
+  await openGear(tv); await tv.locator('#dkResetRound').click(); await tv.locator('#dkResetRoundGo').click();
+  st = await state(tv); expect(st.trivia.used.length).toBe(0); expect(st.trivia.currentId).toBe(null);
+  // whole game: cancel, then confirm
+  await dispatch(tv, 'adjustChips', st.players[0].id, 4);
+  await openGear(tv); await tv.locator('#dkResetGame').click(); await expect(tv.locator('#dkResetGameGo')).toHaveText('Confirm Reset Game?');
+  await tv.locator('#dkResetCancel').click(); expect((await state(tv)).players[0].chips).toBe(9);
+  await tv.locator('#dkResetGame').click(); await tv.locator('#dkResetGameGo').click();
+  st = await state(tv);
+  expect(st.phase).toBe('lobby'); expect(st.players.map(p => p.name)).toEqual(names); expect(st.players.every(p => p.chips === 5)).toBe(true);
+  await expect(tv.locator('#tvWrap .tv-stage')).toHaveClass(/phase-lobby/);
+  await openGear(tv); await tv.locator('#dkUndo').click(); expect((await state(tv)).phase).toBe('trivia'); expect((await state(tv)).players[0].chips).toBe(9);
+  await closePop(tv);
+  // Presentation Mode on the host, synced to a TV window
+  const host = await openHost(context);
+  await setupSample(host); await dispatch(host, 'setPhase', 'lcr'); await dispatch(host, 'lcrAddPot', 2);
+  const tv2 = await openTV(context);
+  await host.locator('body').press('p');
+  await host.locator('#presentStage #dkGear').click();
+  await host.locator('#presentStage #dkResetRound').click(); await host.locator('#presentStage #dkResetRoundGo').click();
+  await expect.poll(async () => (await state(host)).lcr.pot).toBe(0);
+  await expect(tv2.locator('[data-pot]')).toHaveText('0');
+  await host.locator('#presentStage #dkGear').click();
+  await host.locator('#presentStage #dkResetGame').click(); await host.locator('#presentStage #dkResetGameGo').click();
+  await expect.poll(async () => (await state(host)).phase).toBe('lobby');
+  await expect(tv2.locator('.tv-stage')).toHaveClass(/phase-lobby/);
+});
+
+const giftEveryone = (page) => page.evaluate(() => { const s = window.__heist.store; s.getState().players.forEach((p) => { const st2 = s.getState(); if (!st2.gifts.some((x) => x.ownerId === p.id)) { const w = st2.gifts.find((x) => x.status === 'wrapped'); s.dispatch('auctionSelect', w.id); s.dispatch('auctionSetLeader', p.id); s.dispatch('auctionSell', { bid: 0 }); } }); });
+const setAllChips = (page, list) => page.evaluate((list) => { const s = window.__heist.store; s.getState().players.forEach((p, i) => s.dispatch('setChips', p.id, list[i] != null ? list[i] : list[list.length - 1])); }, list);
+
+test('v1.1.4 🔀 Shuffle Trivia + Shuffle Price Items: TV ⚙ drawer and Host panels reorder the decks (Fisher-Yates in state), back to item 1, synced Host ↔ TV', async ({ context }) => {
+  const host = await openHost(context);
+  await setupSample(host);
+  const tv = await openTV(context, { width: 1280, height: 720 });
+  // ---- Trivia
+  await dispatch(host, 'setPhase', 'trivia'); await dispatch(host, 'triviaNext');
+  let st = await state(host); expect(st.trivia.used.length).toBe(1);
+  const t0 = st.trivia.order.slice();
+  await openGear(tv);
+  await expect(tv.locator('#dkShuffleTrivia')).toHaveText('🔀 Shuffle Trivia'); await tv.screenshot({ path: path.join(SCREENS_114, 'tv-gear-shuffle-1280x720.png') }); await expect(tv.locator('#dkShufflePrice')).toHaveText('🔀 Shuffle Price Items');
+  await tv.locator('#dkShuffleTrivia').click();
+  await expect.poll(async () => JSON.stringify((await state(host)).trivia.order)).not.toBe(JSON.stringify(t0));
+  st = await state(host); const t1 = st.trivia.order.slice();
+  expect(t1.length).toBeGreaterThan(20); expect(new Set(t1).size).toBe(t1.length);
+  if (t0.length) expect([...t1].sort()).toEqual([...t0].sort());
+  expect(st.trivia.used).toEqual([]); expect(st.trivia.currentId).toBe(null); expect(st.trivia.revealed).toBe(false);
+  expect((await state(tv)).trivia.order).toEqual(t1);
+  await expect(host.locator('#shuffleTrivia')).toBeVisible();
+  await host.locator('#shuffleTrivia').click();
+  await expect.poll(async () => JSON.stringify((await state(tv)).trivia.order)).not.toBe(JSON.stringify(t1));
+  const t2 = (await state(host)).trivia.order; expect((await state(tv)).trivia.order).toEqual(t2); expect([...t2].sort()).toEqual([...t1].sort());
+  await host.locator('#dealTrivia').click();
+  await expect.poll(async () => (await state(tv)).trivia.currentId).toBe((await state(host)).trivia.currentId);
+  await expect(tv.locator('.jp-kicker')).toContainText('Question 1 of 6');
+  // ---- Price
+  await dispatch(host, 'setPhase', 'price'); await dispatch(host, 'priceNext');
+  st = await state(host); const p0 = st.price.order.slice(); expect(st.price.used.length).toBe(1);
+  await openGear(tv); await tv.locator('#dkShufflePrice').click();
+  await expect.poll(async () => JSON.stringify((await state(host)).price.order)).not.toBe(JSON.stringify(p0));
+  st = await state(host); const p1 = st.price.order.slice();
+  expect(p1.length).toBeGreaterThan(10); expect(st.price.used).toEqual([]); expect(st.price.currentId).toBe(null);
+  expect((await state(tv)).price.order).toEqual(p1);
+  await host.locator('#shufflePrice').click();
+  await expect.poll(async () => JSON.stringify((await state(tv)).price.order)).not.toBe(JSON.stringify(p1));
+  expect((await state(tv)).price.order).toEqual((await state(host)).price.order);
+  await host.locator('#nextPrice').click();
+  st = await state(host); expect(st.price.currentId).toBe(st.price.order[0]);
+  await expect.poll(async () => (await state(tv)).price.currentId).toBe(st.price.currentId);
+  // ---- Reset Whole Game reshuffles both decks
+  const before = await state(host);
+  await openGear(tv); await tv.locator('#dkResetGame').click(); await tv.locator('#dkResetGameGo').click();
+  await expect.poll(async () => (await state(host)).phase).toBe('lobby');
+  const after = await state(host);
+  expect(after.trivia.order).not.toEqual(before.trivia.order); expect(after.price.order).not.toEqual(before.price.order);
+  expect(after.trivia.order.length).toBeGreaterThan(20); expect(after.price.order.length).toBeGreaterThan(10);
+});
+
+test('v1.1.4 balance fixes in the UI: house wager, +1 Spotted Lie, Lock at Auction (3), Part 2 order toggle + No steal-back, Last Call All-In / Counter-Shield (5)', async ({ context }) => {
+  const host = await openHost(context);
+  await setupSample(host);
+  const tv = await openTV(context, { width: 1280, height: 720 });
+  let st = await state(host);
+  // ---- 1) Level 2 house wager: a 0-chip team plays for a free chip
+  const t0 = st.teams[0];
+  await page_setTeamChips(host, t0, 0);
+  await dispatch(host, 'setPhase', 'trivia'); await dispatch(host, 'triviaNext');
+  await tv.locator('#dkWagers').click(); await expect(tv.locator('#tvWrap .tv-pop .house').first()).toHaveText('House 1');
+  await expect(host.locator('.wr .house').first()).toBeVisible();
+  await dispatch(host, 'resolveTeam', t0.id, true);
+  st = await state(host); expect(st.players.filter((p) => t0.memberIds.includes(p.id)).reduce((a, p) => a + p.chips, 0)).toBeGreaterThan(0);
+  await tv.keyboard.press('Escape');
+  // ---- 2) Two Truths: +1 Spotted Lie for guessing teams (Host + TV)
+  await dispatch(host, 'setPhase', 'truths');
+  const pres = st.teams[1], g1 = st.teams[2], g2 = st.teams[3];
+  await dispatch(host, 'truthsSetPresenter', pres.id, pres.memberIds[0]);
+  await expect(tv.locator('#dkSpotted')).toHaveCount(0);
+  await tv.locator('#dkLie2').click();
+  await tv.locator('#dkSpotted').click();
+  const chipsOf = (s, t) => s.players.filter((p) => t.memberIds.includes(p.id)).reduce((a, p) => a + p.chips, 0);
+  const before = await state(host);
+  await expect(tv.locator('#tvWrap .tv-pop #spot-' + pres.id)).toHaveCount(0);
+  await tv.screenshot({ path: path.join(SCREENS_114, 'tv-truths-spotted-lie-1280x720.png') });
+  await tv.locator('#tvWrap .tv-pop #spot-' + g1.id).click();
+  await expect.poll(async () => chipsOf(await state(host), g1)).toBe(chipsOf(before, g1) + 1);
+  await expect(tv.locator('#tvWrap .tv-pop #spot-' + g1.id)).toHaveCount(0);
+  await host.locator('#hostSpot-' + g2.id).click();
+  await expect.poll(async () => chipsOf(await state(tv), g2)).toBe(chipsOf(before, g2) + 1);
+  await expect(host.locator('#hostSpot-' + g1.id)).toHaveCount(0);
+  await tv.keyboard.press('Escape');
+  // ---- 3) Auction: Lock at Auction (3 chips) right after a sale (TV), mirrored on the Host
+  await dispatch(host, 'setPhase', 'auction');
+  st = await state(host); const buyer = st.players[0];
+  await dispatch(host, 'setChips', buyer.id, 10);
+  const gw = st.gifts.find((x) => x.status === 'wrapped');
+  await dispatch(host, 'auctionSelect', gw.id); await dispatch(host, 'auctionSetLeader', buyer.id); await dispatch(host, 'auctionBid', 2, 'add');
+  await dispatch(host, 'auctionSell', { contents: 'Cocoa Kit' });
+  await expect(host.locator('#hostAuctionLock')).toBeVisible();
+  const bank0 = (await state(host)).bank;
+  await expect(tv.locator('#dkAuctionLock')).toBeVisible(); await tv.screenshot({ path: path.join(SCREENS_114, 'tv-auction-lock-1280x720.png') });
+  await tv.locator('#dkAuctionLock').click();
+  await expect.poll(async () => (await state(host)).gifts.find((x) => x.id === gw.id).frozen).toBe(true);
+  st = await state(host); expect(st.players[0].chips).toBe(10 - 2 - 3); expect(st.bank).toBe(bank0 + 3); expect(st.gifts.find((x) => x.id === gw.id).lockedAtAuction).toBe(true);
+  await expect(tv.locator('#dkLockedPill')).toBeVisible(); await expect(host.locator('.lock-row')).toContainText('locked at auction');
+  await giftEveryone(host);
+  // ---- 4) Part 2: lowest first by default, seat-order toggle, steal costs 4, no immediate steal-back
+  await setAllChips(host, [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 3]);
+  await dispatch(host, 'setPhase', 'swap');
+  st = await state(host); expect(st.swap.order[0]).toBe(st.players[11].id);
+  await host.locator('#hostOrderSeat').click();
+  await expect.poll(async () => (await state(tv)).swap.order[0]).toBe(st.players[0].id);
+  await expect(tv.locator('#dkOrderSeat')).toHaveClass(/on/);
+  const A = st.players[1], B = st.players[0];
+  await dispatch(host, 'swapAction', 'pass');                                  // P0 passes, P1 is up
+  await expect(host.locator('.tgt', { hasText: B.name })).toBeDisabled();     // P0's gift was locked at auction → Frozen
+  await expect(tv.locator('#dkSteal')).toContainText('STEAL (4)');
+  st = await state(host);
+  const C = st.players[2];
+  await host.locator('.tgt', { hasText: C.name }).click();                    // P1 steals from P2 (8→4, P2 +4)
+  st = await state(host); expect(st.players[1].chips).toBe(4); expect(st.players[2].chips).toBe(12);
+  await expect(host.locator('.order-row')).toHaveCount(0);                     // order is locked after the first action
+  // P2 is up: P1's (just stolen) gift is blocked → No steal-back badge, disabled; override allows it
+  const nsb = host.locator('.tgt[data-nsb]'); await expect(nsb).toHaveCount(1); await expect(nsb).toBeDisabled(); await expect(nsb).toContainText(A.name);
+  await expect(host.locator('#nsbNote')).toBeVisible();
+  await tv.locator('#dkSteal').click(); await expect(tv.locator('#tvWrap .tv-pop .nsb-badge')).toHaveText('No steal-back'); await tv.screenshot({ path: path.join(SCREENS_114, 'tv-swap-no-steal-back-1280x720.png') });
+  await tv.keyboard.press('Escape');
+  await host.locator('label.chk input[data-ui-change="override"]').first().check();
+  await expect(nsb).toBeEnabled();
+  await host.locator('label.chk input[data-ui-change="override"]').first().uncheck();
+  await dispatch(host, 'swapAction', 'pass');
+  // ---- 5) Last Call: highest first, All-In Steal, Counter-Shield (5)
+  await setAllChips(host, [2, 9, 5, 2, 2, 2, 2, 2, 2, 2, 7, 2]);
+  await dispatch(host, 'setPhase', 'lastcall');
+  st = await state(host); expect(st.lastcall.queue).toEqual([st.players[1].id, st.players[10].id]);
+  await expect(tv.locator('#dkSteal')).toContainText('ALL-IN STEAL (9)');
+  const v1 = st.players[2], v1Gift = st.gifts.find((x) => x.ownerId === v1.id);
+  await tv.locator('#dkSteal').click(); await tv.locator('#tvWrap .tv-pop button.tgt').filter({ hasText: v1.name }).first().click();
+  await expect(tv.locator('#dkCounter')).toHaveText('Counter-Shield (5)'); await expect(tv.locator('#dkAllow')).toContainText('All-In (9)');
+  await expect(host.locator('#counterBtn')).toBeVisible(); await expect(host.locator('[data-allin]')).toContainText('ALL-IN (9 chips)');
+  await tv.screenshot({ path: path.join(SCREENS_114, 'tv-lastcall-counter-shield-1280x720.png') });
+  await tv.locator('#dkCounter').click();
+  st = await state(host);
+  expect(st.lastcall.pending).toBe(null); expect(st.players[2].chips).toBe(0); expect(st.players[1].chips).toBe(9);
+  expect(st.gifts.find((x) => x.id === v1Gift.id).ownerId).toBe(v1.id); expect(st.gifts.find((x) => x.id === v1Gift.id).frozen).toBe(true);
+  expect(st.swap.lastAction.type).toBe('counter');
+  // next (7 chips) goes all-in on a 2-chip player → can't counter, steal happens at once
+  const v2 = st.players[3], v2Gift = st.gifts.find((x) => x.ownerId === v2.id);
+  await expect(tv.locator('#dkSteal')).toContainText('ALL-IN STEAL (7)');
+  await host.locator('.tgt', { hasText: v2.name }).click();
+  st = await state(host);
+  expect(st.players[10].chips).toBe(0); expect(st.players[3].chips).toBe(9); expect(st.gifts.find((x) => x.id === v2Gift.id).ownerId).toBe(st.players[10].id);
+  expect(st.lastcall.done).toBe(true);
+  for (const k of ['swap', 'auction', 'truths', 'trivia']) {
+    await dispatch(host, 'showRules', k);
+    await expect(tv.locator('.rc-list')).toContainText({ swap: 'All-In Steal', auction: 'Lock at Auction', truths: '+1 bonus chip', trivia: 'free 1-chip house wager' }[k]);
+  }
+});
+
+async function page_setTeamChips(page, team, n) { for (const id of team.memberIds) await dispatch(page, 'setChips', id, n); }

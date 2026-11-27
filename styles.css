@@ -730,3 +730,71 @@ textarea { flex: 1; min-width: 220px; resize: vertical; }
 .pot-col .tv-actions button { font-size: clamp(8px, 1.08cqw, 26px); padding: .45cqw .8cqw; }
 .pot-col .tv-actions button.big { font-size: clamp(9px, 1.4cqw, 32px); padding: .6cqw 1.3cqw; }
 .rolling .roll-line small { white-space: nowrap; }
+
+/* =====================================================================
+ * v1.1.4 — single-circle Holiday Dice, Update Chip Totals prompt, Trivia Bonus Pot, Reset section
+ * ===================================================================== */
+.circle-prog { display: inline-block; margin-bottom: 1.2cqw; font: 700 1.45cqw/1 var(--sans); color: var(--champ); padding: .55cqw 1.1cqw; border-radius: 2cqw;
+  background: rgba(10, 34, 24, .6); border: .12cqw solid rgba(232, 194, 122, .45); letter-spacing: .02em; }
+.circle-prog b { color: var(--gold-2); }
+.seat.rolled { opacity: .78; border-style: dashed; }
+.seat.rolled b { color: var(--champ); }
+.seat .seat-done { font-style: normal; color: #7fe2ae; margin-right: .25em; }
+/* Update Chip Totals */
+.chip-ov { background: rgba(4, 14, 9, .72); }
+.chip-box { width: 88%; max-height: 94%; display: flex; flex-direction: column; gap: 1cqw; padding: 1.6cqw 2cqw; border-radius: 1.6cqw; overflow: hidden;
+  background: linear-gradient(180deg, rgba(20, 58, 40, .98), rgba(9, 30, 20, .98)); border: .25cqw solid var(--gold); box-shadow: 0 2cqw 6cqw rgba(0, 0, 0, .7); color: var(--cream); }
+.chip-modal { display: flex; flex-direction: column; gap: 12px; padding: 18px 22px; border: 2px solid var(--gold); }
+.cp-head { position: relative; display: flex; justify-content: space-between; align-items: flex-start; gap: 1cqw; padding-right: 5.5cqw; }
+.cp-kick { font: 800 1.1cqw/1 var(--sans); letter-spacing: .22em; text-transform: uppercase; color: var(--cran-2); }
+.chip-modal .cp-kick { font-size: 12px; }
+.cp-title { margin: .3cqw 0 .2cqw; font: italic 700 3.2cqw/1.05 var(--serif); color: var(--gold-2); }
+.chip-modal .cp-title { font-size: 30px; }
+.cp-sub { font-size: 1.2cqw; color: var(--champ); }
+.chip-modal .cp-sub { font-size: 14px; }
+.cp-head .cp-x { position: absolute; top: -.4cqw; right: -.4cqw; }
+.chip-modal .cp-head .cp-x { width: 44px; height: 44px; font-size: 22px; border-width: 2px; }
+.cp-pot { display: flex; flex-wrap: wrap; align-items: center; gap: .7cqw; padding: .7cqw 1cqw; border-radius: 1cqw; background: rgba(232, 194, 122, .14); border: .12cqw solid var(--gold); }
+.cp-pot-k { font-weight: 800; font-size: 1.3cqw; margin-right: .4cqw; } .cp-pot-k b { color: var(--gold-2); font-size: 1.15em; }
+.cp-or { color: var(--muted); font-style: italic; }
+.cp-pot-done { color: var(--champ); font-size: 1.2cqw; }
+.chip-modal .cp-pot-k, .chip-modal .cp-pot-done { font-size: 15px; }
+.cp-grid { flex: 1 1 auto; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6cqw; padding: .2cqw; }
+.cp-grid.many { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.cp-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 4.6cqw auto; align-items: center; gap: .35cqw; padding: .45cqw .6cqw; border-radius: .9cqw;
+  background: rgba(10, 34, 24, .7); border: .12cqw solid rgba(232, 194, 122, .3); }
+.cp-row.edited { border-color: var(--gold-2); background: rgba(232, 194, 122, .16); }
+.cp-name { font-weight: 800; font-size: 1.2cqw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-name small { display: block; font-weight: 600; font-size: .85cqw; color: var(--muted); }
+.cp-row.edited .cp-name small { color: var(--gold-2); }
+.tvc .cp-row button { padding: .35cqw .5cqw; min-width: 2.4cqw; }
+.tvc .cp-row .cp-in { width: 100%; text-align: center; font: 800 clamp(13px, 1.5cqw, 34px)/1 var(--sans); padding: .35cqw .2cqw; background: #fffaf0; color: #1b241f; border-color: var(--gold); }
+.chip-modal .cp-name { font-size: 14px; } .chip-modal .cp-name small { font-size: 11px; }
+.chip-modal .cp-row { grid-template-columns: minmax(0, 1fr) auto 56px auto; gap: 5px; padding: 6px 8px; }
+.chip-modal.tvc button { font-size: 14px; padding: 7px 10px; }
+.chip-modal .cp-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.cp-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .8cqw; }
+.cp-sum { font-size: 1.2cqw; color: var(--champ); } .cp-sum b { color: var(--gold-2); font-size: 1.2em; }
+.chip-modal .cp-sum { font-size: 14px; }
+.cp-diff { color: #f2b441; } .cp-ok { color: #7fe2ae; }
+.cp-btns { display: flex; gap: .7cqw; }
+/* Trivia Bonus Pot */
+.bonus-pot { position: absolute; z-index: 6; top: 9.6cqw; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .6cqw; padding: .45cqw 1.2cqw .45cqw .6cqw;
+  border-radius: 2cqw; font: 800 1.3cqw/1 var(--sans); color: #1a1408; background: linear-gradient(180deg, var(--gold-2), var(--gold-deep)); border: .15cqw solid #f6dc9c; box-shadow: 0 .6cqw 1.6cqw rgba(0, 0, 0, .45); }
+.bonus-pot svg { width: 1.8cqw; height: 1.8cqw; }
+.bonus-pot b { font-size: 1.5em; color: var(--cran-deep); }
+.bonus-row { align-items: center; gap: 6px; margin: 8px 0; }
+/* Reset section */
+.tvc button.danger { background: linear-gradient(180deg, #e0384f, #7f1022); border-color: #ff9aa8; color: #fff; }
+.gear-reset .gear-note { font-size: clamp(10px, .95cqw, 22px); color: var(--muted); margin-top: .4cqw; }
+/* v1.1.4 balance UI */
+.tgt.nsb { opacity: .6; }
+.nsb-badge { display: block; font-style: normal; font-size: .78em; font-weight: 800; color: #fff; background: var(--cran-deep); border-radius: 999px; padding: .1em .6em; margin-top: .2em; }
+.house { font-style: normal; font-size: .75em; font-weight: 800; color: #1a1408; background: var(--gold-2); border-radius: 999px; padding: .05em .5em; margin-left: .35em; }
+.allin-k { color: var(--cran-2); font-weight: 900; }
+.allin-row { padding: 10px 12px; border-radius: 12px; background: rgba(224, 56, 79, .2); border: 1px solid var(--cran-2); margin: 8px 0; }
+.lock-row, .spot-row, .order-row { align-items: center; gap: 6px; }
+.tvc .pill.ice, .pill.ice { background: rgba(79, 182, 230, .3); border-color: var(--ice); color: var(--cream); }
+.shuffle-row .rl-seg button { white-space: nowrap; }
+.circle-prog { white-space: nowrap; max-width: none; }
+.allin-k { font-size: .95em; text-align: center; }
