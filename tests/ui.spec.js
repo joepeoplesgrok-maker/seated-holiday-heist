@@ -476,12 +476,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-2-0) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-2-1) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-2-0'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-2-0')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-2-1'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-2-1')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -1816,7 +1816,7 @@ test('v1.1.4 balance fixes in the UI: house wager, +1 Spotted Lie, Lock at Aucti
 
 async function page_setTeamChips(page, team, n) { for (const id of team.memberIds) await dispatch(page, 'setChips', id, n); }
 
-const SCREENS_120 = path.join(SCREENS_ROOT, 'v1_2_0');
+const SCREENS_120 = path.join(SCREENS_ROOT, 'v1_2_1');
 fs.mkdirSync(SCREENS_120, { recursive: true });
 const PHOTO_DIR = path.join(__dirname, 'fixtures/photos/family');
 const PHOTO_MORE = path.join(__dirname, 'fixtures/photos/more');
@@ -1833,6 +1833,8 @@ test('v1.2.0 title, Master Next, clicker keys, auto-timers, and closable overlay
   await soloSetup(tv);
   await expect(tv.locator('.tv-title')).toHaveText('The Peoples Seated Holiday Heist');
   await expect(tv.locator('#dkMusic')).toBeVisible();
+  await expect(tv.locator('[data-lobby-photo], [data-lobby-frame]')).toHaveCount(0);
+  await expect(tv.locator('#hostPhotoHint, .host-photo-hint')).toHaveCount(0);
   await snap120(tv, 'tv-lobby-title-music-1280x720.png');
 
   // Presenter clicker: Space / PageDown / ArrowRight / Enter = Master Next
@@ -1914,12 +1916,17 @@ test('v1.2.0 one-tap scoring, Price keypad, L3 auto flow, transition skip, Run o
   if (!(await state(tv)).trivia.currentId) await dispatch(tv, 'triviaNext');
   await dispatch(tv, 'triviaShowQuestion');
   await dispatch(tv, 'triviaReveal');
-  await expect(tv.locator('[data-score-taps], .score-taps')).toBeVisible();
+  await expect.poll(async () => !!(await state(tv)).timer && (await state(tv)).timer.running).toBe(false);
+  await expect(tv.locator('[data-score-taps], .score-taps')).toHaveCount(0);
   const teams = (await state(tv)).teams;
-  await tv.locator('#markYes-' + teams[0].id).click();
-  await tv.locator('#markNo-' + teams[1].id).click();
-  if (teams[2]) await tv.locator('#markYes-' + teams[2].id).click();
-  if (teams[3]) await tv.locator('#markNo-' + teams[3].id).click();
+  await expect(tv.locator('#markTeam-' + teams[0].id)).toBeVisible();
+  await tv.locator('#markTeam-' + teams[0].id).click(); // first tap = WIN
+  await tv.locator('#markTeam-' + teams[1].id).click();
+  await tv.locator('#markTeam-' + teams[1].id).click(); // toggle to MISS
+  if (teams[2]) await tv.locator('#markTeam-' + teams[2].id).click();
+  if (teams[3]) { await tv.locator('#markTeam-' + teams[3].id).click(); await tv.locator('#markTeam-' + teams[3].id).click(); }
+  await expect(tv.locator('#markTeam-' + teams[0].id)).toContainText(/WIN/);
+  await expect(tv.locator('#markTeam-' + teams[1].id)).toContainText(/MISS/);
   await tv.locator('.action-rail #dkNext, #dkNext[data-act="scriptNext"]').first().click();
   await expect.poll(async () => Object.keys((await state(tv)).l2.results || {}).length).toBeGreaterThan(0);
   await snap120(tv, 'tv-trivia-rail-ribbon-scoring-1280x720.png');
@@ -1929,6 +1936,8 @@ test('v1.2.0 one-tap scoring, Price keypad, L3 auto flow, transition skip, Run o
   await goPhase(tv, 'price');
   if (!(await state(tv)).price.currentId) await dispatch(tv, 'priceNext');
   await expect(tv.locator('#priceKeypad')).toBeVisible();
+  await dispatch(tv, 'timerSet', 30, 'Guesses');
+  await dispatch(tv, 'timerStart');
   const t0 = (await state(tv)).teams[0].id;
   await tv.locator('[data-ui="padTeam"][data-id="' + t0 + '"]').click();
   await tv.locator('#pad-1').click();
@@ -1937,6 +1946,7 @@ test('v1.2.0 one-tap scoring, Price keypad, L3 auto flow, transition skip, Run o
   await snap120(tv, 'tv-price-keypad-1280x720.png');
   await dispatch(tv, 'priceReveal');
   await expect(tv.locator('[data-price]')).toBeVisible();
+  await expect.poll(async () => !!(await state(tv)).timer && (await state(tv)).timer.running).toBe(false);
   await snap120(tv, 'tv-price-keypad-reveal-1280x720.png');
 
   // Level 3: give a low-chip player the first swap turn; Steal/Shield disable; Next auto-skips
@@ -1991,8 +2001,8 @@ test('v1.2.0 lobby photo folder (nested + skip non-images) persists in IndexedDB
     return { n: window.__heist.Media.photoCount(), names, countText: (document.getElementById('photoCount') || {}).textContent || '' };
   });
   expect(after.n).toBe(2);
-  expect(after.names.join(' ')).toMatch(/one\.png/i);
-  expect(after.names.join(' ')).toMatch(/two\.png|sub/i);
+  expect(after.names.join(' ')).toMatch(/one\.(png|jpe?g)/i);
+  expect(after.names.join(' ')).toMatch(/two\.(png|jpe?g)|sub/i);
   // Non-images from the folder (or a direct File add) are skipped with a count
   let skipText = after.countText;
   if (!/skipped/.test(skipText)) {
@@ -2016,13 +2026,22 @@ test('v1.2.0 lobby photo folder (nested + skip non-images) persists in IndexedDB
   await tv.locator('#photoAdd').setInputFiles(PHOTO_MORE);
   await expect.poll(async () => tv.evaluate(() => window.__heist.Media.photoCount()), { timeout: 10000 }).toBeGreaterThanOrEqual(3);
   await closePop(tv);
-  await expect(tv.locator('[data-slideshow] .slide, .slideshow .slide')).toBeVisible({ timeout: 8000 });
+  const photo = tv.locator('[data-lobby-photo]').first();
+  await expect(photo).toBeVisible({ timeout: 8000 });
+  await expect(photo).toHaveAttribute('src', /.+/);
+  const box = await photo.boundingBox();
+  expect(box, 'framed lobby photo should have a box').toBeTruthy();
+  expect(box.width).toBeGreaterThan(160);
+  expect(box.height).toBeGreaterThan(100);
+  await expect(tv.locator('.photo-frame, [data-lobby-frame]')).toBeVisible();
+  await expect(tv.locator('#hostPhotoHint, .host-photo-hint')).toHaveCount(0);
   await snap120(tv, 'tv-lobby-slideshow-music-1280x720.png');
   // Survives reload (IndexedDB)
   await tv.reload();
   await expect(tv.locator('.tv-stage')).toBeVisible();
   await expect.poll(async () => tv.evaluate(() => window.__heist.Media.photoCount()), { timeout: 10000 }).toBeGreaterThanOrEqual(3);
-  await expect(tv.locator('[data-slideshow] .slide, .slideshow .slide')).toBeVisible();
+  await expect(tv.locator('[data-lobby-photo]').first()).toBeVisible();
+  await expect(tv.locator('[data-lobby-photo]').first()).toHaveAttribute('src', /.+/);
   // Replace folder
   await openGear(tv);
   await tv.locator('#photoFolder').setInputFiles(PHOTO_MORE);

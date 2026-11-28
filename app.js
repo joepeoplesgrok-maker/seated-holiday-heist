@@ -521,6 +521,26 @@
     if (!src.length) { box.innerHTML = ''; return; }
     var iv = Math.max(2, ((v.settings.photos || {}).interval || 6)) * 1000;
     slideIdx = slideIdx % src.length;
+    function showFrame(a) {
+      var mat = (root || document).querySelector('[data-lobby-frame] .pf-mat');
+      if (!mat || !a) return;
+      var cur = mat.querySelector('[data-lobby-photo].on, [data-lobby-photo]');
+      if (cur && cur.getAttribute('src') === a.url && mat.querySelectorAll('[data-lobby-photo]').length === 1) {
+        cur.classList.add('on');
+        return;
+      }
+      var incoming = document.createElement('img');
+      incoming.setAttribute('data-lobby-photo', '');
+      incoming.alt = a.name || 'Family photo';
+      incoming.src = a.url;
+      incoming.className = 'in';
+      mat.appendChild(incoming);
+      var olds = mat.querySelectorAll('[data-lobby-photo]:not(.in)');
+      setTimeout(function () {
+        incoming.classList.remove('in'); incoming.classList.add('on');
+        olds.forEach(function (o) { o.classList.add('out'); setTimeout(function () { o.remove(); }, 1400); });
+      }, 40);
+    }
     function show(i) {
       var a = src[i % src.length];
       var el = document.createElement('div');
@@ -537,6 +557,7 @@
       };
       img.src = a.url;
       box.appendChild(el);
+      showFrame(a);
       var olds = box.querySelectorAll('.slide:not(.in)');
       setTimeout(function () {
         el.classList.remove('in'); el.classList.add('on');
@@ -546,7 +567,7 @@
     show(slideIdx);
     slideTimer = setInterval(function () {
       var cur = slideSources(v);
-      if (!cur.length) { clearInterval(slideTimer); slideTimer = null; box.innerHTML = ''; return; }
+      if (!cur.length) { clearInterval(slideTimer); slideTimer = null; box.innerHTML = ''; var mat = (root || document).querySelector('[data-lobby-frame] .pf-mat'); if (mat) mat.innerHTML = ''; return; }
       slideIdx = (slideIdx + 1) % cur.length;
       show(slideIdx);
     }, iv);
@@ -885,7 +906,8 @@
     var sLive = (live && typeof store !== 'undefined' && store) ? S() : null;
     var rib = (v.settings && v.settings.ribbon) || 'top';
     var title = (v.phase === 'lobby' || v.phase === 'welcome') ? GAME_TITLE : meta.title;
-    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl has-rail' : '') + (slideshowOn(v) ? ' has-slides' : '') + (rib !== 'off' ? ' has-ribbon' : '') + '">';
+    var framed = slideshowOn(v) && slideSources(v).length;
+    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl has-rail' : '') + (slideshowOn(v) ? ' has-slides' : '') + (framed ? ' has-photo-frame' : '') + (rib !== 'off' ? ' has-ribbon' : '') + '">';
     h += slideshowHTML(v);
     if (v.settings.scenes !== false) h += sceneHTML(sceneFor(v));
     h += '<div class="garland">' + lightsSVG(24) + '</div>';
@@ -894,7 +916,7 @@
     if (rib === 'top') h += ribbonHTML(v);
     if (C) C.used = true; // v1.2.0 action rail owns the control IDs — skip mid-stage strip
     var body = (TV[v.phase] || TV.welcome)(v, C);
-    if (v.phase === 'trivia') body = body.replace(/<\/section>\s*$/, marksHTML(v) + '</section>');
+    /* v1.2.1: team cards themselves are the trivia score taps — no duplicate row */
     if (v.phase === 'price' && C) body = body.replace(/<\/section>\s*$/, keypadHTML(v) + '</section>');
     h += '<main class="tv-main">' + body + '</main>';
     if (rib === 'bottom') h += ribbonHTML(v);
@@ -991,8 +1013,10 @@
   }
   function lobbyMediaHTML(s) {
     var n = Media.photoCount();
+    var urls = ((s.settings.photos || {}).urls || []).length;
     var h = '<div class="sub-h">Lobby photos &amp; music</div>';
-    h += '<p class="muted">The TV Lobby can cycle family photos behind the title. Pick a folder on this computer (a locally synced Dropbox folder works). ' + n + ' photo' + (n === 1 ? '' : 's') + ' saved on this device.</p>';
+    if (!n && !urls) h += '<p class="host-photo-hint" id="hostPhotoHint">Add family photos in ⚙ — pick a folder on this computer (a synced Dropbox folder works) and they appear in a frame on the TV Lobby.</p>';
+    h += '<p class="muted">The TV Lobby shows family photos in a framed panel (and softly behind the title). Pick a folder on this computer (a locally synced Dropbox folder works). ' + n + ' photo' + (n === 1 ? '' : 's') + ' saved on this device.</p>';
     h += '<div class="row"><label class="filebtn big" id="hostPhotoFolder">📁 Pick photo folder<input type="file" id="hostPhotoFolderInput" webkitdirectory directory multiple accept="image/*" data-ui-change="photoFolder" data-mode="replace"></label>';
     h += '<label class="filebtn" id="hostPhotoAdd">Add more<input type="file" id="hostPhotoAddInput" webkitdirectory directory multiple accept="image/*" data-ui-change="photoFolder" data-mode="add"></label>';
     h += uiBtn('Clear photos', 'photoClear') + '</div>';
@@ -1142,18 +1166,30 @@
   function teamStrip(v, opts) {
     opts = opts || {};
     if (!v.teams.length) return '<div class="hint-tv">Teams appear here once the host sets them up.</div>';
+    var canScore = v.phase === 'trivia' && v.trivia && (v.trivia.stage === 'answer' || v.trivia.revealed);
     var h = '<div class="team-strip">';
     v.teams.forEach(function (t) {
       var r = v.results[t.id], cls = r ? (r.win ? ' won' : ' lost') : '';
       if (opts.winners && opts.winners.indexOf(t.id) >= 0) cls += ' winner';
       if (opts.bust && opts.bust.indexOf(t.id) >= 0) cls += ' bust';
-      h += '<div class="ts' + cls + '" style="--tc:' + esc(t.color) + '"><div class="ts-name">' + esc(t.name) + '</div>';
+      var m = (v.marks || {})[t.id];
+      var scoreable = canScore && !r;
+      if (scoreable) cls += ' scoreable' + (m === true ? ' marked-win' : m === false ? ' marked-miss' : ' unmarked');
+      var next = m === true ? false : true;
+      var open = scoreable
+        ? '<button type="button" class="ts' + cls + '" style="--tc:' + esc(t.color) + '" data-act="triviaMark" data-args=\'' + JSON.stringify([t.id, next]) + '\' id="markTeam-' + t.id + '" title="Tap to mark Right or Wrong">'
+        : '<div class="ts' + cls + '" style="--tc:' + esc(t.color) + '">';
+      var close = scoreable ? '</button>' : '</div>';
+      h += open + '<div class="ts-name">' + esc(t.name) + '</div>';
       if (opts.guess) { var g = v.price && v.price.guesses[t.id]; h += '<div class="ts-guess">' + (g != null ? money(g) : '—') + '</div>'; }
       h += '<div class="ts-wager">Wager <b>' + t.wager + '</b></div>';
       if (r) h += '<div class="ts-res">' + (r.win ? 'WIN +' + r.wager : 'MISS −' + r.wager) + '</div>';
       else if (opts.winners && opts.winners.indexOf(t.id) >= 0) h += '<div class="ts-res">CLOSEST!</div>';
       else if (opts.bust && opts.bust.indexOf(t.id) >= 0) h += '<div class="ts-res">BUST</div>';
-      h += '</div>';
+      else if (scoreable && m === true) h += '<div class="ts-res">WIN</div>';
+      else if (scoreable && m === false) h += '<div class="ts-res">MISS</div>';
+      else if (scoreable) h += '<div class="ts-hint">Tap to score</div>';
+      h += close;
     });
     return h + '</div>';
   }
@@ -1180,7 +1216,8 @@
       return h + '</div></section>';
     },
     lobby: function (v) {
-      var h = '<section class="lobby"><div class="lobby-top"><div class="stat"><b>' + v.players.length + '</b> players seated</div><div class="stat"><b>' + v.giftCount + '</b> gifts under the tree</div><div class="stat"><b>' + v.teams.length + '</b> teams</div></div>';
+      var photos = slideshowOn(v) ? slideSources(v) : [];
+      var h = '<section class="lobby' + (photos.length ? ' has-photo' : '') + '"><div class="lobby-top"><div class="stat"><b>' + v.players.length + '</b> players seated</div><div class="stat"><b>' + v.giftCount + '</b> gifts under the tree</div><div class="stat"><b>' + v.teams.length + '</b> teams</div></div>';
       if (v.teams.length) {
         h += '<div class="lobby-teams">';
         v.teams.forEach(function (t) {
@@ -1189,6 +1226,10 @@
         h += '</div>';
       } else {
         h += '<div class="seat-list">' + v.players.map(function (p, i) { return '<span><i>' + (i + 1) + '</i>' + esc(p.name) + '</span>'; }).join('') + '</div>';
+      }
+      if (photos.length) {
+        var first = photos[0];
+        h += '<figure class="photo-frame" data-lobby-frame><div class="pf-mat"><img data-lobby-photo class="on" alt="' + esc(first.name || 'Family photo') + '" src="' + esc(first.url) + '"></div><figcaption>Family photos</figcaption></figure>';
       }
       return h + '</section>';
     },

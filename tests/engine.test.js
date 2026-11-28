@@ -1230,3 +1230,31 @@ test('v1.2.0 publicView includes title, marks, script label, ribbon and music se
   assert.equal(v.settings.ribbon, 'top');
   assert.equal(v.settings.music.source, 'builtin');
 });
+
+test('v1.2.1 reveal pauses the stage timer for Trivia, Price, and Two Truths', () => {
+  const now = 2_000_000;
+  const s = E.createInitialState(); E.loadSample(s);
+  E.setPhase(s, 'trivia'); E.triviaNext(s, D);
+  E.armAutoTimer(s, 'wager', now);
+  assert.equal(s.timer.running, true);
+  E.triviaShowQuestion(s);
+  E.armAutoTimer(s, 'trivia', now + 1);
+  assert.equal(s.timer.running, true);
+  E.triviaReveal(s, now + 2);
+  assert.equal(s.timer.running, false, 'trivia reveal pauses the timer');
+  assert.ok(s.timer.remaining > 0 || s.timer.remaining === 0);
+
+  const p = E.createInitialState(); E.loadSample(p);
+  E.setPhase(p, 'price'); E.priceNext(p, D);
+  E.armAutoTimer(p, 'price', now);
+  assert.equal(p.timer.running, true);
+  E.priceReveal(p, D, now + 5);
+  assert.equal(p.timer.running, false, 'price reveal pauses the timer');
+
+  const u = E.createInitialState(); E.loadSample(u);
+  E.setPhase(u, 'truths'); E.truthsStep(u, 1);
+  E.armAutoTimer(u, 'truths', now);
+  assert.equal(u.timer.running, true);
+  E.truthsSetLie(u, 1); E.truthsReveal(u, now + 3);
+  assert.equal(u.timer.running, false, 'truths reveal pauses the timer');
+});

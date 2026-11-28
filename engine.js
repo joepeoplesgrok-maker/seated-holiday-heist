@@ -553,7 +553,11 @@
     triviaSelect(s, decks, pick.id);
     return pick;
   }
-  function triviaReveal(s) { if (!s.trivia.currentId) throw HeistError('Pick a question first'); s.trivia.revealed = true; s.trivia.stage = 'answer'; }
+  function triviaReveal(s, now) {
+    if (!s.trivia.currentId) throw HeistError('Pick a question first');
+    s.trivia.revealed = true; s.trivia.stage = 'answer';
+    timerPause(s, now || Date.now());
+  }
   function triviaHide(s) { s.trivia.revealed = false; if (s.trivia.currentId) s.trivia.stage = 'question'; }
   function addCustomTrivia(s, q) {
     if (!q || !String(q.q || '').trim() || !String(q.a || '').trim()) throw HeistError('Custom question needs a question and an answer');
@@ -644,10 +648,11 @@
     if (!isFinite(n) || n < 0) throw HeistError('Enter a dollar amount');
     s.price.guesses[tid] = Math.round(n * 100) / 100;
   }
-  function priceReveal(s, decks) {
+  function priceReveal(s, decks, now) {
     var item = priceFind(decks, s.price.currentId); if (!item) throw HeistError('Pick an item first');
     s.price.revealed = true;
     s.price.result = scorePrice(s.price.guesses, item.price);
+    timerPause(s, now || Date.now());
     return s.price.result;
   }
   function priceAutoScore(s, decks) {
@@ -680,7 +685,11 @@
   function truthsSetLabel(s, i, text) { s.truths.labels[i] = String(text || '').slice(0, 40); }
   function truthsPrompt(s, prompt, show) { s.truths.prompt = prompt || null; s.truths.showPrompt = !!show && !!prompt; }
   function truthsSetLie(s, idx) { idx = int(idx); if (idx < 0 || idx > 2) throw HeistError('Pick #1–#3'); s.truths.lieIdx = idx; }
-  function truthsReveal(s) { if (s.truths.lieIdx == null) throw HeistError('Mark which memory was the lie'); s.truths.revealed = true; }
+  function truthsReveal(s, now) {
+    if (s.truths.lieIdx == null) throw HeistError('Mark which memory was the lie');
+    s.truths.revealed = true;
+    timerPause(s, now || Date.now());
+  }
   function truthsResult(s, fooled) {
     if (!s.truths.teamId) throw HeistError('Choose the presenting team');
     var r = resolveTeam(s, s.truths.teamId, !!fooled, 'truths:' + s.truths.teamId);
