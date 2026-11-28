@@ -1,6 +1,6 @@
 {
-  "name": "The Seated Holiday Heist",
-  "short_name": "Holiday Heist",
+  "name": "The Peoples Seated Holiday Heist",
+  "short_name": "Peoples Heist",
   "description": "Family Christmas gift-exchange game show: host controls + TV display with timers, decks, auction, steal & shield.",
   "start_url": "./index.html",
   "scope": "./",

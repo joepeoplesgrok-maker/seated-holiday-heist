@@ -1,6 +1,6 @@
-# The Seated Holiday Heist 🎄
+# The Peoples Seated Holiday Heist 🎄
 
-**Version 1.1.4**
+**Version 1.2.0**
 
 An offline-first PWA for running a family Christmas gift exchange. The game master runs it from a laptop or phone, and a TV shows the big screen. Dice, chips, whiteboards and gifts all stay physical. The app keeps the round, a huge timer, the questions and clues, an optional chip ledger, the gift board and the rules.
 
@@ -12,12 +12,12 @@ python3 -m http.server 8080      # from this folder
 # open http://localhost:8080/            (host controls)
 # click "Launch TV Display" → opens ?view=tv; drag it onto the TV and full-screen it (F11)
 ```
-Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-1-4`). You can also install it as an app.
+Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-2-0`). You can also install it as an app.
 
 **Single screen?** Click **TV Mode (Single Screen)** on the host, or open `?view=tv`. The controls are part of the presentation itself, so there is no separate control bar:
 - **Top left:** a round pill next to the title. Click it to jump to any round.
 - **Top right:** **? Rules** and **⚙** sit beside the timer ring, with Start/Pause, +15s, Reset and **⏱ Set** (type `75` or `1:15`, or pick 30/45/60/90). Clicking the **timer ring** also starts or pauses it.
-- **Under each round's card:** a centered action strip. For Trivia that's ← Prev · Show Question / Reveal Answer / Next Question · Next →. Price adds Guesses. Dice puts −1/+1/+3 on the Center Pot, with Next Roller and Award Pot underneath. In Steal & Shield, the STEAL/SHIELD/PASS buttons sit inside the active player's card.
+- **Bottom action rail:** a consistent Next → / Back bar on every round, with the current step label (Deal Question, Reveal, Score, etc.). Secondary actions live under **⋯ More** or in ⚙. A slim chip ribbon can sit at the top or bottom (⚙). Lobby photos can play behind the title.
 - **⚙ menu:** round lengths, era and decade filters, every round, Setup (players, teams & gifts), Sound, Snow, Scenes, **Hide On-Screen Controls** (`H`, a pure display for a second-screen TV), Undo, Export/Import Backup, and Host Console.
 
 Presentation Mode (`P`) on the host uses the same controls. Two screens still work exactly as before and stay in sync both ways.
@@ -35,9 +35,9 @@ Presentation Mode (`P`) on the host uses the same controls. Two screens still wo
 Shortcuts are ignored while you're typing in a field.
 | Key | Action |
 |---|---|
-| `Space` | Start / pause the timer |
-| `←` / `→` | Previous / next question, item, presenter, gift or turn |
-| `Enter` | Primary step: Show Question → Reveal Answer (Trivia), Reveal (Price), Set (in the time box) |
+| `Space` / `PageDown` / `→` / `Enter` | Master Next — walk the script one step (a presenter clicker works) |
+| `PageUp` / `←` | Back (undo one step, or skip a transition card) |
+| Click the **timer ring** | Start / pause the timer |
 | `H` | Hide / show the on-screen controls (pure display) |
 | `R` | Rules Card for this round |
 | `Esc` | Close the popover, drawer or overlay (or click ✕ / outside it) |
@@ -92,6 +92,12 @@ npx playwright test                        # UI: sync/no-leak, timer, rules card
 ```
 
 ## Changelog
+- **v1.2.0**: The Peoples Seated Holiday Heist. Master Next (and a presenter clicker: Space, Page Down, Right arrow) walks the whole night; Back undoes a step. Auto-timers per stage, one-tap Trivia scoring, a Price Is Right keypad, Level 3 auto flow, a consistent action rail and chip ribbon, festive transition cards, a Run of Show wizard with a printable GM cheat sheet, and a same-device phone remote (`?view=remote`). The Lobby cycles family photos (pick a local folder — including a synced Dropbox folder — first; drag-and-drop; pasted links are secondary) and can play gentle built-in public-domain carols or your own tracks. Photos and songs are stored in IndexedDB on this device so they work offline.
+  - **Lobby photos:** ⚙ → Lobby Photos, or the Lobby setup screen. **Pick photo folder** is the main control (`webkitdirectory`). Replace folder / Add more, a photo count, and skipped non-images (`.ini`, `.DS_Store`, undecodable `.heic`) are shown. A shared Dropbox *folder* link cannot be listed in the browser without the Dropbox API — paste individual file links or use the local folder instead. Direct `www.dropbox.com` / `scl/fi` links (including `rlkey`) are converted automatically.
+  - **Lobby music:** ⚙ → Lobby Music, plus a 🎵 toggle on the Lobby. Built-in music-box arrangements of Jingle Bells, Deck the Halls, We Wish You a Merry Christmas, O Christmas Tree and Silent Night are synthesized with Web Audio (no recordings, no downloads). Your own mp3 / m4a / ogg / wav files can be stored and shuffled. Music fades out when you leave the Lobby for Level 1, fades back in on the Lobby or Recap, never plays during question timers, and respects Sound On/Off. If the browser blocks autoplay, click **Click to start music**.
+  - **Phone remote limitation:** `?view=remote` is a compact Next/Back/Right/Wrong/timer controller. It only syncs with other windows of the *same browser on the same device* (BroadcastChannel + localStorage). Cross-device control would need a relay server; this app stays offline-first and does not add one.
+  - **TV keys:** Space / Page Down / Right / Enter = Master Next. Page Up / Left = Back. Click the timer ring to start or pause (Space is no longer a timer toggle on the TV).
+  - The service worker cache is `holiday-heist-v1-2-0`.
 - **v1.1.4**: single-circle Holiday Dice, Update Chip Totals, Reset, Shuffle, and five balance fixes
   - **Holiday Dice** is one trip around the circle: 3 rolls per player, then pass. The TV shows "Player X of 12 · Roll 2 of 3" with roll dots and a ✓ on finished seats. The Round 1/2/3 pills are gone. The last player's 3rd roll shows **Finish Holiday Dice →**. Prev / Undo / Skip Player / seat jump / Award Pot still work. v1.1.3 saves mid-"Round 3" load as the single circle.
   - **Update Chip Totals** prompt opens automatically when the dice finish (TV, Presentation Mode and Host, synced), and again from **Update Chips**. It has −1 / +1 / type-in counts per player, a live total with a gentle note versus the starting total, and closes with ✕ / Esc / click-outside. The pot bar offers **Award Pot to Player** or **Roll Pot into Trivia Bonus**. **Save Chip Totals & Go to Trivia →** is one undoable step; **Save & Stay** keeps you on the dice.

@@ -876,3 +876,357 @@ test('v1.1.4 Two Truths: presenter wins when they fool the room; every guessing 
   st.dispatch('truthsStep', 1); assert.deepEqual(st.getState().truths.spotted, {}, 'next presenter → fresh');
   st.undo(); st.undo(); assert.equal(chips(t3), c3);
 });
+
+test('v1.2.0 title constants and default settings migrate from a v1.1.4 save', () => {
+  assert.equal(E.GAME_TITLE, 'The Peoples Seated Holiday Heist');
+  assert.equal(E.GAME_SHORT, 'Peoples Heist');
+  const s = E.createInitialState();
+  assert.equal(s.settings.autoTimers, true);
+  assert.equal(s.settings.autoAdvanceOnZero, false);
+  assert.deepEqual(s.settings.timers, { wager: 20, trivia: 45, price: 30, truths: 30, l3: 20 });
+  assert.equal(s.settings.ribbon, 'top');
+  assert.equal(s.settings.photos.interval, 6);
+  assert.equal(s.settings.music.source, 'builtin');
+  const old = { v: 1, phase: 'lobby', seq: 1, players: [], teams: [], gifts: [], bank: 0,
+    settings: { payoutMode: 'split', muted: false, snow: true, scenes: true, showLedgerOnTv: false, triviaTotal: 6, priceTotal: 6 },
+    tv: { overlay: null, ruleCard: 'overview' },
+    lcr: { round: 1, pot: 0, rollerId: null, inPlay: {}, winners: [], lastRoll: null, done: false, rollInTurn: 1, circleDone: false, rolled: [], chipPrompt: false, startTotal: 0 },
+    trivia: { currentId: null, revealed: false, stage: 'wager', used: [], custom: [], eraFilter: 'all', bonusPot: 0, order: [] },
+    price: { currentId: null, revealed: false, used: [], guesses: {}, result: null, archive: {}, order: [] },
+    l2: { wagers: {}, results: {}, payoutMode: 'split' },
+    truths: { teamId: null, playerId: null, labels: ['', '', ''], prompt: null, showPrompt: false, lieIdx: null, revealed: false, outcome: null, done: [], spotted: {} },
+    auction: { giftId: null, bid: 0, leaderId: null, lastSold: null },
+    swap: { order: [], idx: 0, done: false, lastAction: null, orderMode: 'low', noStealBack: {} },
+    lastcall: { queue: [], idx: 0, done: false, pending: null },
+    stats: { spent: {}, steals: {}, shields: {}, timesStolenFrom: {} }, flash: null, log: [],
+    timer: { duration: 45, remaining: 45000, running: false, endsAt: null, label: 'Ready', startedOnce: false, dismissed: false } };
+  const m = E.migrateState(old);
+  assert.equal(m.settings.autoTimers, true);
+  assert.equal(m.settings.timers.wager, 20);
+  assert.equal(m.settings.ribbon, 'top');
+  assert.ok(Array.isArray(m.settings.photos.urls));
+  assert.equal(m.settings.music.on, true);
+  assert.deepEqual(m.trivia.marks, {});
+});
+
+test('v1.2.0 Dropbox / Drive / OneDrive link conversion; folder links flagged; rlkey preserved', () => {
+  const file = 'https://www.dropbox.com/s/abc123/photo.jpg?dl=0';
+  const out = E.directImageUrl(file);
+  assert.match(out, /dl=1/);
+  assert.doesNotMatch(out, /dl=0/);
+  const scl = 'https://www.dropbox.com/scl/fi/xyz789/grandma.jpg?rlkey=SECRET99&dl=0&st=abcd';
+  const s2 = E.directImageUrl(scl);
+  assert.match(s2, /dl=1/);
+  assert.match(s2, /rlkey=SECRET99/);
+  assert.doesNotMatch(s2, /dl=0/);
+  const folder = 'https://www.dropbox.com/scl/fo/folderid/photos?rlkey=abc&dl=0';
+  assert.equal(E.isDropboxFolderLink(folder), true);
+  const f = E.directImageUrl(folder);
+  assert.equal(f.folder, true);
+  const sh = 'https://www.dropbox.com/sh/abcd123/the-album?dl=0';
+  assert.equal(E.isDropboxFolderLink(sh), true);
+  const drive = E.directImageUrl('https://drive.google.com/file/d/FILEID99/view?usp=sharing');
+  assert.equal(drive, 'https://drive.google.com/uc?export=view&id=FILEID99');
+  const od = E.directImageUrl('https://onedrive.live.com/redir?resid=abc&authkey=def');
+  assert.match(od, /download=1/);
+  const raw = E.directImageUrl('https://example.com/pic.jpg');
+  assert.equal(raw, 'https://example.com/pic.jpg');
+  const parsed = E.parsePhotoUrls(file + '\n' + folder + '\n' + scl + '\nnot-a-url\n');
+  assert.equal(parsed.urls.length, 2);
+  assert.equal(parsed.folders, 1);
+  assert.equal(parsed.skipped, 1);
+});
+
+test('v1.2.0 one-tap scoring: marks apply double / lose / house floor; bonus pot goes to the leading team', () => {
+  const s = E.createInitialState(); E.loadSample(s);
+  E.setPhase(s, 'trivia');
+  const [t0, t1, t2, t3] = s.teams;
+  t0.memberIds.forEach(id => E.setChips(s, id, 0)); // house wager
+  E.setWager(s, t1.id, 3); E.setWager(s, t2.id, 2); E.setWager(s, t3.id, 1);
+  const chips = tid => E.teamChips(s, tid);
+  const c0 = [chips(t0.id), chips(t1.id), chips(t2.id), chips(t3.id)];
+  E.triviaNext(s, D); E.triviaShowQuestion(s); E.triviaReveal(s);
+  assert.equal(E.triviaAllMarked(s), false);
+  assert.throws(() => E.triviaApplyMarks(s), /Mark each team/);
+  E.triviaMark(s, t0.id, true);
+  E.triviaMark(s, t1.id, true);
+  E.triviaMark(s, t2.id, false);
+  E.triviaMark(s, t3.id, false);
+  assert.equal(E.triviaAllMarked(s), true);
+  E.triviaApplyMarks(s);
+  assert.equal(chips(t0.id), c0[0] + 1, 'house win pays +1');
+  assert.equal(chips(t1.id), c0[1] + 3, 'right doubles the wager (net +wager)');
+  assert.equal(chips(t2.id), c0[2] - 2, 'wrong loses the wager');
+  assert.equal(chips(t3.id), c0[3] - 1);
+  // a miss with a house wager costs nothing
+  const s2 = E.createInitialState(); E.loadSample(s2); E.setPhase(s2, 'trivia');
+  s2.teams[0].memberIds.forEach(id => E.setChips(s2, id, 0));
+  E.triviaNext(s2, D); E.triviaShowQuestion(s2); E.triviaReveal(s2);
+  s2.teams.forEach(t => E.triviaMark(s2, t.id, false));
+  const before = E.teamChips(s2, s2.teams[0].id);
+  E.triviaApplyMarks(s2);
+  assert.equal(E.teamChips(s2, s2.teams[0].id), before);
+  assert.equal(E.teamResult(s2, s2.teams[0].id).house, true);
+  // bonus pot to the unique leader
+  s.trivia.bonusPot = 4;
+  const leaders = E.leadingTeams(s);
+  assert.ok(leaders.includes(t1.id));
+  const leadChips = chips(t1.id);
+  if (leaders.length === 1) {
+    E.awardBonusToLeaders(s);
+    assert.equal(E.teamChips(s, t1.id), leadChips + 4);
+    assert.equal(s.trivia.bonusPot, 0);
+  } else {
+    E.awardBonusToLeaders(s);
+    assert.ok(s.trivia.bonusPot < 4 || s.trivia.bonusPot === 0);
+  }
+});
+
+test('v1.2.0 Price keypad scoring: closest without going over wins; ties both win; over = BUST', () => {
+  const r = E.scorePrice({ a: 10, b: 12, c: 15, d: 9 }, 12);
+  assert.deepEqual(r.winners, ['b']);
+  assert.deepEqual(r.bust, ['c']);
+  assert.deepEqual(r.exact, ['b']);
+  const tie = E.scorePrice({ a: 8, b: 8, c: 20 }, 10);
+  assert.deepEqual(tie.winners.sort(), ['a', 'b']);
+  assert.deepEqual(tie.bust, ['c']);
+  const all = E.scorePrice({ a: 50, b: 60 }, 10);
+  assert.equal(all.allBust, true); assert.deepEqual(all.winners, []);
+  const s = E.createInitialState(); E.loadSample(s); E.setPhase(s, 'price');
+  E.priceNext(s, D);
+  s.teams.forEach((t, i) => E.setWager(s, t.id, 2));
+  const item = E.priceFind(D, s.price.currentId);
+  E.priceSetGuess(s, s.teams[0].id, item.price);            // exact
+  E.priceSetGuess(s, s.teams[1].id, item.price - 1);         // under
+  E.priceSetGuess(s, s.teams[2].id, item.price + 5);         // bust
+  E.priceSetGuess(s, s.teams[3].id, item.price);             // exact tie
+  const before = s.teams.map(t => E.teamChips(s, t.id));
+  E.priceAutoScore(s, D);
+  assert.ok(s.price.revealed);
+  assert.ok(s.price.result.winners.includes(s.teams[0].id));
+  assert.ok(s.price.result.winners.includes(s.teams[3].id));
+  assert.ok(s.price.result.bust.includes(s.teams[2].id));
+  assert.equal(E.teamChips(s, s.teams[0].id), before[0] + 2);
+  assert.equal(E.teamChips(s, s.teams[2].id), before[2] - 2);
+});
+
+test('v1.2.0 auto-timers arm for the stage and honor the Off toggle; defaults are editable', () => {
+  const s = E.createInitialState(); E.loadSample(s);
+  const now = 1_000_000;
+  E.setPhase(s, 'trivia'); E.triviaNext(s, D);
+  E.armAutoTimer(s, 'wager', now);
+  assert.equal(s.timer.running, true);
+  assert.equal(s.timer.duration, 20);
+  assert.equal(s.timer.label, 'Wagers');
+  E.setTimerDefault(s, 'wager', 15);
+  s.timer.armedFor = null; s.timer.startedOnce = false; s.timer.running = false;
+  E.armAutoTimer(s, 'wager', now);
+  assert.equal(s.timer.duration, 15);
+  E.setAutoTimers(s, false);
+  s.timer.armedFor = null; s.timer.running = false;
+  E.timerSet(s, 99, 'Manual', now);
+  E.armAutoTimer(s, 'trivia', now);
+  assert.equal(s.timer.duration, 99, 'auto-timer off leaves a typed override alone');
+  E.setAutoTimers(s, true);
+  assert.equal(E.stageTimerKey(s), 'wager');
+  E.triviaShowQuestion(s);
+  assert.equal(E.stageTimerKey(s), 'trivia');
+});
+
+test('v1.2.0 transition cards: start, skip with Next, 3-second until', () => {
+  const s = E.createInitialState(); E.loadSample(s);
+  const now = 5_000_000;
+  const r = E.startTransition(s, 'lcr', now);
+  assert.equal(r.kind, 'transition');
+  assert.equal(s.phase, 'lcr');
+  assert.equal(s.tv.overlay, 'transition');
+  assert.equal(s.tv.transition.title, 'Holiday Dice');
+  assert.equal(s.tv.transition.until, now + 3000);
+  const d = E.scriptNext(s, D, now + 100);
+  assert.equal(d.kind, 'dismiss-transition');
+  assert.equal(s.tv.overlay, null);
+  assert.equal(s.tv.transition, null);
+});
+
+test('v1.2.0 Master Next walks the full script with no dead ends (trivia → price → truths → auction → swap → last call → recap)', () => {
+  const s = E.createInitialState(); E.loadSample(s);
+  const now = 9_000_000;
+  let steps = 0;
+  const go = () => { steps++; return E.scriptNext(s, D, now + steps * 10); };
+  assert.equal(s.phase, 'welcome');
+  go(); assert.equal(s.phase, 'lobby'); // transition
+  go(); // dismiss
+  go(); assert.equal(s.phase, 'lcr');
+  go(); // dismiss transition, dice already auto-started
+  // one trip around the circle: 12 players × 3 rolls, or skip
+  for (let i = 0; i < 12; i++) E.lcrPassDice(s);
+  assert.equal(s.lcr.done, true);
+  if (!s.lcr.chipPrompt) go();
+  assert.equal(s.lcr.chipPrompt, true);
+  assert.throws(() => E.scriptNext(s, D, now), /chip totals/);
+  const counts = {}; s.players.forEach(p => { counts[p.id] = p.chips; });
+  E.saveChipTotals(s, counts, true);
+  assert.equal(s.phase, 'trivia');
+  assert.equal(s.tv.overlay, 'transition');
+  go(); // dismiss — should deal Q1
+  assert.ok(s.trivia.currentId);
+  // 6 questions: wager → question → reveal → mark → score
+  for (let q = 0; q < 6; q++) {
+    if (E.triviaStage(s) === 'wager') go();
+    if (E.triviaStage(s) === 'question') go();
+    assert.equal(E.triviaStage(s), 'answer');
+    s.teams.forEach((t, i) => E.triviaMark(s, t.id, i === 0)); // team 0 always right
+    const r = go(); // apply marks (and maybe transition on the last)
+    if (q < 5) {
+      assert.ok(r.kind === 'scored' || r.kind === 'deal' || E.triviaStage(s) === 'wager' || s.tv.scoreFlash);
+      if (s.tv.scoreFlash) go(); // clear flash + deal next
+      if (E.triviaStage(s) !== 'wager' && s.phase === 'trivia' && !s.trivia.currentId) go();
+    }
+  }
+  // may be on bonus prompt or already transitioning to price
+  if (s.tv.overlay === 'bonus') go();
+  if (s.phase === 'trivia') {
+    // last score may have started the price transition
+    if (s.tv.overlay !== 'transition') go();
+  }
+  if (s.phase !== 'price' && s.tv.overlay === 'transition') go();
+  // drain transitions until price
+  for (let i = 0; i < 4 && s.phase !== 'price'; i++) go();
+  assert.equal(s.phase, 'price', 'reached price, phase=' + s.phase + ' ov=' + s.tv.overlay);
+  if (s.tv.overlay === 'transition') go();
+  if (!s.price.currentId) go();
+  for (let i = 0; i < 6; i++) {
+    if (!s.price.currentId) go();
+    if (!s.price.revealed) {
+      const item = E.priceFind(D, s.price.currentId);
+      s.teams.forEach((t, k) => E.priceSetGuess(s, t.id, Math.max(0, Math.round((item.price - k * 0.25) * 100) / 100)));
+      go(); // reveal + auto-score
+    }
+    if (s.phase === 'price' && s.price.revealed) go(); // next item or transition
+  }
+  for (let i = 0; i < 4 && s.phase !== 'truths'; i++) go();
+  assert.equal(s.phase, 'truths');
+  if (s.tv.overlay === 'transition') go();
+  s.teams.forEach((t, i) => {
+    if (s.phase !== 'truths') return;
+    if (!s.truths.teamId) go();
+    E.truthsSetLie(s, 1);
+    if (!s.truths.revealed) go();
+    E.truthsResult(s, i % 2 === 0);
+    if (s.truths.done.length < s.teams.length && s.phase === 'truths') go();
+  });
+  for (let i = 0; i < 4 && s.phase !== 'auction'; i++) go();
+  assert.equal(s.phase, 'auction');
+  if (s.tv.overlay === 'transition') go();
+  if (!s.auction.giftId) { try { go(); } catch (e) { if (!/SOLD/.test(e.message)) throw e; } }
+  s.players.forEach(pl => { if (pl.chips < 1) E.setChips(s, pl.id, 5); });
+  s.gifts.filter(g => g.status === 'wrapped').forEach((g, i) => {
+    const p = s.players.find(pl => !E.giftOf(s, pl.id));
+    if (!p) return;
+    E.auctionSelect(s, g.id); E.auctionSetLeader(s, p.id); E.auctionSell(s, { bid: 0, contents: 'Gift' });
+  });
+  // leftover / next
+  for (let i = 0; i < 6 && s.phase === 'auction'; i++) {
+    try { go(); } catch (e) { if (!/SOLD|leftover/.test(e.message)) throw e; }
+  }
+  for (let i = 0; i < 4 && s.phase !== 'swap'; i++) go();
+  assert.equal(s.phase, 'swap', 'reached swap');
+  if (s.tv.overlay === 'transition') go();
+  // Part 2: Next skips people who can't afford a move; others must act
+  let guard = 0;
+  while (s.phase === 'swap' && guard++ < 40) {
+    if (s.tv.overlay === 'transition') { go(); continue; }
+    const r = go();
+    if (r && r.kind === 'await-turn') {
+      const ap = E.swapActive(s);
+      try { E.swapAction(s, 'pass'); } catch (e) {
+        // if they can shield/steal, pass still works
+        throw e;
+      }
+    }
+  }
+  for (let i = 0; i < 4 && s.phase !== 'lastcall' && s.phase !== 'recap'; i++) go();
+  if (s.phase === 'lastcall' && s.tv.overlay === 'transition') go();
+  guard = 0;
+  while ((s.phase === 'lastcall' || s.tv.overlay === 'transition') && guard++ < 40) {
+    if (s.tv.overlay === 'transition') { go(); continue; }
+    if (s.lastcall.pending) { E.lastCallAction(s, 'allow'); continue; }
+    const r = go();
+    if (r && r.kind === 'await-turn') {
+      try { E.lastCallAction(s, 'pass'); } catch (e) { /* pending? */ }
+    }
+  }
+  for (let i = 0; i < 4 && s.phase !== 'recap'; i++) go();
+  assert.equal(s.phase, 'recap', 'reached recap after ' + steps + ' steps, phase=' + s.phase);
+  const end = go();
+  assert.equal(end.kind, 'end');
+  assert.ok(steps < 200, 'script should not loop (' + steps + ' steps)');
+});
+
+test('v1.2.0 Level 3 auto order: lowest-first, unaffordable moves flagged, skip empty/frozen, auto Last Call', () => {
+  const s = E.createInitialState(); E.loadSample(s);
+  s.players.forEach((p, i) => { E.setChips(s, p.id, i === 0 ? 1 : i === 1 ? 4 : 8); });
+  s.gifts.forEach((g, i) => { E.auctionSelect(s, g.id); E.auctionSetLeader(s, s.players[i].id); E.auctionSell(s, { bid: 0 }); });
+  E.setPhase(s, 'swap');
+  assert.equal(s.swap.order[0], s.players[0].id, 'lowest chips first');
+  assert.equal(E.swapShouldSkip(s), true, '1 chip: cannot steal (4) or shield (5)');
+  const r = E.scriptNext(s, D, 1);
+  // should have auto-passed P0 and stopped on someone who can act (P1 has 4 = steal but not shield)
+  assert.ok(s.swap.idx >= 1);
+  const ap = E.swapActive(s);
+  assert.ok(ap);
+  const p = E.player(s, ap);
+  assert.ok(p.chips >= 4);
+  const stealOk = E.canSteal(s, ap, s.players.find(x => x.id !== ap).id);
+  if (p.chips < 4) assert.equal(stealOk.ok, false);
+  // disable-info: a 4-chip player cannot shield
+  if (p.chips === 4) {
+    assert.equal(p.chips < E.SHIELD_COST, true);
+    assert.equal(p.chips >= E.STEAL_COST, true);
+  }
+  // finish the circle via Next + pass; should land in Last Call (or its transition)
+  let g = 0;
+  while (s.phase === 'swap' && g++ < 30) {
+    const n = E.scriptNext(s, D, 2 + g);
+    if (n && n.kind === 'await-turn') E.swapAction(s, 'pass');
+  }
+  assert.ok(s.phase === 'lastcall' || (s.tv.transition && s.tv.transition.phase === 'lastcall') || s.tv.overlay === 'transition');
+  if (s.tv.overlay === 'transition') E.scriptNext(s, D, 100);
+  if (s.phase === 'lastcall') {
+    assert.ok(s.lastcall.queue.every(id => E.player(s, id).chips >= 6));
+    const chips = s.lastcall.queue.map(id => E.player(s, id).chips);
+    const sorted = chips.slice().sort((a, b) => b - a);
+    assert.deepEqual(chips, sorted, 'Last Call is highest-first');
+  }
+});
+
+test('v1.2.0 Run of Show team builder stays balanced and musicPlayable is only lobby/recap/transition', () => {
+  const s = E.createInitialState(); E.loadSample(s);
+  const b = E.teamBalance(s);
+  assert.equal(b.balanced, true);
+  assert.equal(b.allMixed, true);
+  assert.ok(b.spread <= 1);
+  const ros = E.runOfShow(s);
+  assert.equal(ros.teams.length, 4);
+  assert.equal(ros.auction.length, 12);
+  assert.ok(ros.swapPreview.length >= 12);
+  assert.equal(E.musicPlayable(s), true, 'welcome');
+  E.setPhase(s, 'lobby'); assert.equal(E.musicPlayable(s), true);
+  E.setPhase(s, 'trivia'); assert.equal(E.musicPlayable(s), false, 'no music during questions');
+  E.setPhase(s, 'lcr'); assert.equal(E.musicPlayable(s), false);
+  E.startTransition(s, 'recap', 1); assert.equal(E.musicPlayable(s), true, 'transition');
+  E.dismissTransition(s); assert.equal(s.phase, 'recap'); assert.equal(E.musicPlayable(s), true);
+  s.settings.muted = true; assert.equal(E.musicPlayable(s), false);
+  s.settings.muted = false; E.setMusicSettings(s, { on: false }); assert.equal(E.musicPlayable(s), false);
+});
+
+test('v1.2.0 publicView includes title, marks, script label, ribbon and music settings', () => {
+  const s = E.createInitialState(); E.loadSample(s); E.setPhase(s, 'trivia'); E.triviaNext(s, D); E.triviaShowQuestion(s); E.triviaReveal(s);
+  E.triviaMark(s, s.teams[0].id, true);
+  const v = E.publicView(s, D);
+  assert.equal(v.title, 'The Peoples Seated Holiday Heist');
+  assert.equal(v.marks[s.teams[0].id], true);
+  assert.match(v.script.next, /Score|Next/);
+  assert.equal(v.settings.ribbon, 'top');
+  assert.equal(v.settings.music.source, 'builtin');
+});

@@ -1,9 +1,12 @@
-/* The Seated Holiday Heist — UI (Host Controller + TV Display). No build step, no CDN. */
+/* The Peoples Seated Holiday Heist — UI (Host Controller + TV Display). No build step, no CDN. */
 (function () {
   'use strict';
   var E = window.HeistEngine, D = window.HeistDecks;
   var params = new URLSearchParams(location.search);
   var IS_TV = params.get('view') === 'tv';
+  var IS_REMOTE = params.get('view') === 'remote';
+  var GAME_TITLE = (window.HeistEngine && HeistEngine.GAME_TITLE) || 'The Peoples Seated Holiday Heist';
+  var GAME_SHORT = (window.HeistEngine && HeistEngine.GAME_SHORT) || 'Peoples Heist';
   var CHANNEL = 'holiday_heist_sync';
   var $app = document.getElementById('app');
 
@@ -66,7 +69,7 @@
 
   /* ---------- Rules Cards ---------- */
   var RULES = {
-    overview: { kicker: 'How Our $40 Gift Exchange Works', title: 'The Seated Holiday Heist', icon: 'gift', items: [
+    overview: { kicker: 'How Our $40 Gift Exchange Works', title: 'The Peoples Seated Holiday Heist', icon: 'gift', items: [
       ['5', 'Everyone starts with <b>5 chips</b> and plays three seated party levels to earn more.'],
       ['SIT', 'Stay <b>seated</b> the whole time — designated <b>runners</b> pass the dice, chips &amp; gifts.'],
       ['$40', 'Bring <b>one $40 gift</b> or a bundle of <b>two $20 gifts</b> wrapped together, with a <b>3-word clue</b> on the tag.'],
@@ -146,6 +149,562 @@
     return api;
   })();
 
+
+  /* ---------- v1.2.0 media (IndexedDB photos + music) ---------- */
+  var PHOTO_MAX = 1920, PHOTO_QUALITY = 0.85;
+  var Media = (function () {
+    var DB = 'holiday-heist-media-v1', photos = [], tracks = [], dbp = null;
+    function open() {
+      if (dbp) return dbp;
+      dbp = new Promise(function (res, rej) {
+        if (!window.indexedDB) { rej(new Error('IndexedDB unavailable')); return; }
+        var r = indexedDB.open(DB, 1);
+        r.onupgradeneeded = function () {
+          var db = r.result;
+          if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id', autoIncrement: true });
+          if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id', autoIncrement: true });
+        };
+        r.onsuccess = function () { res(r.result); };
+        r.onerror = function () { rej(r.error); };
+      });
+      return dbp;
+    }
+    function all(store) {
+      return open().then(function (db) {
+        return new Promise(function (res, rej) {
+          var rq = db.transaction(store).objectStore(store).getAll();
+          rq.onsuccess = function () { res(rq.result || []); };
+          rq.onerror = function () { rej(rq.error); };
+        });
+      });
+    }
+    function put(store, rec) {
+      return open().then(function (db) {
+        return new Promise(function (res, rej) {
+          var rq = db.transaction(store, 'readwrite').objectStore(store).put(rec);
+          rq.onsuccess = function () { rec.id = rq.result; res(rec); };
+          rq.onerror = function () { rej(rq.error); };
+        });
+      });
+    }
+    function clear(store) {
+      return open().then(function (db) {
+        return new Promise(function (res, rej) {
+          var rq = db.transaction(store, 'readwrite').objectStore(store).clear();
+          rq.onsuccess = function () { res(); };
+          rq.onerror = function () { rej(rq.error); };
+        });
+      });
+    }
+    function del(store, id) {
+      return open().then(function (db) {
+        return new Promise(function (res, rej) {
+          var rq = db.transaction(store, 'readwrite').objectStore(store).delete(id);
+          rq.onsuccess = function () { res(); };
+          rq.onerror = function () { rej(rq.error); };
+        });
+      });
+    }
+    function isImageName(name) { return /\.(jpe?g|png|gif|webp|bmp|avif|svg)$/i.test(name || ''); }
+    function isAudioName(name) { return /\.(mp3|m4a|aac|ogg|wav|webm|flac)$/i.test(name || ''); }
+    function downscale(file) {
+      return new Promise(function (res) {
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+          var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          var scale = Math.min(1, PHOTO_MAX / Math.max(w, h, 1));
+          var cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
+          var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+          c.getContext('2d').drawImage(img, 0, 0, cw, ch);
+          URL.revokeObjectURL(url);
+          if (c.toBlob) c.toBlob(function (b) { res(b || dataUrlToBlob(c.toDataURL('image/jpeg', PHOTO_QUALITY))); }, 'image/jpeg', PHOTO_QUALITY);
+          else res(dataUrlToBlob(c.toDataURL('image/jpeg', PHOTO_QUALITY)));
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); res(null); };
+        img.src = url;
+      });
+    }
+    function dataUrlToBlob(d) {
+      var m = d.match(/^data:([^;]+);base64,(.*)$/), b = atob(m[2]), u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      return new Blob([u], { type: m[1] });
+    }
+    function fileList(input) {
+      var out = [];
+      if (!input) return out;
+      if (input.length != null) { for (var i = 0; i < input.length; i++) out.push(input[i]); return out; }
+      return out;
+    }
+    function addPhotos(files, mode) {
+      var list = fileList(files), skip = 0;
+      var work = Promise.resolve();
+      if (mode === 'replace') work = clear('photos').then(function () { photos = []; });
+      return work.then(function () {
+        return list.reduce(function (p, f) {
+          return p.then(function () {
+            var name = f.webkitRelativePath || f.name || '';
+            if (!isImageName(name) && !/^image\//.test(f.type || '')) { skip++; return; }
+            return downscale(f).then(function (blob) {
+              if (!blob) { skip++; return; }
+              return put('photos', { name: name, type: 'image/jpeg', blob: blob, added: Date.now() }).then(function (rec) {
+                rec.url = URL.createObjectURL(rec.blob); photos.push(rec);
+              });
+            });
+          });
+        }, Promise.resolve());
+      }).then(function () { return { added: photos.length, skipped: skip, photos: photos }; });
+    }
+    function addTracks(files) {
+      var list = fileList(files), skip = 0;
+      return list.reduce(function (p, f) {
+        return p.then(function () {
+          var name = f.webkitRelativePath || f.name || '';
+          if (!isAudioName(name) && !/^audio\//.test(f.type || '')) { skip++; return; }
+          return put('tracks', { name: name, type: f.type || 'audio/mpeg', blob: f, added: Date.now() }).then(function (rec) {
+            rec.url = URL.createObjectURL(rec.blob); tracks.push(rec);
+          });
+        });
+      }, Promise.resolve()).then(function () { return { added: tracks.length, skipped: skip, tracks: tracks }; });
+    }
+    function load() {
+      return all('photos').then(function (rows) {
+        photos.forEach(function (p) { if (p.url) URL.revokeObjectURL(p.url); });
+        photos = rows.map(function (r) { r.url = r.blob ? URL.createObjectURL(r.blob) : ''; return r; });
+        return all('tracks');
+      }).then(function (rows) {
+        tracks.forEach(function (t) { if (t.url) URL.revokeObjectURL(t.url); });
+        tracks = rows.map(function (r) { r.url = r.blob ? URL.createObjectURL(r.blob) : ''; return r; });
+        return { photos: photos, tracks: tracks };
+      }).catch(function () { return { photos: photos, tracks: tracks }; });
+    }
+    function clearPhotos() { photos.forEach(function (p) { if (p.url) URL.revokeObjectURL(p.url); }); photos = []; return clear('photos'); }
+    function clearTracks() { tracks.forEach(function (t) { if (t.url) URL.revokeObjectURL(t.url); }); tracks = []; return clear('tracks'); }
+    return {
+      load: load, addPhotos: addPhotos, addTracks: addTracks, clearPhotos: clearPhotos, clearTracks: clearTracks,
+      photos: function () { return photos; }, tracks: function () { return tracks; },
+      isImageName: isImageName, isAudioName: isAudioName, photoCount: function () { return photos.length; }, trackCount: function () { return tracks.length; }
+    };
+  })();
+
+  /* Public-domain carol melodies as music-box note sequences (no recordings). */
+  var N = { R: 0, C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88,
+    C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00, B5: 987.77,
+    Bb3: 233.08, Bb4: 466.16, Fs4: 369.99, Gs4: 415.30, As4: 466.16, Cs5: 554.37, Ds5: 622.25, Fs5: 739.99 };
+  var CAROLS = [
+    { name: 'Jingle Bells', bpm: 108, notes: [
+      [N.E5,.5],[N.E5,.5],[N.E5,1],[N.E5,.5],[N.E5,.5],[N.E5,1],[N.E5,.5],[N.G5,.5],[N.C5,.5],[N.D5,.5],[N.E5,2],
+      [N.F5,.5],[N.F5,.5],[N.F5,.5],[N.F5,.5],[N.F5,.5],[N.E5,.5],[N.E5,.5],[N.E5,.25],[N.E5,.25],[N.E5,.5],[N.D5,.5],[N.D5,.5],[N.E5,.5],[N.D5,1],[N.G5,1],
+      [N.E5,.5],[N.E5,.5],[N.E5,1],[N.E5,.5],[N.E5,.5],[N.E5,1],[N.E5,.5],[N.G5,.5],[N.C5,.5],[N.D5,.5],[N.E5,2],
+      [N.F5,.5],[N.F5,.5],[N.F5,.5],[N.F5,.5],[N.F5,.5],[N.E5,.5],[N.E5,.5],[N.E5,.25],[N.E5,.25],[N.G5,.5],[N.G5,.5],[N.F5,.5],[N.D5,.5],[N.C5,2]
+    ]},
+    { name: 'Deck the Halls', bpm: 112, notes: [
+      [N.C5,.75],[N.B4,.25],[N.A4,.5],[N.G4,.5],[N.F4,.5],[N.E4,.5],[N.D4,.5],[N.C4,.5],
+      [N.G4,.5],[N.A4,.5],[N.A4,.5],[N.G4,.5],[N.F4,.5],[N.E4,.5],[N.D4,1],
+      [N.C5,.75],[N.B4,.25],[N.A4,.5],[N.G4,.5],[N.F4,.5],[N.E4,.5],[N.D4,.5],[N.C4,.5],
+      [N.G4,.5],[N.A4,.5],[N.A4,.5],[N.G4,.5],[N.F4,.5],[N.E4,.5],[N.D4,1],
+      [N.G4,.5],[N.G4,.5],[N.A4,.5],[N.B4,.5],[N.C5,1],[N.G4,1],
+      [N.A4,.5],[N.B4,.5],[N.C5,1],[N.G4,1],
+      [N.A4,.5],[N.G4,.5],[N.F4,.5],[N.E4,.5],[N.D4,.5],[N.C4,.5],[N.G4,1],
+      [N.C5,.75],[N.B4,.25],[N.A4,.5],[N.G4,.5],[N.F4,.5],[N.E4,.5],[N.D4,.5],[N.C4,1.5]
+    ]},
+    { name: 'We Wish You a Merry Christmas', bpm: 100, notes: [
+      [N.D4,.5],[N.G4,.5],[N.G4,.25],[N.A4,.25],[N.G4,.25],[N.Fs4,.25],[N.E4,.5],[N.E4,.5],
+      [N.E4,.5],[N.A4,.5],[N.A4,.25],[N.B4,.25],[N.A4,.25],[N.G4,.25],[N.Fs4,.5],[N.D4,.5],
+      [N.D4,.5],[N.B4,.5],[N.B4,.25],[N.C5,.25],[N.B4,.25],[N.A4,.25],[N.G4,.5],[N.E4,.5],
+      [N.D4,.25],[N.D4,.25],[N.E4,.5],[N.A4,.5],[N.Fs4,.5],[N.G4,1.5],
+      [N.D4,.5],[N.G4,.5],[N.G4,.5],[N.G4,.5],[N.Fs4,1],
+      [N.Fs4,.5],[N.G4,.5],[N.Fs4,.5],[N.E4,.5],[N.D4,1],
+      [N.A4,.5],[N.B4,.5],[N.A4,.5],[N.G4,.5],[N.D5,.5],[N.D4,.5],
+      [N.D4,.25],[N.D4,.25],[N.E4,.5],[N.A4,.5],[N.Fs4,.5],[N.G4,2]
+    ]},
+    { name: 'O Christmas Tree', bpm: 88, notes: [
+      [N.C4,.5],[N.F4,.75],[N.F4,.25],[N.F4,1],[N.G4,.5],[N.A4,.75],[N.A4,.25],[N.A4,1.5],
+      [N.A4,.5],[N.G4,.5],[N.A4,.5],[N.Bb4,.5],[N.E4,.5],[N.G4,.5],[N.F4,1.5],
+      [N.C5,.5],[N.C5,.5],[N.A4,.5],[N.D5,1],[N.C5,.5],[N.C5,.5],[N.Bb4,.5],[N.Bb4,1],
+      [N.Bb4,.5],[N.Bb4,.5],[N.G4,.5],[N.C5,1],[N.Bb4,.5],[N.Bb4,.5],[N.A4,.5],[N.A4,1],
+      [N.C4,.5],[N.F4,.75],[N.F4,.25],[N.F4,1],[N.G4,.5],[N.A4,.75],[N.A4,.25],[N.A4,1.5],
+      [N.A4,.5],[N.G4,.5],[N.A4,.5],[N.Bb4,.5],[N.E4,.5],[N.G4,.5],[N.F4,2]
+    ]},
+    { name: 'Silent Night', bpm: 72, notes: [
+      [N.G4,1.5],[N.A4,.5],[N.G4,1],[N.E4,2],
+      [N.G4,1.5],[N.A4,.5],[N.G4,1],[N.E4,2],
+      [N.D5,2],[N.D5,1],[N.B4,2],
+      [N.C5,2],[N.C5,1],[N.G4,2],
+      [N.A4,2],[N.A4,1],[N.C5,1.5],[N.B4,.5],[N.A4,1],
+      [N.G4,1.5],[N.A4,.5],[N.G4,1],[N.E4,2],
+      [N.A4,2],[N.A4,1],[N.C5,1.5],[N.B4,.5],[N.A4,1],
+      [N.G4,1.5],[N.A4,.5],[N.G4,1],[N.E4,2],
+      [N.D5,2],[N.D5,1],[N.F5,1.5],[N.D5,.5],[N.B4,1],
+      [N.C5,3],[N.E5,2],
+      [N.C5,1.5],[N.G4,.5],[N.E4,1],[N.G4,1.5],[N.F4,.5],[N.D4,1],
+      [N.C4,4]
+    ]}
+  ];
+
+  var Music = (function () {
+    var ctx = null, master = null, playing = false, unlocked = false, wanted = false;
+    var source = 'builtin', idx = 0, oscJob = null, fileAudio = null, fade = 1, label = '', shuffle = false;
+    function ensure() {
+      if (ctx) return ctx;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = 0;
+      master.connect(ctx.destination);
+      return ctx;
+    }
+    function unlock() {
+      ensure();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') ctx.resume();
+      unlocked = true;
+      if (wanted) start();
+    }
+    function vol() {
+      var s = (typeof S === 'function') ? S() : null;
+      var m = s && s.settings && s.settings.music || { volume: 0.4 };
+      return Math.max(0, Math.min(1, Number(m.volume != null ? m.volume : 0.4)));
+    }
+    function fadeTo(v, sec) {
+      if (!master || !ctx) return;
+      var g = master.gain, now = ctx.currentTime;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+      g.linearRampToValueAtTime(Math.max(0.0001, v), now + (sec || 0.9));
+    }
+    function stopOsc() { if (oscJob) { clearTimeout(oscJob); oscJob = null; } }
+    function stopFile() {
+      if (fileAudio) { try { fileAudio.pause(); fileAudio.src = ''; } catch (e) {} fileAudio = null; }
+    }
+    function playCarol(c, ondone) {
+      if (!ctx || !master) return;
+      var beat = 60 / (c.bpm || 100), t0 = ctx.currentTime + 0.05, t = t0;
+      c.notes.forEach(function (n) {
+        var freq = n[0], beats = n[1] || 0.5, dur = beats * beat;
+        if (freq) {
+          var o = ctx.createOscillator(), g = ctx.createGain(), o2 = ctx.createOscillator(), g2 = ctx.createGain();
+          o.type = 'triangle'; o.frequency.value = freq;
+          o2.type = 'sine'; o2.frequency.value = freq * 2;
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.12, dur * 0.95));
+          g2.gain.setValueAtTime(0.0001, t);
+          g2.gain.exponentialRampToValueAtTime(0.05, t + 0.02);
+          g2.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.1, dur * 0.7));
+          o.connect(g); g.connect(master);
+          o2.connect(g2); g2.connect(master);
+          o.start(t); o.stop(t + dur + 0.05);
+          o2.start(t); o2.stop(t + dur + 0.05);
+        }
+        t += dur;
+      });
+      oscJob = setTimeout(function () { oscJob = null; if (ondone) ondone(); }, Math.max(200, (t - t0) * 1000 + 80));
+    }
+    function nextIndex(listLen) {
+      if (listLen <= 0) return 0;
+      if (shuffle) return Math.floor(Math.random() * listLen);
+      return (idx + 1) % listLen;
+    }
+    function playNext() {
+      if (!playing) return;
+      var s = (typeof S === 'function') ? S() : null;
+      var src = (s && s.settings && s.settings.music && s.settings.music.source) || 'builtin';
+      source = src;
+      stopOsc(); stopFile();
+      if (src === 'files') {
+        var list = Media.tracks();
+        if (!list.length) { label = 'No songs yet — pick a music folder'; paintMusic(); return; }
+        idx = idx % list.length;
+        var tr = list[idx];
+        label = (tr.name || 'Track').split(/[/\\]/).pop();
+        fileAudio = new Audio(tr.url);
+        fileAudio.loop = false;
+        try { fileAudio.volume = 1; } catch (e) {}
+        var srcNode;
+        try {
+          if (ctx && ctx.createMediaElementSource) {
+            srcNode = ctx.createMediaElementSource(fileAudio);
+            srcNode.connect(master);
+          }
+        } catch (e) { /* one-element-one-source: play through element gain if already connected */ }
+        fileAudio.onended = function () { idx = nextIndex(list.length); playNext(); };
+        var p = fileAudio.play();
+        if (p && p.catch) p.catch(function () { wanted = true; unlocked = false; paintMusic(); });
+        fadeTo(vol(), 0.6);
+        paintMusic();
+        return;
+      }
+      idx = idx % CAROLS.length;
+      var c = CAROLS[idx];
+      label = c.name;
+      playCarol(c, function () { if (playing) { idx = nextIndex(CAROLS.length); playNext(); } });
+      fadeTo(vol(), 0.6);
+      paintMusic();
+    }
+    function start() {
+      wanted = true;
+      if (!ensure()) return;
+      if (ctx.state === 'suspended') {
+        var p = ctx.resume();
+        if (p && p.then) p.then(function () { unlocked = true; start(); }).catch(function () { unlocked = false; paintMusic(); });
+        return;
+      }
+      unlocked = true;
+      if (playing) { fadeTo(vol(), 0.4); return; }
+      playing = true;
+      playNext();
+    }
+    function stop(sec) {
+      playing = false;
+      fadeTo(0.0001, sec || 0.9);
+      setTimeout(function () { if (!playing) { stopOsc(); stopFile(); } }, ((sec || 0.9) * 1000) + 50);
+    }
+    function sync() {
+      var s = (typeof S === 'function') ? S() : null;
+      var should = !!(s && E.musicPlayable(s));
+      wanted = should;
+      if (should) {
+        if (unlocked) start();
+      } else if (playing) stop(1.1);
+      paintMusic();
+    }
+    function paintMusic() {
+      var els = document.querySelectorAll('[data-nowplaying]');
+      for (var i = 0; i < els.length; i++) els[i].textContent = label || (source === 'files' ? 'My music' : 'Built-in carols');
+      var hints = document.querySelectorAll('[data-music-hint]');
+      var show = wanted && !unlocked && !playing;
+      for (var j = 0; j < hints.length; j++) { if (show) hints[j].removeAttribute('hidden'); else hints[j].setAttribute('hidden', ''); }
+      var tog = document.querySelectorAll('[data-music-on]');
+      var on = !!(typeof S === 'function' && S() && S().settings.music && S().settings.music.on !== false && !S().settings.muted);
+      for (var k = 0; k < tog.length; k++) tog[k].setAttribute('aria-pressed', on && (playing || wanted) ? 'true' : 'false');
+    }
+    function next() { if (source === 'files') idx = nextIndex(Math.max(1, Media.tracks().length)); else idx = nextIndex(CAROLS.length); if (playing) playNext(); }
+    function setShuffle(on) { shuffle = !!on; }
+    return {
+      unlock: unlock, sync: sync, start: start, stop: stop, next: next, setShuffle: setShuffle,
+      label: function () { return label; }, unlocked: function () { return unlocked; }, playing: function () { return playing; },
+      wanted: function () { return wanted; }, carols: CAROLS, paint: paintMusic, applyVolume: function () { if (playing) fadeTo(vol(), 0.2); }
+    };
+  })();
+
+  var slideTimer = null, slideIdx = 0, slideFailed = {};
+  function slideSources(v) {
+    var local = Media.photos().map(function (p) { return { url: p.url, name: p.name, kind: 'file' }; });
+    var urls = ((v.settings.photos || {}).urls || []).map(function (u) { return { url: u, name: u, kind: 'url' }; });
+    var all = local.concat(urls).filter(function (x) { return x.url && !slideFailed[x.url]; });
+    if ((v.settings.photos || {}).shuffle) {
+      var a = all.slice();
+      for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; }
+      return a;
+    }
+    return all;
+  }
+  function slideshowOn(v) {
+    var ph = (v.settings && v.settings.photos) || {};
+    if (ph.show === false) return false;
+    if (v.phase === 'lobby') return true;
+    if (v.phase === 'welcome' && ph.idleWelcome !== false) return true;
+    if (v.phase === 'recap' && ph.idleRecap !== false) return true;
+    return false;
+  }
+  function slideshowHTML(v) {
+    if (!slideshowOn(v)) return '';
+    return '<div class="slideshow' + ((v.settings.photos || {}).kenBurns !== false ? ' kenburns-on' : '') + '" data-slideshow aria-hidden="true"></div>';
+  }
+  function startSlideshow(root, v) {
+    if (slideTimer) { clearInterval(slideTimer); slideTimer = null; }
+    var box = (root || document).querySelector('[data-slideshow]');
+    if (!box) return;
+    var src = slideSources(v);
+    if (!src.length) { box.innerHTML = ''; return; }
+    var iv = Math.max(2, ((v.settings.photos || {}).interval || 6)) * 1000;
+    slideIdx = slideIdx % src.length;
+    function show(i) {
+      var a = src[i % src.length];
+      var el = document.createElement('div');
+      el.className = 'slide in';
+      el.style.backgroundImage = 'url("' + a.url.replace(/"/g, '\\"') + '")';
+      var img = new Image();
+      img.onerror = function () {
+        slideFailed[a.url] = true;
+        if (a.kind === 'url' && typeof store !== 'undefined') {
+          try { var n = ((S().settings.photos || {}).failed || 0) + 1; act('setPhotoSettings', { failed: n }); } catch (e) {}
+        }
+        el.remove();
+        if (slideSources(v).length) show((i + 1) % Math.max(1, slideSources(v).length));
+      };
+      img.src = a.url;
+      box.appendChild(el);
+      var olds = box.querySelectorAll('.slide:not(.in)');
+      setTimeout(function () {
+        el.classList.remove('in'); el.classList.add('on');
+        olds.forEach(function (o) { o.classList.add('out'); setTimeout(function () { o.remove(); }, 1400); });
+      }, 40);
+    }
+    show(slideIdx);
+    slideTimer = setInterval(function () {
+      var cur = slideSources(v);
+      if (!cur.length) { clearInterval(slideTimer); slideTimer = null; box.innerHTML = ''; return; }
+      slideIdx = (slideIdx + 1) % cur.length;
+      show(slideIdx);
+    }, iv);
+  }
+
+  function ribbonHTML(v) {
+    var pos = (v.settings && v.settings.ribbon) || 'top';
+    if (pos === 'off' || !v.players.length) return '';
+    var ps = v.players.slice().sort(function (a, b) { return b.chips - a.chips; });
+    var h = '<div class="chip-ribbon rib-' + pos + '" data-ribbon><ol>';
+    ps.forEach(function (p, i) {
+      var t = byId(v.teams, p.teamId);
+      h += '<li class="' + (i < 3 ? 'top' : '') + '"><i>' + (i + 1) + '</i><b>' + esc(p.name) + '</b><span>' + p.chips + '</span></li>';
+    });
+    return h + '</ol></div>';
+  }
+  function marksHTML(v) {
+    if (v.phase !== 'trivia' || !v.trivia || v.trivia.stage !== 'answer') return '';
+    var h = '<div class="score-taps" data-score-taps><div class="st-h">One-tap scoring</div><div class="st-grid">';
+    v.teams.forEach(function (t) {
+      var m = (v.marks || {})[t.id], r = v.results[t.id];
+      h += '<div class="st" style="--tc:' + esc(t.color) + '"><span class="st-n">' + esc(t.name) + (E.houseWager && false ? '' : '') + '</span>';
+      if (r) h += '<span class="st-res ' + (r.win ? 'win' : 'lose') + '">' + (r.house && !r.win ? 'MISS · house' : (r.win ? 'WIN +' : 'MISS −') + r.wager) + '</span>';
+      else {
+        h += '<button class="st-yes' + (m === true ? ' on' : '') + '" data-act="triviaMark" data-args=\'' + JSON.stringify([t.id, true]) + '\' id="markYes-' + t.id + '">✓ Right</button>';
+        h += '<button class="st-no' + (m === false ? ' on' : '') + '" data-act="triviaMark" data-args=\'' + JSON.stringify([t.id, false]) + '\' id="markNo-' + t.id + '">✗ Wrong</button>';
+      }
+      h += '</div>';
+    });
+    return h + '</div></div>';
+  }
+  function keypadHTML(v) {
+    if (v.phase !== 'price' || !v.price || v.price.revealed) return '';
+    var h = '<div class="price-pad tvc" data-keypad data-ctl><div class="pk-h">Whiteboard guesses</div><div class="pk-teams">';
+    v.teams.forEach(function (t, i) {
+      var g = v.price.guesses[t.id];
+      h += '<button type="button" class="pk-team' + (ui.padTeam === t.id || (!ui.padTeam && i === 0) ? ' on' : '') + '" data-ui="padTeam" data-id="' + t.id + '" style="--tc:' + esc(t.color) + '"><b>' + esc(t.name) + '</b><span data-guess="' + t.id + '">' + (g != null ? money(g) : '$ —') + '</span></button>';
+    });
+    h += '</div><div class="pk-keys" id="priceKeypad">';
+    ['1','2','3','4','5','6','7','8','9','.','0','⌫'].forEach(function (k) {
+      h += '<button type="button" data-ui="padKey" data-k="' + k + '" id="pad-' + (k === '⌫' ? 'bs' : k === '.' ? 'dot' : k) + '">' + k + '</button>';
+    });
+    h += '</div><div class="pk-row"><button type="button" data-ui="padKey" data-k="C" id="padClear">Clear</button><button type="button" data-ui="padKey" data-k="N" id="padNextTeam" class="gold">Next Team</button></div></div>';
+    return h;
+  }
+  function actionRailHTML(v, s) {
+    var pulse = (s && s.timer && E.timerState(s.timer, Date.now()).timesUp) ? ' pulse' : '';
+    var lab = (v.script && v.script.next) || 'Next →';
+    var mid = '';
+    if (s.phase === 'welcome') {
+      mid += btn('Start Game →', 'setPhase', ['lobby'], 'gold', ' id="dkStartGame"');
+      if (!s.players.length) mid += btn('Load sample family', 'loadSample');
+      mid += uiBtn('Setup Drawer', 'tvDrawer', '', ' id="dkSetup2"');
+    }
+    if (s.phase === 'lobby') {
+      mid += '<span class="dk-k">' + s.players.length + ' players · ' + s.teams.length + ' teams · ' + s.gifts.length + ' gifts</span>';
+      if (!s.players.length) mid += btn('Load sample 12-player family', 'loadSample');
+      mid += uiBtn('Edit Players · Teams · Gifts', 'tvDrawer', '', ' id="dkSetup2"');
+    }
+    if (s.phase === 'lcr') {
+      mid += '<button data-act="lcrRollBack" id="dkLcrPrev" title="Previous roll">← Prev</button>';
+
+      if (!s.lcr.done) mid += '<button data-act="lcrRollStep" id="dkNextRoll" hidden>' + esc(lcrStepLabel(s)) + '</button>';
+      if (!s.lcr.done) {
+        mid += btn('Skip Player', 'lcrNextRoller', null, '', ' id="dkSkipPlayer"') + btn('Skip Player', 'lcrNextRoller', null, '', ' id="dkNextRoller"');
+        mid += popBtn('Award Pot', 'award', '', 'dkAward');
+      } else {
+        mid += uiBtn('Update Chips', 'chipOpen', 'gold', ' id="dkUpdateChips"');
+        if (s.lcr.pot > 0) mid += popBtn('Award Pot', 'award', '', 'dkAward');
+      }
+      mid += '<span class="dk-seg rail-pot">' + btn('−1', 'lcrAddPot', [-1], '', ' id="dkPotMinus"') + btn('+1', 'lcrAddPot', [1], '', ' id="dkPot1"') + btn('+3', 'lcrAddPot', [3], '', ' id="dkPot3"') + '</span>';
+    }
+    if (s.phase === 'trivia') {
+      mid += '<button data-act="triviaPrev" id="dkPrev"' + ((s.trivia.used || []).indexOf(s.trivia.currentId) > 0 ? '' : ' disabled') + '>← Prev</button>';
+      mid += '<button data-act="triviaForward" id="dkFwd" hidden>Next Question</button>';
+      var tst = E.triviaStage(s);
+      if (tst === 'question') mid += btn('Hide Question', 'triviaHideQuestion', null, 'subtle', ' id="dkStepBack"');
+      if (tst === 'answer') mid += btn('Hide Answer', 'triviaHide', null, 'subtle', ' id="dkStepBack"');
+      mid += popBtn('Wagers', 'wagers', 'subtle', 'dkWagers');
+      if (E.roundInfo(s, 'trivia').complete) mid += btn('Play 1 More', 'triviaPlayMore', null, '', ' id="dkPlayMore"');
+      if (s.trivia.bonusPot > 0) mid += popBtn('Bonus Pot (' + s.trivia.bonusPot + ')', 'bonus', '', 'dkBonus');
+    }
+    if (s.phase === 'price') {
+      mid += '<button data-act="pricePrev" id="dkPrev"' + ((s.price.used || []).indexOf(s.price.currentId) > 0 ? '' : ' disabled') + '>← Prev</button>';
+      mid += btn('Next Item', 'priceForward', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, '', ' id="dkFwdPrice" hidden');
+      if (s.price.revealed) mid += btn('Hide Price', 'priceHide', null, 'subtle', ' id="dkStepBack"');
+      mid += popBtn('Guesses', 'guesses', '', 'dkGuesses') + popBtn('Wagers', 'wagers', 'subtle', 'dkWagers');
+      if (E.roundInfo(s, 'price').complete) mid += btn('Play 1 More', 'pricePlayMore', null, '', ' id="dkPlayMore"');
+    }
+    if (s.phase === 'swap' || s.phase === 'lastcall') mid += '<button data-ui="tvStep" data-dir="-1" id="dkPrev"' + (((s.phase==='swap' && s.swap.idx>0) || (s.phase==='lastcall' && s.lastcall.idx>0)) ? '' : ' disabled') + '>← Prev</button>';
+    if (s.phase === 'swap' && E.swapActive(s) && !s.lastcall.pending) {
+      var ap = E.player(s, E.swapActive(s));
+      mid += popBtn('STEAL (' + E.STEAL_COST + ')', 'steal', 'gold', 'dkSteal').replace('>', (ap && ap.chips < E.STEAL_COST && !ui.override ? ' disabled>' : '>'), 1);
+      mid += btn('SHIELD (5)', 'swapAction', ['shield', null, { override: ui.override }], 'ice', ' id="dkShield"' + (ap && ap.chips < E.SHIELD_COST && !ui.override ? ' disabled' : ''));
+      mid += btn('PASS', 'swapAction', ['pass'], '', ' id="dkPass"');
+      if (s.swap.idx === 0 && !s.swap.lastAction) mid += '<span class="dk-seg">' + btn('Lowest First', 'swapSetOrder', ['low'], 'seg-b' + ((s.swap.orderMode || 'low') === 'low' ? ' on' : ''), ' id="dkOrderLow"') + btn('Seat Order', 'swapSetOrder', ['seat'], 'seg-b' + (s.swap.orderMode === 'seat' ? ' on' : ''), ' id="dkOrderSeat"') + '</span>';
+    }
+    if (s.phase === 'lastcall' && s.lastcall.pending) {
+      var vp = E.player(s, s.lastcall.pending.victim);
+      mid += '<span class="dk-k allin-k" data-allin>ALL-IN STEAL on ' + esc(vp ? vp.name : '') + '</span>';
+      mid += btn('Counter-Shield (5)', 'lastCallAction', ['counter', null, { override: ui.override }], 'ice big', ' id="dkCounter"');
+      mid += btn('Let It Happen · All-In (' + s.lastcall.pending.cost + ')', 'lastCallAction', ['allow'], 'gold', ' id="dkAllow"');
+    } else if (s.phase === 'lastcall' && E.lastCallActive(s)) {
+      mid += popBtn('ALL-IN STEAL (' + E.stealCost(s, E.lastCallActive(s)) + ')', 'steal', 'gold', 'dkSteal');
+      mid += btn('PASS', 'lastCallAction', ['pass'], '', ' id="dkPass"');
+    }
+    if (s.phase === 'auction') {
+      var A = s.auction, g = E.gift(s, A.giftId);
+      if (g && g.status === 'wrapped') {
+        mid += '<span class="dk-k">Bid <b data-dk-bid>' + A.bid + '</b></span>';
+        mid += btn('−1', 'auctionBid', [-1, 'add'], '', ' id="dkBidMinus"') + btn('+1', 'auctionBid', [1, 'add'], '', ' id="dkBid1"') + btn('+2', 'auctionBid', [2, 'add'], '', ' id="dkBid2"') + btn('+5', 'auctionBid', [5, 'add'], '', ' id="dkBid5"');
+        mid += '<select data-change="auctionSetLeader" id="dkLeader" aria-label="Leading bidder">' + playerOptions(s, A.leaderId, function (p) { return !E.giftOf(s, p.id); }, 'Leading bidder…') + '</select>';
+        mid += '<input id="tvContents" class="dk-text" placeholder="What\'s inside?" aria-label="Unwrapped gift name">';
+        mid += uiBtn('SOLD!', 'tvSell', 'gold big', ' id="dkSold"');
+      }
+      var ls = A.lastSold, lg = ls && E.gift(s, ls.giftId);
+      if (lg && !lg.frozen && lg.ownerId === ls.pid && !(g && g.status === 'wrapped')) mid += btn('🔒 Lock at Auction (' + E.AUCTION_LOCK_COST + ')', 'auctionLock', [{ override: ui.override }], 'ice', ' id="dkAuctionLock"');
+      else if (lg && lg.lockedAtAuction && !(g && g.status === 'wrapped')) mid += '<span class="pill ice" id="dkLockedPill">❄ Gift #' + lg.num + ' locked</span>';
+    }
+    if (s.phase === 'truths') {
+      var T = s.truths;
+      mid += '<button data-ui="tvStep" data-dir="-1" id="dkPrev">← Prev Presenter</button>'; // unique: not swap/lastcall
+      mid += uiBtn('Draw Prompt Idea', 'tvPrompt', '', ' id="dkPrompt"') + popBtn('Story Labels', 'labels', '', 'dkLabels');
+      mid += '<span class="dk-seg" role="group" aria-label="Reveal the lie">' + [0,1,2].map(function (k) { return '<button class="seg-b' + (T.revealed && T.lieIdx === k ? ' on' : '') + '" data-ui="tvRevealLie" data-i="' + k + '" id="dkLie' + (k + 1) + '">#' + (k + 1) + '</button>'; }).join('') + '</span>';
+      if (T.revealed && !T.outcome) mid += btn('Fooled the Room', 'truthsResult', [true], 'win', ' id="dkFooled"') + btn('Caught', 'truthsResult', [false], 'lose', ' id="dkCaught"');
+      if (T.revealed) mid += popBtn('+1 Spotted Lie', 'spotted', 'gold', 'dkSpotted');
+      mid += popBtn('Wager', 'wagers', 'subtle', 'dkWagers');
+    }
+    if (s.phase === 'recap') {
+      mid += uiBtn('New Game', 'tvNewGame', 'danger', ' id="dkNewGame"') + uiBtn('Export Backup', 'export', '', ' id="dkExport"') + btn('Back to Board', 'setPhase', ['welcome'], 'gold', ' id="dkBoard"');
+    }
+    mid += uiBtn('⋯ More', 'tvPop', '', ' id="dkMore" data-pop="more" title="More actions"');
+    mid += '<button data-ui="tvStep" data-dir="-1" id="dkPrevTurn" hidden>←</button>';
+    return '<div class="action-rail tv-actions tvc" data-rail data-ctl>' +
+      '<button data-ui="scriptBack" id="dkBack" class="rail-back" title="Back (← / Page Up)">← Back</button>' +
+      '<div class="rail-mid">' + mid + '</div>' +
+      '<button data-act="scriptNext" id="dkNext" class="gold big rail-next' + pulse + '" title="Next (Space / → / Page Down)">' + esc(lab) + '</button>' +
+      '<button data-act="scriptNext" id="dkPrimary" hidden>' + esc(lab) + '</button>' +
+      '</div>';
+  }
+
+  function transitionHTML(v) {
+    var t = v.tv && v.tv.transition;
+    if (!t && v.tv && v.tv.overlay !== 'transition') return '';
+    t = t || {};
+    return '<div class="tv-overlay ov-live trans-ov" data-overlay="transition" data-act="scriptNext" role="dialog" aria-modal="true" aria-label="Next round">' +
+      '<div class="trans-card" data-ui="noop"><div class="rc-kicker">' + esc(t.kicker || '') + '</div><h2 class="trans-title">' + esc(t.title || '') + '</h2><p>' + esc(t.line || '') + '</p><button data-act="scriptNext" id="dkSkipTrans" class="gold big">Next →</button><small>Auto-continues in a moment · Space also skips</small></div></div>';
+  }
+  function bonusPromptHTML(v, s) {
+    if (!(v.tv && (v.tv.overlay === 'bonus' || v.tv.bonusPrompt))) return '';
+    var leads = s ? E.leadingTeams(s) : [], names = leads.map(function (id) { var t = byId(v.teams, id); return t ? t.name : ''; }).filter(Boolean);
+    return '<div class="tv-overlay ov-live bonus-ov" data-overlay="bonus" data-ui="tvCloseOverlay" role="dialog" aria-modal="true" aria-label="Trivia Bonus Pot">' +
+      '<div class="ov-box tvc" data-ui="noop"><div class="rc-kicker">Trivia Bonus Pot</div><h2>' + (v.bonusPot || 0) + ' chips</h2>' +
+      '<p>Award to the leading team' + (names.length > 1 ? 's' : '') + ': <b>' + esc(names.join(' + ') || 'the leaders') + '</b>?</p>' +
+      '<div class="row">' + btn('Award to ' + (names.join(' + ') || 'leaders') + ' &amp; continue', 'scriptNext', null, 'gold big', ' id="dkAwardLeaders"') +
+      uiBtn('Skip &amp; continue', 'skipBonus', '', ' id="dkSkipBonus"') + '</div></div></div>';
+  }
+
   /* ---------- Sync ---------- */
   var bc = null;
   try { if ('BroadcastChannel' in window) bc = new BroadcastChannel(CHANNEL); } catch (e) { bc = null; }
@@ -153,7 +712,7 @@
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !params.has('nosw')) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
-  window.__heist = { isTV: IS_TV };
+  window.__heist = { isTV: IS_TV, Media: Media, Music: Music };
 
   /* =====================================================================
    * TV DISPLAY renderer — renders ONLY from the public projection (no spoilers)
@@ -184,7 +743,7 @@
   };
 
   function timerRing(t, C) {
-    return '<div class="tv-timer' + (C ? ' tvc-ring' : '') + '" data-timer' + (C ? ' data-ui="tvTimerToggle" role="button" tabindex="0" id="dkRing" title="Click to start / pause (Space)" aria-label="Timer — click to start or pause"' : '') + '><svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
+    return '<div class="tv-timer' + (C ? ' tvc-ring' : '') + '" data-timer' + (C ? ' data-ui="tvTimerToggle" role="button" tabindex="0" id="dkRing" title="Click to start / pause the timer" aria-label="Timer — click to start or pause"' : '') + '><svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
       '<div class="t-num" data-tnum>' + fmtTime(t.duration) + '</div><div class="t-label" data-tlabel>' + esc(t.label || 'Timer') + '</div></div>';
   }
   function teamChip(t, extra) { return '<span class="team-dot" style="--tc:' + esc(t.color) + '"></span>' + esc(t.name) + (extra || ''); }
@@ -323,23 +882,201 @@
   // even when the on-screen controls are hidden (C === null). The Host's small preview passes neither.
   function renderTV(v, C, live) {
     var meta = PHASE_META[v.phase] || PHASE_META.welcome;
-    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl' : '') + '">';
+    var sLive = (live && typeof store !== 'undefined' && store) ? S() : null;
+    var rib = (v.settings && v.settings.ribbon) || 'top';
+    var title = (v.phase === 'lobby' || v.phase === 'welcome') ? GAME_TITLE : meta.title;
+    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl has-rail' : '') + (slideshowOn(v) ? ' has-slides' : '') + (rib !== 'off' ? ' has-ribbon' : '') + '">';
+    h += slideshowHTML(v);
     if (v.settings.scenes !== false) h += sceneHTML(sceneFor(v));
     h += '<div class="garland">' + lightsSVG(24) + '</div>';
     if (v.settings.snow) h += snowLayer();
-    h += '<header class="tv-head"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + meta.title + '</h1></div></div>' + (C ? C.corner : '') + timerRing(v.timer, C) + '</header>';
+    h += '<header class="tv-head"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + title + '</h1></div></div>' + (C ? C.corner : '') + timerRing(v.timer, C) + '</header>';
+    if (rib === 'top') h += ribbonHTML(v);
+    if (C) C.used = true; // v1.2.0 action rail owns the control IDs — skip mid-stage strip
     var body = (TV[v.phase] || TV.welcome)(v, C);
-    if (C && C.strip && !C.used) body = body.replace(/<\/section>\s*$/, actStrip(C.strip) + '</section>');
+    if (v.phase === 'trivia') body = body.replace(/<\/section>\s*$/, marksHTML(v) + '</section>');
+    if (v.phase === 'price' && C) body = body.replace(/<\/section>\s*$/, keypadHTML(v) + '</section>');
     h += '<main class="tv-main">' + body + '</main>';
+    if (rib === 'bottom') h += ribbonHTML(v);
+    if (C && sLive) h += actionRailHTML(v, sLive);
     h += '<footer class="tv-foot"><div class="tip">' + (FOOT_TIP[v.phase] || '') + '</div>' + tvLedger(v) + '</footer>';
+    if (v.tv.overlay === 'transition' || (v.tv && v.tv.transition && !v.tv.overlay)) h += transitionHTML(v);
+    if (v.tv && (v.tv.overlay === 'bonus' || v.tv.bonusPrompt)) h += bonusPromptHTML(v, sLive);
     if (v.tv.overlay === 'rules') h += live ? liveOverlay('rules', rulesCardHTML(v.tv.ruleCard || 'overview', true), ruleTabsHTML(v.tv.ruleCard || 'overview'), 'Close Rules') : '<div class="tv-overlay rules-ov" data-overlay="rules">' + rulesCardHTML(v.tv.ruleCard || 'overview', true) + '</div>';
     if (v.tv.overlay === 'leaderboard') h += live ? liveOverlay('leaderboard', leaderboardHTML(v), '', 'Close Leaderboard') : '<div class="tv-overlay" data-overlay="leaderboard">' + leaderboardHTML(v) + '</div>';
     if (live && v.phase === 'lcr' && v.lcr && v.lcr.chipPrompt) h += chipPromptHTML(v, 'tv');
     if (v.phase === 'trivia' && v.bonusPot > 0) h += '<div class="bonus-pot" data-bonus-pot>' + ICON.chip + '<span>Trivia Bonus Pot</span><b>' + v.bonusPot + '</b></div>';
+    if (slideshowOn(v) || v.phase === 'lobby' || v.phase === 'welcome' || v.phase === 'recap') h += musicChrome(v);
     h += '<div class="timesup" data-timesup hidden><div class="tu-box"><span>Time\'s Up!</span><button class="tu-x"' + (live ? ' id="tuClose"' : '') + ' data-ui="timesUpDismiss" aria-label="Dismiss time\'s up" title="Dismiss (Esc)">✕</button></div></div>';
     if (C && C.layer) h += C.layer;
     return h + '</div>';
   }
+  function musicChrome(v) {
+    var on = v.settings.music && v.settings.music.on !== false && !v.settings.muted;
+    return '<div class="music-hint" data-music-hint data-ui="musicUnlock" hidden>Click to start music</div>' +
+      '<button type="button" class="music-fab" data-ui="musicToggle" id="dkMusic" data-music-on aria-pressed="' + on + '" title="Lobby music">🎵 <span data-nowplaying></span></button>';
+  }
+
+  function onTimerExpired() {
+    var s = S();
+    var next = document.getElementById('dkNext');
+    if (next) next.classList.add('pulse');
+    if (s.settings.autoAdvanceOnZero) { try { act('scriptNext'); } catch (e) {} }
+  }
+  function padType(k) {
+    var s = S();
+    if (s.phase !== 'price' || !s.price.currentId || s.price.revealed) return;
+    var tid = ui.padTeam || (s.teams[0] && s.teams[0].id);
+    if (!tid) return;
+    ui.padTeam = tid;
+    var cur = s.price.guesses[tid];
+    var str = cur == null ? '' : String(cur);
+    if (k === 'C') str = '';
+    else if (k === '⌫') str = str.slice(0, -1);
+    else if (k === 'N') {
+      var i = s.teams.map(function (t) { return t.id; }).indexOf(tid);
+      ui.padTeam = s.teams[(i + 1) % s.teams.length].id;
+      render(); return;
+    } else if (k === '.') { if (str.indexOf('.') < 0) str += (str ? '.' : '0.'); }
+    else if (/^\d$/.test(k)) { str = (str === '0' ? k : str + k); if (str.replace(/\D/g, '').length > 8) return; }
+    if (str === '' || str === '.') { try { act('priceSetGuess', tid, ''); } catch (e) { } render(); return; }
+    act('priceSetGuess', tid, str);
+  }
+  function autoTimerGearHTML(s) {
+    var t = s.settings.timers || E.DEFAULT_TIMERS, keys = [['wager', 'Wager'], ['trivia', 'Trivia answers'], ['price', 'Price guesses'], ['truths', 'Two Truths vote'], ['l3', 'Level 3 turn']];
+    var h = '<div class="gear-sec" id="gearTimers"><div class="gear-h">Auto-timers</div><div class="pop-list">';
+    h += btn(s.settings.autoTimers !== false ? 'Auto-timers On' : 'Auto-timers Off', 'setAutoTimers', [s.settings.autoTimers === false], s.settings.autoTimers !== false ? 'on' : '', ' id="dkAutoTimers"');
+    h += btn(s.settings.autoAdvanceOnZero ? 'Auto-advance on zero: On' : 'At zero: show Time\'s Up + pulse Next', 'setAutoAdvanceOnZero', [!s.settings.autoAdvanceOnZero], s.settings.autoAdvanceOnZero ? 'on' : '', ' id="dkAutoAdv"');
+    h += '</div>';
+    keys.forEach(function (k) {
+      h += '<label class="rl-num timer-def">' + k[1] + ' <input type="number" min="5" max="600" class="num" id="timerDef-' + k[0] + '" value="' + (t[k[0]] || E.DEFAULT_TIMERS[k[0]]) + '" data-change="setTimerDefault" data-id="' + k[0] + '"> s</label>';
+    });
+    var rib = s.settings.ribbon || 'top';
+    h += '<div class="rl-row"><span class="rl-k">Leaderboard ribbon</span><span class="rl-seg">' +
+      btn('Top', 'setRibbon', ['top'], rib === 'top' ? 'on' : '', ' id="dkRibbonTop"') +
+      btn('Bottom', 'setRibbon', ['bottom'], rib === 'bottom' ? 'on' : '', ' id="dkRibbonBottom"') +
+      btn('Off', 'setRibbon', ['off'], rib === 'off' ? 'on' : '', ' id="dkRibbonOff"') + '</span></div></div>';
+    return h;
+  }
+  function photoGearHTML(s) {
+    var ph = s.settings.photos || {}, n = Media.photoCount(), urls = ph.urls || [];
+    var h = '<div class="gear-sec gear-photos" id="gearPhotos"><div class="gear-h">Lobby Photos</div>';
+    h += '<p class="gear-note">Primary source: point <b>Pick photo folder</b> at a folder on this PC (including a locally synced Dropbox folder). Photos are saved on this device and work offline.</p>';
+    h += '<label class="filebtn big" id="dkPhotoFolder">📁 Pick photo folder<input type="file" id="photoFolder" webkitdirectory directory multiple accept="image/*" data-ui-change="photoFolder" data-mode="replace"></label>';
+    h += '<div class="drop-zone" id="photoDrop">or drag photos or a folder here</div>';
+    h += '<div class="row"><label class="filebtn" id="dkPhotoAdd">Add more / Replace later<input type="file" id="photoAdd" webkitdirectory directory multiple accept="image/*" data-ui-change="photoFolder" data-mode="add"></label>';
+    h += uiBtn('Clear photos', 'photoClear', n ? '' : '', ' id="dkPhotoClear"') + '</div>';
+    h += '<p class="muted" id="photoCount">' + n + ' photo' + (n === 1 ? '' : 's') + ' on this device' + (urls.length ? ' · ' + urls.length + ' linked URL' + (urls.length === 1 ? '' : 's') : '') + (ph.failed ? ' · ' + ph.failed + ' links failed' : '') + (ui.photoSkip ? ' · skipped ' + ui.photoSkip + ' non-image' : '') + '</p>';
+    h += '<p class="gear-note">A shared Dropbox <b>folder link</b> cannot be listed in the app without the Dropbox API. Paste individual photo links below (one per line), or use Pick photo folder on a synced folder.</p>';
+    h += '<textarea id="photoUrls" rows="3" placeholder="https://www.dropbox.com/scl/fi/…/photo.jpg?rlkey=…&amp;dl=0" data-change="setPhotoUrlList">' + esc(urls.join('\n')) + '</textarea>';
+    h += '<div class="row"><label>Interval <input type="number" min="2" max="60" class="num" id="photoInterval" value="' + (ph.interval || 6) + '" data-change="setPhotoInterval"> s</label>';
+    h += btn(ph.shuffle ? 'Shuffle On' : 'Shuffle Off', 'setPhotoSettings', [{ shuffle: !ph.shuffle }], ph.shuffle ? 'on' : '', ' id="dkPhotoShuffle"');
+    h += btn(ph.kenBurns !== false ? 'Ken Burns On' : 'Ken Burns Off', 'setPhotoSettings', [{ kenBurns: ph.kenBurns === false }], ph.kenBurns !== false ? 'on' : '', ' id="dkKenBurns"');
+    h += btn(ph.show !== false ? 'Slideshow On' : 'Slideshow Off', 'setPhotoSettings', [{ show: ph.show === false }], ph.show !== false ? 'on' : '', ' id="dkPhotoShow"') + '</div></div>';
+    return h;
+  }
+  function musicGearHTML(s) {
+    var m = s.settings.music || {}, n = Media.trackCount();
+    var h = '<div class="gear-sec gear-music" id="gearMusic"><div class="gear-h">Lobby Music</div>';
+    h += '<div class="pop-list">' + btn(m.on !== false ? 'Music On' : 'Music Off', 'setMusicSettings', [{ on: m.on === false }], m.on !== false ? 'on' : '', ' id="dkMusicOn"');
+    h += btn(m.source === 'files' ? 'Source: My music' : 'Source: Built-in carols', 'setMusicSettings', [{ source: m.source === 'files' ? 'builtin' : 'files' }], '', ' id="dkMusicSource"');
+    h += uiBtn('Next track', 'musicNext', '', ' id="dkMusicNext"') + '</div>';
+    h += '<label class="rl-num">Volume <input type="range" id="musicVol" min="0" max="100" value="' + Math.round((m.volume != null ? m.volume : 0.4) * 100) + '" data-change="setMusicVolume"> <span data-nowplaying></span></label>';
+    h += '<p class="muted">Now playing: <b data-nowplaying>' + esc(Music.label() || (m.source === 'files' ? 'My music' : 'Built-in carols')) + '</b></p>';
+    h += '<p class="gear-note">Built-in carols are gentle music-box arrangements of public-domain tunes, generated on this device — no downloads. Or pick your own mp3 / m4a / ogg / wav folder.</p>';
+    h += '<label class="filebtn" id="dkMusicFolder">🎵 Pick music folder<input type="file" id="musicFolder" webkitdirectory directory multiple accept="audio/*,.mp3,.m4a,.ogg,.wav" data-ui-change="musicFolder"></label>';
+    h += uiBtn('Clear my music', 'musicClear', '', ' id="dkMusicClear"');
+    h += '<p class="muted" id="musicCount">' + n + ' song' + (n === 1 ? '' : 's') + ' on this device' + (ui.musicSkip ? ' · skipped ' + ui.musicSkip : '') + '</p></div>';
+    return h;
+  }
+  function lobbyMediaHTML(s) {
+    var n = Media.photoCount();
+    var h = '<div class="sub-h">Lobby photos &amp; music</div>';
+    h += '<p class="muted">The TV Lobby can cycle family photos behind the title. Pick a folder on this computer (a locally synced Dropbox folder works). ' + n + ' photo' + (n === 1 ? '' : 's') + ' saved on this device.</p>';
+    h += '<div class="row"><label class="filebtn big" id="hostPhotoFolder">📁 Pick photo folder<input type="file" id="hostPhotoFolderInput" webkitdirectory directory multiple accept="image/*" data-ui-change="photoFolder" data-mode="replace"></label>';
+    h += '<label class="filebtn" id="hostPhotoAdd">Add more<input type="file" id="hostPhotoAddInput" webkitdirectory directory multiple accept="image/*" data-ui-change="photoFolder" data-mode="add"></label>';
+    h += uiBtn('Clear photos', 'photoClear') + '</div>';
+    h += '<div class="row"><label class="filebtn" id="hostMusicFolder">🎵 Pick music folder<input type="file" id="hostMusicFolderInput" webkitdirectory directory multiple accept="audio/*,.mp3,.m4a,.ogg,.wav" data-ui-change="musicFolder"></label>';
+    h += btn((s.settings.music || {}).on !== false ? '🎵 Music On' : '🎵 Music Off', 'setMusicSettings', [{ on: (s.settings.music || {}).on === false }], '', ' id="hostMusicToggle"') + '</div>';
+    return h;
+  }
+  function wizardHTML(s) {
+    var step = ui.wizard || 1, ros = E.runOfShow(s), bal = ros.balance;
+    var h = '<div class="modal-back wizard-back" data-ui="wizardClose" role="dialog" aria-modal="true" aria-label="Run of Show"><div class="modal wizard-modal" data-ui="noop">';
+    h += '<button class="ov-x" data-ui="wizardClose" id="wizardX" aria-label="Close Run of Show">✕</button>';
+    h += '<div class="rc-kicker">Pre-game Run of Show</div><h2>Get the night ready</h2>';
+    h += '<div class="wiz-tabs">' + [1,2,3,4,5].map(function (i) { return '<button data-ui="wizardStep" data-step="' + i + '" class="' + (step === i ? 'on' : '') + '" id="wizTab' + i + '">' + i + '</button>'; }).join('') + '</div>';
+    if (step === 1) {
+      h += '<h3>Players &amp; generations</h3><p>Add everyone and tag Grand / Adult / Kid so teams can mix generations.</p>';
+      h += '<div class="row"><textarea id="quickAdd" rows="3" placeholder="Grandma Rose (grand), Uncle Mike (adult), Emma (kid)"></textarea><button data-ui="quickAdd" class="gold">Add players</button></div>';
+      h += '<p class="muted">' + s.players.length + ' seated. ' + s.players.filter(function (p) { return p.gen; }).length + ' have a generation tag.</p>';
+    } else if (step === 2) {
+      h += '<h3>Gifts &amp; 3-word clues</h3><div class="row"><input id="giftClue" placeholder="Cozy Caffeinated Ceramic"><select id="giftBundle"><option value="single">$40 gift</option><option value="bundle">2×$20 bundle</option></select><button data-ui="addGift" class="gold">Add gift</button></div>';
+      h += '<p class="muted">' + s.gifts.length + ' gifts under the tree.</p>';
+    } else if (step === 3) {
+      h += '<h3>Cross-generational teams</h3><div class="row"><button data-ui="autoTeams" class="gold" id="wizAutoTeams">Auto-build balanced teams</button></div>';
+      h += '<p class="muted">' + (bal.balanced ? 'Sizes look balanced (spread ' + bal.spread + ').' : 'Sizes are uneven.') + ' ' + (bal.allMixed ? 'Every team mixes generations.' : 'Some teams are a single generation — retag players or rebuild.') + '</p>';
+      h += '<div class="teams">' + ros.teams.map(function (t) { return '<div class="tc"><b>' + esc(t.name) + '</b><div>' + t.members.map(function (m) { return esc(m); }).join('<br>') + '</div></div>'; }).join('') + '</div>';
+    } else if (step === 4) {
+      h += '<h3>Auction order &amp; Part 2 preview</h3>';
+      h += '<ol class="wiz-ol" id="wizAuction">' + ros.auction.map(function (g) { return '<li>Gift #' + g.num + ' · ' + esc(g.clue) + (g.bundle === 'bundle' ? ' (2×$20)' : '') + '</li>'; }).join('') + '</ol>';
+      h += '<p class="muted">Part 2 starts <b>lowest chips first</b> (ties break by seat). Last Call is <b>6+ chips, highest first</b>.</p>';
+    } else {
+      h += '<h3>GM cheat sheet</h3><p>Print a one-pager with the rules numbers, teams, and gift order. It opens the print dialog for this page (a print stylesheet hides the controls).</p>';
+      h += '<div class="row"><button data-ui="wizardPrint" class="gold big" id="wizPrint">Print cheat sheet</button></div>';
+    }
+    h += '<div class="row end">' + (step > 1 ? '<button data-ui="wizardStep" data-step="' + (step - 1) + '">← Back</button>' : '') +
+      (step < 5 ? '<button data-ui="wizardStep" data-step="' + (step + 1) + '" class="gold" id="wizNext">Next →</button>' : '') + '</div></div></div>';
+    return h;
+  }
+  function cheatSheetHTML(s) {
+    var ros = E.runOfShow(s);
+    var h = '<section id="cheatSheet" class="cheat-sheet" aria-hidden="true">';
+    h += '<h1>' + esc(GAME_TITLE) + '</h1><p class="muted">GM cheat sheet · everyone starts with 5 chips · stay seated</p>';
+    h += '<h2>Rules numbers</h2><ul>';
+    h += '<li>Holiday Dice: one trip, 3 rolls each · 1 Left · 2 Right · 3 Center · 4–6 Keep.</li>';
+    h += '<li>Trivia &amp; Price: 6 each, default · wagers 1–5 · 0 chips = free 1-chip house wager.</li>';
+    h += '<li>Two Truths: fool the majority to double · +1 if you spot the lie.</li>';
+    h += '<li>Auction: highest bid · Lock at Auction = 3 chips. Steal = 4 to the victim · Shield = 5 to the bank. Last Call (6+, highest first): All-In, or Counter-Shield 5.</li></ul>';
+    h += '<h2>Teams</h2>' + ros.teams.map(function (t) { return '<h3>' + esc(t.name) + '</h3><p>' + t.members.map(function (m) { return esc(m); }).join(' · ') + '</p>'; }).join('');
+    h += '<h2>Gift / auction order</h2><ol>' + ros.auction.map(function (g) { return '<li>#' + g.num + ' · ' + esc(g.clue) + '</li>'; }).join('') + '</ol>';
+    return h + '</section>';
+  }
+  function bootRemote() {
+    document.body.className = 'remote-mode';
+    document.title = GAME_SHORT + ' · Remote';
+    $app.innerHTML = '<div class="remote" id="remoteApp"></div><div id="hostToast" class="host-toast"></div>';
+    store = E.createStore({ storage: window.localStorage, decks: D });
+    window.__heist.store = store;
+    store.subscribe(function () { paintRemote(); });
+    if (bc) {
+      bc.onmessage = function (ev) { var m = ev.data || {}; if (m.type === 'view') syncFromStorage(); else if (m.type === 'hello') broadcast(); };
+      bc.postMessage({ type: 'hello' });
+    }
+    window.addEventListener('storage', function (ev) { if (ev.key === E.STORAGE_KEY) syncFromStorage(); });
+    paintRemote();
+    bindEvents();
+    document.addEventListener('keydown', function (ev) { if (tvKey(ev)) ev.preventDefault(); });
+  }
+  function paintRemote() {
+    var s = S(), v = store.publicView(), lab = (v.script && v.script.next) || 'Next →';
+    var h = '<div class="remote-head"><b>' + esc(GAME_SHORT) + '</b><small>' + esc((PHASE_META[s.phase] || {}).title || s.phase) + '</small></div>';
+    h += '<p class="remote-note">This remote talks to the TV through this browser on <b>this same device</b>. Opening it on a phone only works if that phone is the same computer (or a synced profile) — BroadcastChannel and localStorage do not cross devices without a server, and this game stays offline-first with no relay.</p>';
+    var st = E.timerState(s.timer, Date.now());
+    h += '<div class="remote-timer">' + st.sec + 's <small>' + esc(st.label || '') + '</small></div>';
+    h += '<div class="remote-row"><button data-ui="scriptBack" id="rmBack">← Back</button><button data-act="scriptNext" id="rmNext" class="gold big">' + esc(lab) + '</button></div>';
+    if (s.phase === 'trivia' && E.triviaStage(s) === 'answer' && !E.triviaAllScored(s)) {
+      h += '<div class="remote-score">';
+      s.teams.forEach(function (t) {
+        var m = (s.trivia.marks || {})[t.id];
+        h += '<div><b>' + esc(t.name) + '</b><button data-act="triviaMark" data-args=\'' + JSON.stringify([t.id, true]) + '\' class="' + (m === true ? 'on' : '') + '">✓ Right</button>';
+        h += '<button data-act="triviaMark" data-args=\'' + JSON.stringify([t.id, false]) + '\' class="' + (m === false ? 'on' : '') + '">✗ Wrong</button></div>';
+      });
+      h += '</div>';
+    }
+    document.getElementById('remoteApp').innerHTML = h;
+  }
+
   // v1.1.3 Holiday Dice roll progress: "Roll 2 of 3" + 3 pips, and the label of the primary button
   function rollPips(r, n) { var h = '<span class="roll-pips" aria-hidden="true">'; for (var i = 1; i <= n; i++) h += '<i class="' + (i < r ? 'done' : i === r ? 'cur' : '') + '"></i>'; return h + '</span>'; }
   function rollBadge(r, n, cls) { return '<span class="roll-badge' + (cls ? ' ' + cls : '') + '" data-roll="' + r + '">Roll ' + r + ' of ' + n + rollPips(r, n) + '</span>'; }
@@ -382,7 +1119,7 @@
       : '<div class="tv-overlay ov-live chip-ov" data-overlay="chips" data-ui="chipClose" role="dialog" aria-modal="true" aria-label="Update Chip Totals"><div class="ov-box chip-box tvc" data-ui="noop" data-chip-prompt>' + h + '</div></div>';
   }
   function chipPromptOpen(s) { return s && s.phase === 'lcr' && s.lcr && s.lcr.chipPrompt; }
-  function ctlStrip(C) { if (!C || !C.strip) return ''; C.used = true; return actStrip(C.strip); }
+  function ctlStrip(C) { if (!C || !C.strip || C.used) return ''; C.used = true; return actStrip(C.strip); }
   // v1.1.2: every TV overlay has a big ✕, a Close button, backdrop-click and Esc to dismiss
   function liveOverlay(kind, card, tabs, closeLabel) {
     var lbl = kind === 'rules' ? 'Close rules' : 'Close leaderboard';
@@ -434,7 +1171,7 @@
 
   var TV = {
     welcome: function (v) {
-      var h = '<section class="welcome"><div class="wl-hero"><div class="wl-kicker">Our $40 Christmas Gift Exchange</div><div class="wl-big">The Seated<br><em>Holiday Heist</em></div>';
+      var h = '<section class="welcome"><div class="wl-hero"><div class="wl-kicker">Our $40 Christmas Gift Exchange</div><div class="wl-big">The Peoples Seated<br><em>Holiday Heist</em></div>';
       h += '<div class="wl-facts"><span><b>5</b> starting chips</span><span>Stay <b>seated</b> — runners do the walking</span><span><b>$40</b> gift or <b>2×$20</b> bundle + 3-word clue</span></div></div>';
       h += '<div class="wl-levels">';
       [['dice', 'Level 1', 'Holiday Dice', 'Left · Right · Center — 3 rolls each, once around'], ['ornament', 'Level 2', 'The Parlor Gauntlet', 'Team wagers: Trivia · Price Is Right · Two Truths'], ['gift', 'Level 3', 'Auction &amp; Final Swap', 'Bid · Steal · Shield · Last Call']].forEach(function (l) {
@@ -468,7 +1205,7 @@
       if (L.done) h += '<div class="rolling round-up" data-lcr-complete>Holiday Dice complete!<span>' + (L.pot > 0 ? 'Award the Center Pot (or roll it into Trivia), then update chips' : 'Update everyone\'s chip totals') + '</span></div>';
       else if (roller) h += '<div class="rolling">Now rolling: <b>' + esc(roller.name) + '</b><span class="roll-line">' + rollBadge(L.rollInTurn || 1, L.rolls || 3, 'big') + '<small>' + plural(L.dice, 'die').replace('dies', 'dice') + '</small></span></div>';
       if (L.lastRoll) { var lr = byId(v.players, L.lastRoll.pid); h += '<div class="lastroll">' + esc(lr ? lr.name : '') + ' rolled ' + L.lastRoll.faces.map(function (f) { return '<i class="pip">' + f + '</i>'; }).join('') + '</div>'; }
-      if (C) { h += actStrip(C.strip); C.used = true; }
+      if (C && !C.used) { h += actStrip(C.strip); C.used = true; }
       h += '</div><div class="circle' + (v.players.length > 12 ? ' many' : '') + '">';
       var n = v.players.length;
       v.players.forEach(function (p, i) {
@@ -560,7 +1297,7 @@
     var h = '<section class="swap">';
     h += '<div class="turn">';
     if (ap) {
-      h += '<div class="turn-now"><small>' + (last ? 'Last Call' : 'Turn ' + (s.idx + 1) + ' of ' + s.order.length) + '</small><b>' + esc(ap.name) + '</b><span>' + plural(ap.chips, 'chip') + '</span>' + (C ? '<div class="turn-opts tvc turn-ctl" data-ctl>' + C.strip + '</div>' : '') + '</div>';
+      h += '<div class="turn-now"><small>' + (last ? 'Last Call' : 'Turn ' + (s.idx + 1) + ' of ' + s.order.length) + '</small><b>' + esc(ap.name) + '</b><span>' + plural(ap.chips, 'chip') + '</span>' + (C && !C.used ? '<div class="turn-opts tvc turn-ctl" data-ctl>' + C.strip + '</div>' : '') + '</div>';
       if (C) C.used = true;
       var queue = last ? lc.queue.slice(lc.idx + 1) : s.order.slice(s.idx + 1);
       h += '<div class="turn-next">Up next: ' + (queue.slice(0, 4).map(function (id) { var p = byId(v.players, id); return esc(p ? p.name : ''); }).join(' · ') || '—') + '</div>';
@@ -664,7 +1401,20 @@
     tvWrapEl.innerHTML = renderTV(v, ctlFor(S(), 'tv'), true);
     fitTV(tvWrapEl);
     paintTimer(tvWrapEl, v.timer);
+    afterStagePaint(tvWrapEl, v);
     if (v.flash && v.flash.id !== prevFlash && prevFlash !== null) toast(tvWrapEl.querySelector('.tv-stage'), v.flash);
+  }
+  function afterStagePaint(root, v) {
+    startSlideshow(root, v);
+    Music.sync();
+    Music.paint();
+    var t = v && v.tv && v.tv.transition;
+    clearTimeout(afterStagePaint._tr);
+    if (t && t.until) {
+      afterStagePaint._tr = setTimeout(function () {
+        if (S().tv && S().tv.overlay === 'transition') act('scriptNext');
+      }, Math.max(60, t.until - Date.now()));
+    }
   }
   function tvRenderNow() {
     var s = S(), fEl = document.activeElement, fKey = focusKey(fEl), fVal = null, fSel = null;
@@ -683,7 +1433,7 @@
   }
   function bootTV() {
     document.body.className = 'tv-mode';
-    document.title = 'TV · The Seated Holiday Heist';
+    document.title = 'TV · ' + (window.HeistEngine && HeistEngine.GAME_TITLE || 'The Peoples Seated Holiday Heist');
     $app.innerHTML = '<div class="tv-area" id="tvArea"><div class="tv-wrap" id="tvWrap"></div></div><div class="tv-dock" id="tvDock"></div><aside class="tv-drawer" id="tvDrawer" hidden></aside><div id="hostToast" class="host-toast tv-toast"></div>';
     tvWrapEl = document.getElementById('tvWrap');
     store = E.createStore({ storage: window.localStorage, decks: D });
@@ -702,11 +1452,11 @@
       bc.postMessage({ type: 'hello' });
     }
     window.addEventListener('storage', function (ev) { if (ev.key === E.STORAGE_KEY) syncFromStorage(); });
-    render();
+    Media.load().then(function () { render(); }).catch(function () { render(); });
     bindEvents();
     (function frame() {
       var s = S();
-      if (s.timer.running && s.timer.endsAt <= Date.now()) { if (act('timerTick') === true) SFX.buzzer(); }
+      if (s.timer.running && s.timer.endsAt <= Date.now()) { if (act('timerTick') === true) { SFX.buzzer(); onTimerExpired(); } }
       paintTimer(tvWrapEl, S().timer);
       requestAnimationFrame(frame);
     })();
@@ -728,7 +1478,7 @@
   /* =====================================================================
    * HOST CONTROLLER
    * ===================================================================== */
-  var store, ui = { present: false, gmCollapsed: false, rulesOpen: false, rulesCard: 'overview', menu: false, override: false, toastMsg: null, ledgerOpen: true, dice: [], search: {}, priceDecade: 'all' };
+  var store, ui = { present: false, gmCollapsed: false, rulesOpen: false, rulesCard: 'overview', menu: false, override: false, toastMsg: null, ledgerOpen: true, dice: [], search: {}, priceDecade: 'all', padTeam: null, wizard: 0, photoSkip: 0, musicSkip: 0 };
   var PHASE_NAV = [['welcome', 'Welcome'], ['lobby', 'Lobby'], ['lcr', 'L1 Dice'], ['trivia', '2A Trivia'], ['price', '2B Price'], ['truths', '2C Truths'], ['auction', '3A Auction'], ['swap', '3B Steal/Shield'], ['lastcall', 'Last Call'], ['recap', 'Recap']];
   var PRESETS = {
     welcome: [[60, 'Find Your Seats'], [120, 'Snack Break']], lobby: [[60, 'Find Your Seats'], [120, 'Snack Break']],
@@ -744,7 +1494,13 @@
   function act(name) {
     try {
       var r = store.dispatch.apply(null, arguments);
-      if (name === 'setPhase' && !S().timer.running) { var pre = (PRESETS[S().phase] || [])[0]; if (pre) store.dispatch('timerSet', pre[0], pre[1]); }
+      if (name === 'setPhase' && !S().timer.running) {
+        if (S().settings.autoTimers !== false) store.dispatch('armStageTimer');
+        else { var pre = (PRESETS[S().phase] || [])[0]; if (pre) store.dispatch('timerSet', pre[0], pre[1]); }
+      } else if (S().settings.autoTimers !== false && !/^timer|setMuted|setSnow|setScenes|setAuto|setPhoto|setMusic|setRibbon|chipPrompt|dismissTransition|clearScoreFlash|armStage/.test(name)) {
+        store.dispatch('armStageTimer');
+      }
+      try { Music.sync(); } catch (e2) {}
       return r === undefined ? true : r;
     }
     catch (e) { showToast(e.heist ? e.message : 'Oops: ' + e.message, true); if (!e.heist) console.warn(e); return undefined; }
@@ -770,20 +1526,22 @@
     if (bc) bc.onmessage = function (ev) { var m = ev.data || {}; if (m.type === 'hello') broadcast(); else if (m.type === 'view') syncFromStorage(); };
     window.addEventListener('storage', function (ev) { if (ev.key === E.STORAGE_KEY) syncFromStorage(); });
     document.body.className = 'host-mode';
-    render();
+    Media.load().then(function () { render(); }).catch(function () { render(); });
     store.persist(); broadcast();
     bindEvents();
     hostLoop();
+    document.title = GAME_TITLE + ' · Host';
     window.__heist.store = store;
   }
   function sfxFor(action) {
     if (!action) return;
-    if (/triviaReveal|priceReveal|truthsReveal/.test(action)) SFX.chime();
-    else if (action === 'auctionSell' || action === 'claimLeftover' || action === 'lcrAwardPot') SFX.gavel();
+    if (/triviaReveal|priceReveal|truthsReveal|triviaApplyMarks|priceAutoScore|awardBonusToLeaders/.test(action)) SFX.chime();
+    else if (action === 'auctionSell' || action === 'claimLeftover' || action === 'lcrAwardPot' || action === 'awardBonusToLeaders') SFX.gavel();
     else if (action === 'swapAction' || action === 'lastCallAction') {
-      var la = S().swap.lastAction; if (la && la.type === 'steal') SFX.steal(); else if (la && la.type === 'shield') SFX.shield();
+      var la = S().swap.lastAction; if (la && la.type === 'steal') SFX.steal(); else if (la && (la.type === 'shield' || la.type === 'counter')) SFX.shield();
     }
-    if (action === 'setMuted') SFX.setMuted(S().settings.muted);
+    if (action === 'triviaApplyMarks' || action === 'priceAutoScore') { try { SFX.chime(); } catch (e) {} }
+    if (action === 'setMuted') { SFX.setMuted(S().settings.muted); Music.sync(); }
   }
   function hostLoop() {
     var lastSec = null;
@@ -791,7 +1549,7 @@
       var s = S(), now = Date.now(), st = E.timerState(s.timer, now);
       if (s.timer.running) {
         if (st.sec !== lastSec && st.sec <= 5 && st.sec >= 1) SFX.tick();
-        if (s.timer.endsAt <= now) { act('timerTick'); SFX.buzzer(); }
+        if (s.timer.endsAt <= now) { act('timerTick'); SFX.buzzer(); onTimerExpired(); }
       }
       lastSec = st.sec;
       paintTimer(document, s.timer);
@@ -909,7 +1667,18 @@
     return h + '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next turn = pass (→)">Next →</button>';
   }
   function popHTML(s, pop) {
-    var h = popHead(({ wagers: 'Team wagers &amp; scoring', guesses: 'Whiteboard price guesses', labels: 'Story labels (shown on TV)', award: 'Award the Center Pot', bonus: 'Trivia Bonus Pot', steal: s.phase === 'lastcall' ? 'All-In Steal (every chip → victim)' : 'Steal a gift (4 chips → victim)', spotted: 'Who spotted the lie? (+1 each)' }[pop] || ''));
+    var h = popHead(({ wagers: 'Team wagers &amp; scoring', guesses: 'Whiteboard price guesses', labels: 'Story labels (shown on TV)', award: 'Award the Center Pot', bonus: 'Trivia Bonus Pot', steal: s.phase === 'lastcall' ? 'All-In Steal (every chip → victim)' : 'Steal a gift (4 chips → victim)', spotted: 'Who spotted the lie? (+1 each)', more: 'More actions' }[pop] || ''));
+    if (pop === 'more') {
+      h += '<div class="pop-list">';
+      h += uiBtn('Undo', 'undo', '', ' id="moreUndo"');
+      if (s.phase === 'lcr') h += btn('Award Pot', 'lcrAwardPot', [E.lcrSuggestWinner(s)], '', ' id="moreAward"') + uiBtn('Update Chips', 'chipOpen', '', ' id="moreChips"');
+      if (s.phase === 'trivia') h += popBtn('Wagers', 'wagers', 'subtle', 'moreWagers') + (s.trivia.bonusPot > 0 ? popBtn('Bonus Pot', 'bonus', '', 'moreBonus') : '');
+      if (s.phase === 'price') h += popBtn('Guesses', 'guesses', '', 'moreGuesses') + popBtn('Wagers', 'wagers', 'subtle', 'moreWagers');
+      if (s.phase === 'truths') h += popBtn('Story Labels', 'labels', '', 'moreLabels') + popBtn('Wager', 'wagers', 'subtle', 'moreWagersP') + popBtn('+1 Spotted Lie', 'spotted', 'gold', 'moreSpotted');
+      h += uiBtn('Rules', 'tvRules') + uiBtn('⚙ Settings', 'tvPop', '', ' data-pop="gear" id="moreGear"');
+      return h + '</div>';
+    }
+
     if (pop === 'wagers') {
       var key = E.roundKey(s), scoring = s.phase !== 'truths';
       if (!s.teams.length) return h + '<p class="muted">No teams yet — open Setup.</p>';
@@ -964,8 +1733,8 @@
       '<button data-ui="tvPop" data-pop="timer" id="dkTimeBtn" class="' + (tvui.pop === 'timer' ? 'on' : 'subtle') + '" title="Type a time or pick a preset" aria-expanded="' + (tvui.pop === 'timer') + '">⏱ Set</button></div></div>';
     if (s.phase === 'lcr') {
       var L = s.lcr, roller = E.player(s, L.rollerId);
-      C.potMinus = '<div class="pot-btns l">' + btn('−1', 'lcrAddPot', [-1], '', ' id="dkPotMinus" aria-label="Pot minus 1"') + '</div>';
-      C.potPlus = '<div class="pot-btns r">' + btn('+1', 'lcrAddPot', [1], '', ' id="dkPot1" aria-label="Pot plus 1"') + btn('+3', 'lcrAddPot', [3], '', ' id="dkPot3" aria-label="Pot plus 3"') + '</div>';
+      C.potMinus = '<div class="pot-btns l">' + btn('−1', 'lcrAddPot', [-1], '', ' aria-label="Pot minus 1"') + '</div>';
+      C.potPlus = '<div class="pot-btns r">' + btn('+1', 'lcrAddPot', [1], '', ' aria-label="Pot plus 1"') + btn('+3', 'lcrAddPot', [3], '', ' aria-label="Pot plus 3"') + '</div>';
       C.strip = btn('← Prev', 'lcrRollBack', null, '', ' id="dkLcrPrev" title="Previous roll (←)"') +
         (L.done ? uiBtn('Update Chips', 'chipOpen', 'gold big', ' id="dkUpdateChips"') + (L.pot > 0 ? popBtn('Award Pot', 'award', '', 'dkAward') : '') + btn('Next: Trivia →', 'setPhase', ['trivia'], '', ' id="dkToTrivia"') :
           btn(lcrStepLabel(s), 'lcrRollStep', null, 'gold big', ' id="dkNextRoll" title="Next roll (→ / Enter)"' + (roller ? '' : ' disabled')) +
@@ -1001,6 +1770,7 @@
       uiBtn('Hide On-Screen Controls <kbd>H</kbd>', 'dockToggle', '', ' id="dkHide"') + uiBtn('Undo <kbd>Ctrl+Z</kbd>', 'undo', '', ' id="dkUndo"' + (store.canUndo() ? '' : ' disabled')) +
       uiBtn('Export Backup', 'export', '', ' id="dkExportGear"') + '<label class="filebtn" id="dkImport">Import Backup<input type="file" accept="application/json,.json" data-ui-change="import"></label>' +
       (mode === 'tv' ? uiBtn('Switch to Host Console', 'tvHost', '', ' id="dkHost"') : uiBtn('Exit Presentation', 'present', '', ' id="dkExit"')) + '</div></div>';
+    g += autoTimerGearHTML(s) + photoGearHTML(s) + musicGearHTML(s);
     // v1.1.4 Reset — 2-click confirm, both undoable
     var canRound = ['lcr', 'trivia', 'price', 'truths', 'auction', 'swap', 'lastcall'].indexOf(s.phase) >= 0, cf = tvui.confirm;
     g += '<div class="gear-sec gear-reset"><div class="gear-h">Reset</div><div class="pop-list">' +
@@ -1055,9 +1825,9 @@
     if (tg.id === 'tvTime' && ev.key === 'Enter') { ev.preventDefault(); UI.tvTimeSet(); return true; }
     if (/INPUT|TEXTAREA|SELECT/.test(tag) || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
     var k = ev.key;
-    if (k === ' ' || k === 'Spacebar') { ev.preventDefault(); act(S().timer.running ? 'timerPause' : 'timerStart'); return true; }
-    if (k === 'ArrowLeft' || k === 'ArrowRight') { ev.preventDefault(); tvStep(k === 'ArrowLeft' ? -1 : 1); return true; }
-    if (k === 'Enter') { ev.preventDefault(); tvPrimary(); return true; }
+    if (k === ' ' || k === 'Spacebar' || k === 'PageDown' || k === 'ArrowRight') { ev.preventDefault(); Music.unlock(); act('scriptNext'); return true; }
+    if (k === 'PageUp' || k === 'ArrowLeft') { ev.preventDefault(); UI.scriptBack(); return true; }
+    if (k === 'Enter') { ev.preventDefault(); Music.unlock(); act('scriptNext'); return true; }
     if (k === 'h' || k === 'H') { ev.preventDefault(); UI.dockToggle(); return true; }
     if ((k === 'r' || k === 'R') && IS_TV) { ev.preventDefault(); UI.tvRules(); return true; }
     if (k === 'Escape' && timesUpNow()) { act('timerDismiss'); return true; }
@@ -1116,6 +1886,26 @@
       act('autoAssignLeftovers');
     },
     tvAward: function (el) { if (act('lcrAwardPot', el.getAttribute('data-pid'))) { tvui.pop = null; render(); } },
+    scriptBack: function () { if (S().tv && S().tv.overlay === 'transition') { act('scriptNext'); return; } if (store.undo()) showToast('Undone'); else showToast('Nothing to undo'); },
+    skipBonus: function () { act('skipBonusPrompt'); act('startTransition', 'price'); },
+    musicToggle: function () {
+      Music.unlock();
+      var on = !(S().settings.music && S().settings.music.on === false);
+      act('setMusicSettings', { on: !on });
+      if (!on) Music.start(); else Music.stop(0.6);
+    },
+    musicUnlock: function () { Music.unlock(); Music.start(); Music.paint(); },
+    musicNext: function () { Music.unlock(); Music.next(); },
+    padTeam: function (el) { ui.padTeam = el.getAttribute('data-id'); render(); },
+    padKey: function (el) { padType(el.getAttribute('data-k')); },
+    photoClear: function () { Media.clearPhotos().then(function () { ui.photoSkip = 0; render(); showToast('Photos cleared'); }); },
+    musicClear: function () { Media.clearTracks().then(function () { ui.musicSkip = 0; render(); showToast('Music files cleared'); }); },
+    wizardOpen: function () { ui.wizard = 1; render(); },
+    wizardClose: function () { ui.wizard = 0; render(); },
+    wizardStep: function (el) { ui.wizard = Math.max(1, Math.min(5, Number(el.getAttribute('data-step') || 1))); render(); },
+    wizardPrint: function () { window.print(); },
+    photoDrop: function () {},
+
     tvRules: function () { var s = S(); tvui.pop = null; tvui.drawer = false; if (s.tv.overlay === 'rules') act('setOverlay', null); else act('showRules', E.defaultRuleCard(s.phase)); },
     tvNewGame: function () { if (window.confirm('Start a brand-new game? (You can Undo once.)')) { store.reset(); showToast('New game'); } }
   };
@@ -1130,7 +1920,7 @@
     return el.id && /INPUT|TEXTAREA|SELECT/.test(el.tagName) ? '#' + el.id : null;
   }
   function refreshPreview() {
-    if (ui.present) { var ps = document.getElementById('presentStage'); if (ps) { ps.innerHTML = renderTV(store.publicView(), ctlFor(S(), 'present'), true); fitTV(ps); } }
+    if (ui.present) { var ps = document.getElementById('presentStage'); if (ps) { var pv = store.publicView(); ps.innerHTML = renderTV(pv, ctlFor(S(), 'present'), true); fitTV(ps); afterStagePaint(ps, pv); } }
     else { var pv = document.getElementById('tvPreview'); if (pv) { pv.innerHTML = renderTV(store.publicView()); fitTV(pv); } }
     paintTimer(document, S().timer);
   }
@@ -1158,6 +1948,8 @@
       h += '<aside class="host-side">' + previewHTML(s) + ledgerHTML(s) + logHTML(s) + '</aside></div>';
     }
     if (ui.rulesOpen) h += rulesModal(s);
+    if (ui.wizard) h += wizardHTML(s);
+    h += cheatSheetHTML(s);
     if (!ui.present && chipPromptOpen(s)) h += chipPromptHTML(store.publicView(), 'host');
     h += '<div id="hostToast" class="host-toast"></div>';
     $app.innerHTML = h;
@@ -1191,7 +1983,7 @@
     return '<button class="' + (cls || '') + '" data-act="' + actName + '"' + (a ? ' data-args="' + args(a) + '"' : '') + (extra || '') + '>' + label + '</button>';
   }
   function hostHeader(s) {
-    return '<header class="host-head"><div class="hh-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><b>The Seated Holiday Heist</b><small>Game Master Controls</small></div></div>' +
+    return '<header class="host-head"><div class="hh-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><b>The Peoples Seated Holiday Heist</b><small>Game Master Controls</small></div></div>' +
       '<div class="hh-tools">' +
       '<button class="gold" data-ui="launchTV" title="Open the TV display window">' + ICON.tv + '<span>Launch TV Display</span></button>' +
       '<button data-ui="tvMode" id="tvModeBtn" title="Run everything from one TV screen (controls on the TV)"><span>TV Mode (Single Screen)</span></button>' +
@@ -1295,7 +2087,7 @@
   var PANELS = {
     welcome: function (s) {
       return '<h2>Welcome Screen</h2><p>The TV shows the big welcome + level overview while everyone takes their seats. Pop up any <b>Rules Card</b> with the button up top or press <kbd>R</kbd>.</p>' +
-        '<div class="row">' + btn('Go to Lobby / Roster →', 'setPhase', ['lobby'], 'gold') + btn('Show Overview Rules on TV', 'showRules', ['overview']) + (s.players.length ? '' : btn('Load sample 12-player family', 'loadSample')) + '</div>' +
+        '<div class="row">' + uiBtn('Run of Show setup wizard', 'wizardOpen', 'gold', ' id="welcomeWizard"') + btn('Go to Lobby / Roster →', 'setPhase', ['lobby'], 'gold') + btn('Show Overview Rules on TV', 'showRules', ['overview']) + (s.players.length ? '' : btn('Load sample 12-player family', 'loadSample')) + '</div>' +
         '<ol class="howto"><li>Click <b>Launch TV Display</b> and drag that window onto the TV (double-click it for fullscreen).</li><li>Or use <b>Presentation Mode</b> if you are mirroring one screen — spoilers hide, a small GM bar floats at the bottom.</li><li>Everything saves automatically on this device and works offline.</li></ol>';
     },
     lobby: function (s) {
@@ -1321,7 +2113,8 @@
       h += '<div class="gifts">' + s.gifts.map(function (g) {
         return '<div class="gr"><b>#' + g.num + '</b><input value="' + esc(g.clue) + '" data-change="editGiftClue" data-id="' + g.id + '" aria-label="Clue"><select data-change="editGiftBundle" data-id="' + g.id + '"><option value="single"' + (g.bundle === 'single' ? ' selected' : '') + '>$40</option><option value="bundle"' + (g.bundle === 'bundle' ? ' selected' : '') + '>2×$20</option></select>' + btn('✕', 'removeGift', [g.id], 'xs danger') + '</div>';
       }).join('') + '</div>';
-      h += '<div class="row end">' + btn('Start Level 1: Holiday Dice →', 'setPhase', ['lcr'], 'gold') + '</div>';
+      h += lobbyMediaHTML(s);
+      h += '<div class="row end">' + uiBtn('Run of Show / Print cheat sheet', 'wizardOpen', '', ' id="hostWizard"') + btn('Start Level 1: Holiday Dice →', 'setPhase', ['lcr'], 'gold') + '</div>';
       return h;
     },
     lcr: function (s) {
@@ -1502,6 +2295,11 @@
     auctionSelect: function (id, v) { if (v) act('auctionSelect', v); },
     auctionBidSet: function (id, v) { act('auctionBid', v); },
     auctionSetLeader: function (id, v) { act('auctionSetLeader', v || null); },
+    setPhotoUrlList: function (id, v) { act('setPhotoUrlList', v); },
+    setPhotoInterval: function (id, v) { act('setPhotoSettings', { interval: v }); },
+    setTimerDefault: function (id, v) { act('setTimerDefault', id, v); },
+    setMusicVolume: function (id, v) { act('setMusicSettings', { volume: Number(v) / 100 }); Music.applyVolume(); },
+
     setLedgerOnTv: function (id, v, el) { act('setLedgerOnTv', el.checked); }
   };
   function openTV() {
@@ -1549,6 +2347,24 @@
   Object.keys(TV_UI).forEach(function (k) { UI[k] = TV_UI[k]; });
   var UI_CHANGE = {
     tvPhase: function (el) { if (el.value) act('setPhase', el.value); },
+    photoFolder: function (el) {
+      var mode = el.getAttribute('data-mode') || 'replace';
+      if (!el.files || !el.files.length) return;
+      showToast('Adding photos…');
+      Media.addPhotos(el.files, mode).then(function (r) {
+        ui.photoSkip = r.skipped; render();
+        showToast(r.photos.length + ' photos saved on this device' + (r.skipped ? ' · skipped ' + r.skipped + ' non-images' : ''));
+      }).catch(function (e) { showToast('Could not save photos: ' + (e && e.message || e), true); });
+      el.value = '';
+    },
+    musicFolder: function (el) {
+      if (!el.files || !el.files.length) return;
+      Media.addTracks(el.files).then(function (r) {
+        ui.musicSkip = r.skipped; act('setMusicSettings', { source: 'files' });
+        showToast(r.tracks.length + ' songs saved' + (r.skipped ? ' · skipped ' + r.skipped : ''));
+      }).catch(function (e) { showToast('Could not save music: ' + (e && e.message || e), true); });
+      el.value = '';
+    },
     import: function (el) {
       var f = el.files && el.files[0]; if (!f) return;
       var r = new FileReader();
@@ -1575,7 +2391,20 @@
     clearTimeout(liveTimers[k]); liveTimers[k] = setTimeout(function () { liveFlush(el); }, 250);
   }
   function bindEvents() {
-    document.addEventListener('pointerdown', function () { SFX.unlock(); ui.pointerDown = true; ui.pointerAt = Date.now(); }, { capture: true });
+    document.addEventListener('pointerdown', function () { SFX.unlock(); Music.unlock(); ui.pointerDown = true; ui.pointerAt = Date.now(); }, { capture: true });
+    document.addEventListener('dragover', function (ev) { if (ev.dataTransfer && ev.dataTransfer.types && Array.prototype.indexOf.call(ev.dataTransfer.types, 'Files') >= 0) { ev.preventDefault(); } });
+    document.addEventListener('drop', function (ev) {
+      var dt = ev.dataTransfer; if (!dt || !dt.files || !dt.files.length) return;
+      var zone = ev.target.closest && ev.target.closest('#photoDrop, .drop-zone, #gearPhotos, .gear-photos');
+      if (!zone) return;
+      ev.preventDefault();
+      showToast('Adding photos…');
+      Media.addPhotos(dt.files, 'add').then(function (r) {
+        ui.photoSkip = (ui.photoSkip || 0) + r.skipped; render();
+        showToast(r.photos.length + ' photos saved' + (r.skipped ? ' · skipped ' + r.skipped + ' non-images' : ''));
+      }).catch(function (e) { showToast('Could not save photos', true); });
+    });
+
     var release = function () { ui.pointerDown = false; if (ui.pendingRender) setTimeout(function () { if (ui.pendingRender) render(); }, 0); };
     document.addEventListener('pointerup', release, { capture: true });
     document.addEventListener('pointercancel', release, { capture: true });
@@ -1627,5 +2456,5 @@
     });
   }
 
-  if (IS_TV) bootTV(); else bootHost();
+  if (IS_REMOTE) bootRemote(); else if (IS_TV) bootTV(); else bootHost();
 })();
