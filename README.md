@@ -1,6 +1,6 @@
 # The Peoples Seated Holiday Heist 🎄
 
-**Version 1.2.1**
+**Version 1.2.2**
 
 An offline-first PWA for running a family Christmas gift exchange. The game master runs it from a laptop or phone, and a TV shows the big screen. Dice, chips, whiteboards and gifts all stay physical. The app keeps the round, a huge timer, the questions and clues, an optional chip ledger, the gift board and the rules.
 
@@ -12,7 +12,7 @@ python3 -m http.server 8080      # from this folder
 # open http://localhost:8080/            (host controls)
 # click "Launch TV Display" → opens ?view=tv; drag it onto the TV and full-screen it (F11)
 ```
-Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-2-1`). You can also install it as an app.
+Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-2-2`). You can also install it as an app.
 
 **Single screen?** Click **TV Mode (Single Screen)** on the host, or open `?view=tv`. The controls are part of the presentation itself, so there is no separate control bar:
 - **Top left:** a round pill next to the title. Click it to jump to any round.
@@ -92,6 +92,7 @@ npx playwright test                        # UI: sync/no-leak, timer, rules card
 ```
 
 ## Changelog
+- **v1.2.2**: Print the GM cheat sheet with `display: none` on the Host UI (the sheet is a direct child of `body`) so only the needed white pages print — no leftover Host pagination or dark band. The TV leaderboard ribbon keeps a 24px minimum height and can scroll sideways on a portrait-phone letterbox, so names and chips stay readable and it does not overlap the action rail. The service worker cache is `holiday-heist-v1-2-2`.
 - **v1.2.1**: Polish pass. The Lobby shows family photos in a large Polaroid-style frame (with a soft full-bleed behind the title), so the slideshow is clearly visible. Trivia team cards are themselves the one-tap score targets (the duplicate “ONE-TAP SCORING” row is gone). Revealing an answer in Trivia, Price Is Right, or Two Truths auto-pauses the stage timer; the next stage arms its own. The service worker cache is `holiday-heist-v1-2-1`.
 - **v1.2.0**: The Peoples Seated Holiday Heist. Master Next (and a presenter clicker: Space, Page Down, Right arrow) walks the whole night; Back undoes a step. Auto-timers per stage, one-tap Trivia scoring, a Price Is Right keypad, Level 3 auto flow, a consistent action rail and chip ribbon, festive transition cards, a Run of Show wizard with a printable GM cheat sheet, and a same-device phone remote (`?view=remote`). The Lobby cycles family photos (pick a local folder — including a synced Dropbox folder — first; drag-and-drop; pasted links are secondary) and can play gentle built-in public-domain carols or your own tracks. Photos and songs are stored in IndexedDB on this device so they work offline.
   - **Lobby photos:** ⚙ → Lobby Photos, or the Lobby setup screen. **Pick photo folder** is the main control (`webkitdirectory`). Replace folder / Add more, a photo count, and skipped non-images (`.ini`, `.DS_Store`, undecodable `.heic`) are shown. A shared Dropbox *folder* link cannot be listed in the browser without the Dropbox API — paste individual file links or use the local folder instead. Direct `www.dropbox.com` / `scl/fi` links (including `rlkey`) are converted automatically.

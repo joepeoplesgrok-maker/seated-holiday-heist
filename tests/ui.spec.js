@@ -476,12 +476,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-2-1) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-2-2) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-2-1'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-2-1')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-2-2'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-2-2')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -2095,4 +2095,56 @@ test('v1.2.0 phone remote is same-device only and documents the limitation', asy
   await expect(remote.locator('#rmNext')).toBeVisible();
   await remote.locator('#rmNext').click();
   await expect.poll(async () => (await state(tv)).phase + ':' + (((await state(tv)).tv || {}).overlay || '')).toMatch(/lcr|transition/);
+});
+
+const SCREENS_122 = path.join(SCREENS_ROOT, 'v1_2_2');
+fs.mkdirSync(SCREENS_122, { recursive: true });
+
+test('v1.2.2 GM cheat sheet prints only the needed white pages (no Host pagination)', async ({ context }, testInfo) => {
+  const host = await openHost(context);
+  await setupSample(host);
+  await expect(host.locator('#cheatSheet')).toHaveCount(1);
+  const parent = await host.evaluate(() => {
+    const el = document.getElementById('cheatSheet');
+    return el && el.parentElement ? el.parentElement.tagName : '';
+  });
+  expect(parent).toBe('BODY');
+  await host.emulateMedia({ media: 'print' });
+  const pdfPath = path.join(SCREENS_122, 'gm-cheatsheet.pdf');
+  await host.pdf({ path: pdfPath, printBackground: true, format: 'letter', preferCSSPageSize: true });
+  const { execFileSync } = require('child_process');
+  const info = execFileSync('pdfinfo', [pdfPath], { encoding: 'utf8' });
+  const m = info.match(/Pages:\s*(\d+)/);
+  const pages = m ? Number(m[1]) : -1;
+  expect(pages, 'PDF page count from pdfinfo:\n' + info).toBe(1);
+  const ppmDir = path.join(SCREENS_122, 'pdf');
+  fs.mkdirSync(ppmDir, { recursive: true });
+  execFileSync('pdftoppm', ['-png', '-r', '120', '-f', '1', '-l', '1', pdfPath, path.join(ppmDir, 'gm-cheatsheet')]);
+  const png = path.join(ppmDir, 'gm-cheatsheet-1.png');
+  expect(fs.existsSync(png)).toBe(true);
+  // also copy to the screens root for easy viewing
+  fs.copyFileSync(png, path.join(SCREENS_122, 'gm-cheatsheet-page1.png'));
+  await host.emulateMedia({ media: 'screen' });
+});
+
+test('v1.2.2 TV ribbon stays readable at portrait phone 390x844 and does not overlap the rail', async ({ context }) => {
+  const tv = await soloTV(context, { width: 390, height: 844 });
+  await soloSetup(tv);
+  await goPhase(tv, 'trivia');
+  if (!(await state(tv)).trivia.currentId) await dispatch(tv, 'triviaNext');
+  await dispatch(tv, 'triviaShowQuestion');
+  await dispatch(tv, 'triviaReveal');
+  const rib = tv.locator('[data-ribbon], .chip-ribbon');
+  await expect(rib).toBeVisible();
+  const r = await rib.boundingBox();
+  const rail = await tv.locator('.action-rail').boundingBox();
+  expect(r, 'ribbon has a box').toBeTruthy();
+  expect(rail, 'action rail has a box').toBeTruthy();
+  expect(r.height, 'ribbon height at 390x844').toBeGreaterThanOrEqual(24);
+  expect(r.width).toBeGreaterThan(40);
+  const names = await rib.innerText();
+  expect(names).toMatch(/Grandma|Rose|Joe|Tinsel|chip|\d/i);
+  const ribBottom = r.y + r.height, railTop = rail.y;
+  expect(ribBottom, 'ribbon must not overlap the action rail').toBeLessThanOrEqual(railTop + 1);
+  await tv.screenshot({ path: path.join(SCREENS_122, 'tv-ribbon-phone-portrait-390x844.png') });
 });

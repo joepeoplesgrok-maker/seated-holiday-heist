@@ -907,7 +907,7 @@
     var rib = (v.settings && v.settings.ribbon) || 'top';
     var title = (v.phase === 'lobby' || v.phase === 'welcome') ? GAME_TITLE : meta.title;
     var framed = slideshowOn(v) && slideSources(v).length;
-    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl has-rail' : '') + (slideshowOn(v) ? ' has-slides' : '') + (framed ? ' has-photo-frame' : '') + (rib !== 'off' ? ' has-ribbon' : '') + '">';
+    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl has-rail' : '') + (slideshowOn(v) ? ' has-slides' : '') + (framed ? ' has-photo-frame' : '') + (rib !== 'off' ? ' has-ribbon' : '') + (rib === 'bottom' ? ' has-ribbon-bottom' : '') + '">';
     h += slideshowHTML(v);
     if (v.settings.scenes !== false) h += sceneHTML(sceneFor(v));
     h += '<div class="garland">' + lightsSVG(24) + '</div>';
@@ -1052,6 +1052,15 @@
     h += '<div class="row end">' + (step > 1 ? '<button data-ui="wizardStep" data-step="' + (step - 1) + '">← Back</button>' : '') +
       (step < 5 ? '<button data-ui="wizardStep" data-step="' + (step + 1) + '" class="gold" id="wizNext">Next →</button>' : '') + '</div></div></div>';
     return h;
+  }
+  function mountCheatSheet(s) {
+    var prev = document.getElementById('cheatSheet');
+    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+    if (IS_TV || IS_REMOTE) return;
+    var box = document.createElement('div');
+    box.innerHTML = cheatSheetHTML(s);
+    var el = box.firstElementChild;
+    if (el) document.body.appendChild(el);
   }
   function cheatSheetHTML(s) {
     var ros = E.runOfShow(s);
@@ -1426,7 +1435,7 @@
       Array.prototype.forEach.call(main.querySelectorAll('*'), function (e) { var r = e.getBoundingClientRect(); if (r.width && r.height && r.bottom > max) max = r.bottom; });
       return max - mr.bottom;
     }
-    for (var z = 1, n = 0; n < 8 && over() > 1; n++) { z = Math.max(0.72, z - 0.04); kid.style.zoom = String(z); if (z <= 0.72) break; }
+    for (var z = 1, n = 0; n < 12 && over() > 1; n++) { z = Math.max(0.6, z - 0.04); kid.style.zoom = String(z); if (z <= 0.6) break; }
     if (kid.style.zoom) layoutSeats(root);
   }
   window.addEventListener('resize', function () { ['tvWrap', 'presentStage', 'tvPreview'].forEach(function (id) { var el = document.getElementById(id); if (el) fitTV(el); }); });
@@ -1990,10 +1999,10 @@
     }
     if (ui.rulesOpen) h += rulesModal(s);
     if (ui.wizard) h += wizardHTML(s);
-    h += cheatSheetHTML(s);
     if (!ui.present && chipPromptOpen(s)) h += chipPromptHTML(store.publicView(), 'host');
     h += '<div id="hostToast" class="host-toast"></div>';
     $app.innerHTML = h;
+    mountCheatSheet(s);
     document.body.classList.toggle('dock-hidden', !!(ui.present && ui.dockHidden));
     setDockH(null);
     refreshPreview();
