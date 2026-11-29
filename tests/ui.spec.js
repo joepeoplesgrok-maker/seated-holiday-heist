@@ -2,8 +2,10 @@
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const fs = require('fs');
-const SCREENS_ROOT = path.resolve(__dirname, '../../screens');
-// v1.1.4: archived release folders (v1_0_1/ … v1_1_3/) stay untouched — this release's shots go to v1_1_4/
+// v1.3.0: archived release folders (v1_0_1/ … v1_2_2/) are NEVER written by the suite any more.
+// The legacy regression shots land under screens/v1_3_0/suite/…; the curated v1.3.0 shots go to SCREENS_130.
+const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_3_0');
+const SCREENS_ROOT = path.join(SCREENS_130, 'suite');
 const SCREENS = path.join(SCREENS_ROOT, 'v1_1_4', 'regression');
 fs.mkdirSync(SCREENS, { recursive: true });
 const SCREENS_111 = path.join(SCREENS_ROOT, 'v1_1_4', 'integrated');
@@ -476,12 +478,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-2-2) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-3-0) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-2-2'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-2-2')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-3-0'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-3-0')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -2083,7 +2085,7 @@ test('v1.2.0 lobby music toggle, volume, user file, and fade when leaving the lo
   void before;
 });
 
-test('v1.2.0 phone remote is same-device only and documents the limitation', async ({ context }) => {
+test('v1.2.0 Clicker is same-device only and documents the limitation', async ({ context }) => {
   const tv = await soloTV(context);
   await soloSetup(tv);
   const remote = await context.newPage();
@@ -2099,8 +2101,9 @@ test('v1.2.0 phone remote is same-device only and documents the limitation', asy
 
 const SCREENS_122 = path.join(SCREENS_ROOT, 'v1_2_2');
 fs.mkdirSync(SCREENS_122, { recursive: true });
+fs.mkdirSync(SCREENS_130, { recursive: true });
 
-test('v1.2.2 GM cheat sheet prints only the needed white pages (no Host pagination)', async ({ context }, testInfo) => {
+test('v1.2.2/v1.3.0 GM cheat sheet prints only the needed white pages (no Host pagination): page 1 reference, page 2 host script', async ({ context }, testInfo) => {
   const host = await openHost(context);
   await setupSample(host);
   await expect(host.locator('#cheatSheet')).toHaveCount(1);
@@ -2110,20 +2113,29 @@ test('v1.2.2 GM cheat sheet prints only the needed white pages (no Host paginati
   });
   expect(parent).toBe('BODY');
   await host.emulateMedia({ media: 'print' });
-  const pdfPath = path.join(SCREENS_122, 'gm-cheatsheet.pdf');
+  const pdfPath = path.join(SCREENS_130, 'gm-cheatsheet.pdf');
   await host.pdf({ path: pdfPath, printBackground: true, format: 'letter', preferCSSPageSize: true });
   const { execFileSync } = require('child_process');
   const info = execFileSync('pdfinfo', [pdfPath], { encoding: 'utf8' });
   const m = info.match(/Pages:\s*(\d+)/);
   const pages = m ? Number(m[1]) : -1;
-  expect(pages, 'PDF page count from pdfinfo:\n' + info).toBe(1);
-  const ppmDir = path.join(SCREENS_122, 'pdf');
+  expect(pages, 'PDF page count from pdfinfo:\n' + info).toBe(2);
+  const txt = (n) => execFileSync('pdftotext', ['-layout', '-f', String(n), '-l', String(n), pdfPath, '-'], { encoding: 'utf8' });
+  const flat = (x) => x.replace(/\s+/g, ' '); const p1 = flat(txt(1)), p2 = flat(txt(2));
+  expect(p1).toMatch(/Rules numbers/); expect(p1).toMatch(/Length at a glance/); expect(p1).toMatch(/Gift \/ auction order/);
+  expect(p1).toMatch(/Dice ending/); expect(p1).toMatch(/Trivia Bonus Pot/); expect(p1).toMatch(/not measured/);
+  expect(p1).toMatch(/Wrong mark\? Back \/ Undo/); expect(p1).toMatch(/Alternate: award the pot to the last player holding chips/);
+  expect(p2).toMatch(/Host script/); expect(p2).toMatch(/Say:/); expect(p2).toMatch(/Next →/);
+  expect(p2).toMatch(/Last Call/); expect(p2).toMatch(/Recap/);
+  expect(p1 + p2).not.toMatch(/double your wager/i);
+  const ppmDir = path.join(SCREENS_130, 'pdf');
   fs.mkdirSync(ppmDir, { recursive: true });
-  execFileSync('pdftoppm', ['-png', '-r', '120', '-f', '1', '-l', '1', pdfPath, path.join(ppmDir, 'gm-cheatsheet')]);
-  const png = path.join(ppmDir, 'gm-cheatsheet-1.png');
-  expect(fs.existsSync(png)).toBe(true);
-  // also copy to the screens root for easy viewing
-  fs.copyFileSync(png, path.join(SCREENS_122, 'gm-cheatsheet-page1.png'));
+  execFileSync('pdftoppm', ['-png', '-r', '120', pdfPath, path.join(ppmDir, 'gm-cheatsheet')]);
+  for (const n of [1, 2]) {
+    const png = path.join(ppmDir, 'gm-cheatsheet-' + n + '.png');
+    expect(fs.existsSync(png)).toBe(true);
+    fs.copyFileSync(png, path.join(SCREENS_130, 'gm-cheatsheet-page' + n + '.png'));
+  }
   await host.emulateMedia({ media: 'screen' });
 });
 
@@ -2147,4 +2159,331 @@ test('v1.2.2 TV ribbon stays readable at portrait phone 390x844 and does not ove
   const ribBottom = r.y + r.height, railTop = rail.y;
   expect(ribBottom, 'ribbon must not overlap the action rail').toBeLessThanOrEqual(railTop + 1);
   await tv.screenshot({ path: path.join(SCREENS_122, 'tv-ribbon-phone-portrait-390x844.png') });
+});
+
+// ============================== v1.3.0 UX pass ==============================
+const obj130 = (tv) => tv.locator('#tvWrap [data-objective]');
+const objText = async (tv) => (await obj130(tv).locator('.ob-t').innerText()).replace(/\s+/g, ' ').trim();
+
+test('v1.3.0 one large "what to do now" objective line on the TV in every phase: plain words, readable size, no spoilers, no overflow', async ({ context }) => {
+  const tv = await soloTV(context);
+  await expect(obj130(tv)).toBeVisible();
+  expect(await objText(tv)).toMatch(/Find a seat/i);
+  await soloSetup(tv);
+  const seen = {};
+  expect(await objText(tv)).toMatch(/\S/);
+  for (const ph of ['lcr', 'trivia', 'price', 'truths', 'auction', 'swap', 'lastcall', 'recap']) {
+    await goPhase(tv, ph);
+    await expect(obj130(tv)).toBeVisible();
+    const txt = await objText(tv); seen[ph] = txt;
+    expect(txt.length, ph + ' has an objective').toBeGreaterThan(8);
+    const fs_ = await obj130(tv).locator('.ob-t').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+    expect(fs_, ph + ' objective is large (≥ 24px at 1280×720)').toBeGreaterThanOrEqual(24);
+    await noOverflow(tv, 'objective ' + ph);
+  }
+  expect(seen.lcr).toMatch(/roll/i);
+  expect(seen.swap).toMatch(/\S/);
+  // trivia stages: wager → question → answer, each line differs; no answer text ever appears before Reveal
+  await goPhase(tv, 'trivia');
+  await dispatch(tv, 'triviaNext');
+  const wagerLine = await objText(tv); expect(wagerLine).toMatch(/wager/i);
+  await dispatch(tv, 'triviaShowQuestion');
+  const qLine = await objText(tv); expect(qLine).not.toBe(wagerLine);
+  const st = await state(tv); const item = D.TRIVIA.find((x) => x.id === st.trivia.currentId);
+  expect(qLine.toLowerCase()).not.toContain(String(item.a).toLowerCase());
+  await tv.screenshot({ path: path.join(SCREENS_130, 'tv-trivia-objective-1280x720.png') });
+  await dispatch(tv, 'triviaReveal');
+  expect(await objText(tv)).not.toBe(qLine);
+  await goPhase(tv, 'lcr');
+  await tv.screenshot({ path: path.join(SCREENS_130, 'tv-dice-your-turn-1280x720.png') });
+});
+
+test('v1.3.0 objective line fits a 1920×1080 TV and a portrait phone (one line, nothing overlapping the rail)', async ({ context }) => {
+  const big = await soloTV(context, { width: 1920, height: 1080 });
+  await soloSetup(big);
+  for (const ph of ['trivia', 'lcr', 'swap']) { await goPhase(big, ph); await noOverflow(big, 'obj 1920 ' + ph); }
+  await big.screenshot({ path: path.join(SCREENS_130, 'tv-swap-bubble-1920x1080.png') });
+  await big.close();
+  const ph = await soloTV(context, { width: 390, height: 844 });
+  await soloSetup(ph);
+  await goPhase(ph, 'trivia');
+  await expect(obj130(ph)).toBeVisible();
+  const r = await obj130(ph).boundingBox(); const rail = await ph.locator('.action-rail').boundingBox();
+  expect(r.height).toBeGreaterThan(10);
+  const stg = await ph.locator('#tvWrap .tv-stage').boundingBox();
+  expect(r.x).toBeGreaterThanOrEqual(stg.x - 1); expect(r.x + r.width).toBeLessThanOrEqual(stg.x + stg.width + 1);
+  expect(r.y + r.height).toBeLessThanOrEqual(rail.y + 1);
+  await noOverflow(ph, 'objective phone');
+  await ph.screenshot({ path: path.join(SCREENS_130, 'tv-phone-portrait-objective-390x844.png') });
+});
+
+test('v1.3.0 Clicker is named honestly: this computer only, plain-English note, Open-TV button, HDMI line, Say line', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  const remote = await context.newPage(); watch(remote, 'clicker');
+  await remote.setViewportSize({ width: 390, height: 844 });
+  await remote.goto('/?view=remote&nosw=1');
+  await expect(remote.locator('#remoteApp')).toBeVisible();
+  await expect(remote.locator('.remote-head')).toContainText(/Clicker on this computer/i);
+  const note = (await remote.locator('#remoteNote').innerText()).replace(/\s+/g, ' ');
+  expect(note).toMatch(/another tab or window of the same browser on the same computer/i);
+  expect(note).toMatch(/will not control the game from a different phone/i);
+  await expect(remote.locator('#remoteHow')).toContainText(/HDMI/); await expect(remote.locator('#remoteHow')).toContainText(/Extend/); await expect(remote.locator('#remoteHow')).toContainText(/F11/);
+  await expect(remote.locator('#remoteSay')).toContainText(/Say:/);
+  await expect(remote.locator('#remoteSay')).toContainText(/Back \/ Undo/);
+  await expect(remote.locator('#rmOpenTV')).toBeVisible();
+  expect(await remote.title()).toMatch(/Clicker/);
+  expect((await remote.locator('body').innerText())).not.toMatch(/phone remote|from your phone/i);
+  await remote.screenshot({ path: path.join(SCREENS_130, 'clicker-this-computer-390x844.png') });
+  const popup = context.waitForEvent('page');
+  await remote.locator('#rmOpenTV').click();
+  const tvWin = await popup; watch(tvWin, 'tv-popup');
+  await tvWin.waitForLoadState();
+  expect(tvWin.url()).toMatch(/view=tv/);
+});
+
+test('v1.3.0 Host header has a "Clicker (this computer)" button, not a phone remote', async ({ context }) => {
+  const host = await openHost(context);
+  await expect(host.locator('#clickerBtn')).toContainText(/Clicker \(this computer\)/);
+  await expect(host.locator('#clickerBtn')).toHaveAttribute('title', /will not work from a different phone/i);
+  expect(await host.locator('.host-head').innerText()).not.toMatch(/phone remote/i);
+});
+
+test('v1.3.0 Holiday Dice: huge "now rolling" name, "Up next", and a pass-the-dice beat after the last roll', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv); await goPhase(tv, 'lcr');
+  const turn = tv.locator('#tvWrap [data-your-turn]');
+  await expect(turn).toBeVisible();
+  const first = await turn.locator('b').first().innerText();
+  const fsz = await turn.locator('b').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  expect(fsz, 'roller name is big (≥ 40px at 1280×720)').toBeGreaterThanOrEqual(40);
+  await expect(tv.locator('#tvWrap [data-roll-next]')).toContainText(/Up next:/);
+  const s0 = await state(tv);
+  const nextName = s0.players[1].name;
+  await expect(tv.locator('#tvWrap [data-roll-next]')).toContainText(nextName);
+  expect((await tv.locator('#tvWrap [data-roll-next]').innerText())).not.toContain(first);
+  for (let i = 0; i < 3; i++) await tv.locator('#dkNextRoll, #dkNext').filter({ visible: true }).first().click();
+  await expect(tv.locator('#tvWrap [data-pass-beat]')).toBeVisible();
+  await expect(tv.locator('#tvWrap [data-pass-beat]')).toContainText(/Pass the dice to/);
+  await tv.screenshot({ path: path.join(SCREENS_130, 'tv-dice-pass-beat-1280x720.png') });
+  await expect(tv.locator('#tvWrap [data-pass-beat]')).toHaveCount(0, { timeout: 6000 });
+  await noOverflow(tv, 'dice beat');
+});
+
+test('v1.3.0 shorter Holiday Dice (1/2/3 rolls each) from ⚙ Pace, reflected on the rules card, footer and Next', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv); await goPhase(tv, 'lcr');
+  await expect(tv.locator('#tvWrap .tv-foot .tip')).toContainText(/3 rolls each/);
+  await openGear(tv);
+  await expect(tv.locator('#gearPace')).toBeVisible();
+  await tv.locator('#dkDice1').click();
+  await expect.poll(async () => (await state(tv)).settings.diceRolls).toBe(1);
+  await closePop(tv);
+  await expect(tv.locator('#tvWrap .tv-foot .tip')).toContainText(/1 roll each/);
+  await expect(tv.locator('#tvWrap .tv-foot .tip')).toContainText(/Trivia Bonus Pot/);
+  await expect(tv.locator('#tvWrap .roll-line')).toContainText(/1 of 1/);
+  const first = (await state(tv)).lcr.rollerId;
+  await tv.locator('#dkNext').click(); // with 1 roll each, the first Next passes the dice
+  await expect.poll(async () => (await state(tv)).lcr.rollerId).not.toBe(first);
+  await dispatch(tv, 'showRules', 'lcr');
+  await expect(tv.locator('[data-overlay="rules"] .rc-list')).toContainText(/1 roll\b/);
+  await dispatch(tv, 'setOverlay', null);
+  await openGear(tv); await tv.locator('#dkDice3').click(); await closePop(tv);
+  expect((await state(tv)).settings.diceRolls).toBe(3);
+  await expect(tv.locator('#tvWrap .tv-foot .tip')).toContainText(/3 rolls each/);
+});
+
+test('v1.3.0 one leftover-pot rule everywhere: footer, Rules Card, chip modal and cheat sheet agree (Trivia Bonus Pot, alternate named)', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv); await goPhase(tv, 'lcr');
+  await expect(tv.locator('#tvWrap .tv-foot .tip')).toContainText(/pour it into the Trivia Bonus Pot/);
+  expect(await tv.locator('#tvWrap .tv-foot .tip').innerText()).not.toMatch(/last (one|player) holding/i);
+  await dispatch(tv, 'showRules', 'lcr');
+  const rc = (await tv.locator('[data-overlay="rules"] .rules-card').innerText()).replace(/\s+/g, ' ');
+  expect(rc).toMatch(/Trivia Bonus Pot/); expect(rc).toMatch(/Alternate/i); expect(rc).toMatch(/last player holding chips/i);
+  expect(rc.indexOf('Trivia Bonus Pot')).toBeLessThan(rc.search(/Alternate/i));
+  await dispatch(tv, 'setOverlay', null);
+  await dispatch(tv, 'lcrAddPot', 3);
+  await finishDice(tv);
+  await expect(tv.locator('[data-cp-rec]')).toContainText(/Trivia Bonus Pot/);
+  await expect(tv.locator('#chipPotBonus')).toHaveClass(/gold/);
+  await expect(tv.locator('#chipAwardPot')).not.toHaveClass(/gold/);
+  const exp = Number(await tv.locator('[data-chip-expected]').innerText());
+  const s = await state(tv);
+  const sum = s.players.reduce((a, p) => a + p.chips, 0);
+  expect(exp).toBeGreaterThan(0);
+  expect(exp).toBeLessThanOrEqual(sum + 0);
+  // edit one row so the total is off → the sum turns red, the edited row is flagged
+  await tv.locator('#chipIn-' + s.players[0].id).fill('17');
+  await expect(tv.locator('.cp-sum.off')).toBeVisible();
+  await expect(tv.locator('.cp-row.warn').first()).toBeVisible();
+  await tv.screenshot({ path: path.join(SCREENS_130, 'tv-chip-modal-recommended-1280x720.png') });
+});
+
+test('v1.3.0 scoring: team cards say WIN +N / MISS −N, then Next flashes a big +N/−N burst that never blocks clicks and clears', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv); await goPhase(tv, 'trivia');
+  await dispatch(tv, 'triviaNext'); await dispatch(tv, 'triviaShowQuestion'); await dispatch(tv, 'triviaReveal');
+  const ts = (await state(tv)).teams;
+  await dispatch(tv, 'setWager', ts[0].id, 3); await dispatch(tv, 'setWager', ts[1].id, 2);
+  await dispatch(tv, 'triviaMark', ts[0].id, true); await dispatch(tv, 'triviaMark', ts[1].id, false);
+  for (const x of ts.slice(2)) await dispatch(tv, 'triviaMark', x.id, true);
+  const res = await tv.locator('.ts-res').allInnerTexts();
+  expect(res.join(' | ')).toMatch(/WIN \+3/); expect(res.join(' | ')).toMatch(/MISS −2/);
+  expect(res.join(' ')).not.toMatch(/double/i);
+  const c0 = (await state(tv)).players.map((p) => p.chips).reduce((a, b) => a + b, 0);
+  await tv.locator('#dkNext').click(); // Score & Continue
+  const burst = tv.locator('#tvWrap [data-score-burst]');
+  await expect(burst).toBeVisible();
+  const nums = await burst.locator('.sb-n').allInnerTexts();
+  expect(nums.join(' ')).toMatch(/\+3/); expect(nums.join(' ')).toMatch(/[−-]2/);
+  expect(await burst.evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
+  const fz = await burst.locator('.sb-n').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  expect(fz, 'burst numbers are big').toBeGreaterThanOrEqual(36);
+  await tv.screenshot({ path: path.join(SCREENS_130, 'tv-score-burst-1280x720.png') });
+  expect(c0).toBeGreaterThan(0);
+  await expect(burst).toHaveCount(0, { timeout: 6000 });
+  await noOverflow(tv, 'after burst');
+});
+
+test('v1.3.0 Last Call bubble: players one or two chips short are named on the TV in Swap and Last Call; not shown elsewhere', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv);
+  await tv.evaluate(() => {
+    const s = window.__heist.store.getState();
+    s.gifts.forEach((g, i) => { if (i < s.players.length) { g.status = 'owned'; g.ownerId = s.players[i].id; } });
+    s.players.forEach((p, i) => { p.chips = [5, 4, 6, 3, 9, 5, 0, 0, 0, 0, 0, 0][i] || 0; });
+  });
+  await goPhase(tv, 'swap');
+  const b = tv.locator('#tvWrap [data-bubble]');
+  await expect(b).toBeVisible();
+  const txt = (await b.innerText()).replace(/\s+/g, ' ');
+  expect(txt).toMatch(/On the bubble/i); expect(txt).toMatch(/Last Call needs 6\+/i);
+  expect(txt).toMatch(/one chip short/i); expect(txt).toMatch(/two chips short/i);
+  const s = await state(tv);
+  expect(txt).toContain(s.players[0].name); expect(txt).not.toContain(s.players[2].name);
+  expect(await objText(tv)).toMatch(/steal|shield|pass/i);
+  await noOverflow(tv, 'bubble swap');
+  await tv.screenshot({ path: path.join(SCREENS_130, 'tv-swap-bubble-1280x720.png') });
+  await goPhase(tv, 'lastcall');
+  await expect(tv.locator('#tvWrap [data-bubble]')).toBeVisible();
+  await goPhase(tv, 'trivia');
+  await expect(tv.locator('#tvWrap [data-bubble]')).toHaveCount(0);
+});
+
+test('v1.3.0 Run-of-Show wizard: word step labels, "do this before people sit down" lead, last-year roster, mix warning, photos + script on Print', async ({ context }) => {
+  const host = await openHost(context);
+  const openWiz = async () => { await host.getByRole('tab', { name: 'Lobby' }).click(); await host.locator('#hostWizard').click(); await expect(host.locator('.wizard-modal')).toBeVisible(); };
+  await openWiz();
+  await expect(host.locator('[data-wiz-lead]')).toContainText(/Do this before people sit down/i);
+  const tabs = (await host.locator('.wiz-tabs button').allInnerTexts()).join(' | ');
+  for (const w of ['Players', 'Gifts', 'Teams', 'Order', 'Print']) expect(tabs).toContain(w);
+  await host.screenshot({ path: path.join(SCREENS_130, 'host-wizard-word-steps-1440x900.png') });
+  await host.locator('#wizardX').click();
+  await setupSample(host);
+  // the roster is remembered at the Recap and offered next year (only when the list is empty)
+  await host.getByRole('tab', { name: /Recap/ }).click();
+  await expect.poll(() => host.evaluate(() => { try { return JSON.parse(localStorage.getItem('holiday_heist_last_roster')).n; } catch (e) { return 0; } })).toBe(12);
+  await host.evaluate(() => { localStorage.removeItem('holiday_heist_v1'); });
+  await host.reload();
+  await expect(host.locator('.host-head')).toBeVisible();
+  await openWiz();
+  await expect(host.locator('#wizLastRoster')).toContainText(/last year's roster \(12 people\)/i);
+  await host.locator('#wizLastRoster').click();
+  await expect.poll(async () => (await state(host)).players.length).toBe(12);
+  await expect(host.locator('#wizLastRoster')).toHaveCount(0);
+  // step 3: when every player has the same generation, the red warning appears
+  await host.locator('#wizardX').click();
+  await host.evaluate(() => { const E = window.HeistEngine; window.__heist.store.getState().players.forEach((p) => window.__heist.store.dispatch('setPlayerGen', p.id, 'Adult')); window.__heist.store.dispatch('autoTeams', 4); });
+  await openWiz();
+  await host.locator('#wizNext').click(); await host.locator('#wizNext').click();
+  await expect(host.locator('#wizMixWarn')).toBeVisible();
+  await expect(host.locator('#wizMixWarn')).toContainText(/one generation/i);
+  await host.screenshot({ path: path.join(SCREENS_130, 'host-wizard-mix-warning-1440x900.png') });
+  await host.locator('#wizNext').click(); await host.locator('#wizNext').click();
+  await expect(host.locator('#wizPrint')).toBeVisible();
+  await expect(host.locator('#wizPhotoFolderInput')).toHaveCount(1);
+  await expect(host.locator('.wizard-modal')).toContainText(/script/i);
+});
+
+test('v1.3.0 Host console shows a "Say this" coach line with the next press, Undo line, and it follows the phase', async ({ context }) => {
+  const host = await openHost(context);
+  await setupSample(host);
+  const coach = host.locator('#hostCoach');
+  await expect(coach).toBeVisible();
+  await expect(coach).toContainText(/Say this/i);
+  await expect(coach).toContainText(/Back \/ Undo/);
+  const a = (await coach.innerText()).replace(/\s+/g, ' ');
+  await expect(host.locator('#hcNext')).toContainText(/\S/);
+  await dispatch(host, 'setPhase', 'swap');
+  await expect.poll(async () => (await coach.innerText()).replace(/\s+/g, ' ')).not.toBe(a);
+  await expect(coach).toContainText(/Steal|Shield|Pass/i);
+  await host.screenshot({ path: path.join(SCREENS_130, 'host-say-this-coach-1440x900.png') });
+  const ph = await openHost(context, { size: { width: 393, height: 852 }, fresh: false });
+  await expect(ph.locator('#hostCoach')).toBeVisible();
+  await ph.screenshot({ path: path.join(SCREENS_130, 'host-phone-portrait-393x852.png'), fullPage: false });
+});
+
+test('v1.3.0 ⚙ Pace & display: bid raise suggestion, large TV type, chime toggle, and Re-count chips in any phase', async ({ context }) => {
+  const tv = await soloTV(context);
+  await soloSetup(tv); await goPhase(tv, 'auction');
+  await dispatch(tv, 'auctionNext');
+  await openGear(tv);
+  await tv.locator('#dkStep5').click();
+  await expect.poll(async () => (await state(tv)).settings.bidStep).toBe(5);
+  await closePop(tv);
+  await expect(tv.locator('#tvWrap .bid-step')).toContainText(/Raise by \+5/);
+  await expect(tv.locator('#dkBid5')).toHaveClass(/\bon\b/);
+  await expect(tv.locator('#tvWrap [data-tnum]').first()).toBeVisible();
+  // Large TV type
+  await openGear(tv); await tv.locator('#dkLargeType').click(); await closePop(tv);
+  await expect(tv.locator('#tvWrap .tv-stage')).toHaveClass(/tv-large/);
+  for (const ph of ['trivia', 'lcr', 'swap']) { await goPhase(tv, ph); await noOverflow(tv, 'large ' + ph); }
+  await openGear(tv); await tv.locator('#dkLargeType').click(); await closePop(tv);
+  await expect(tv.locator('#tvWrap .tv-stage')).not.toHaveClass(/tv-large/);
+  // Re-count chips outside the dice phase
+  await goPhase(tv, 'trivia');
+  await openGear(tv); await tv.locator('#dkRecount').click();
+  const ov = tv.locator('[data-overlay="chips"]');
+  await expect(ov).toBeVisible();
+  await expect(ov).toContainText(/Re-count Chips/);
+  await expect(tv.locator('#chipSaveStay')).toBeVisible();
+  await expect(tv.locator('#chipPotBonus')).toHaveCount(0);
+  const pid = (await state(tv)).players[0].id;
+  const inp = ov.locator('.cp-row').first().locator('input').first();
+  await inp.fill('9'); await inp.dispatchEvent('input');
+  await tv.locator('#chipSaveStay').click();
+  await expect.poll(async () => (await state(tv)).players[0].chips).toBe(9);
+  expect((await state(tv)).phase).toBe('trivia');
+  await expect(ov).toHaveCount(0);
+  expect(pid).toBeTruthy();
+});
+
+test("v1.3.0 TIME'S UP plays a buzzer plus a friendly chime (can be turned off in ⚙)", async ({ context }) => {
+  const tv = await soloTV(context);
+  await expireTimer(tv);
+  const log = await tv.evaluate(() => window.__heist.SFX.log.slice());
+  expect(log.join(',')).toMatch(/timesUp\+chime|chime/);
+  await tv.locator('#tvWrap [data-timesup] button, #tvWrap [data-timesup]').first().click({ trial: true }).catch(() => {});
+  await dispatch(tv, 'timerReset');
+  await openGear(tv); await tv.locator('#dkChime').click(); await closePop(tv);
+  expect((await state(tv)).settings.timesUpChime).toBe(false);
+  await tv.evaluate(() => { window.__heist.SFX.log.length = 0; });
+  await expireTimer(tv);
+  const log2 = await tv.evaluate(() => window.__heist.SFX.log.slice());
+  expect(log2.join(',')).toMatch(/timesUp/); expect(log2.join(',')).not.toMatch(/chime/);
+});
+
+test('v1.3.0 prefers-reduced-motion: no snowfall, no garland glow animation, fades only', async ({ context, browser }) => {
+  const ctx2 = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1280, height: 720 } });
+  const calm = await ctx2.newPage(); watch(calm, 'reduced');
+  await calm.goto('/?view=tv&nosw=1'); await calm.evaluate(() => localStorage.clear()); await calm.reload();
+  await expect(calm.locator('#tvWrap .tv-corner')).toBeVisible();
+  expect(await calm.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
+  await expect(calm.locator('.snow, #tvWrap .snow')).toHaveCount(0);
+  const anim = await calm.evaluate(() => { const e = document.querySelector('.tv-stage'); return getComputedStyle(e).animationName; });
+  expect(anim === 'none' || anim === '').toBe(true);
+  await ctx2.close();
+  const normal = await soloTV(context);
+  expect(await normal.locator('.snow, #tvWrap .snow').count()).toBeGreaterThan(0);
 });

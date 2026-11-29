@@ -1046,20 +1046,21 @@ button.ts {
 
 
 /* ===================== v1.3.0 UX pass ===================== */
-/* objective line: the one job for the room, readable from the couch */
-.tv-stage.has-obj { grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "head" "obj" "main" "foot"; }
-.tv-stage.has-obj.has-ribbon { grid-template-rows: auto auto auto minmax(0, 1fr) auto; grid-template-areas: "head" "obj" "ribbon" "main" "foot"; }
-.tv-stage.has-obj.has-ribbon-bottom { grid-template-rows: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "head" "obj" "main" "ribbon" "foot"; }
-.tv-objective { grid-area: obj; z-index: 4; display: flex; align-items: baseline; gap: 1.6cqw; min-width: 0; overflow: hidden; margin: -.6cqw 0 .5cqw; padding: .55cqw 1.6cqw .6cqw; border-radius: 1.2cqw; border-left: .6cqw solid var(--gold); background: rgba(6, 19, 13, .62); }
-.tv-objective .ob-k { flex: 0 1 auto; max-width: 38%; font: 800 1.2cqw/1 var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tv-objective .ob-t { flex: 1 1 auto; min-width: 0; font: 800 2.7cqw/1.1 var(--sans); color: var(--cream); letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 .2cqw .8cqw rgba(0,0,0,.6); }
-.tv-stage.tv-large .tv-objective .ob-t { font-size: 3.2cqw; }
-.tv-stage.tv-large .tv-objective .ob-k { font-size: 1.5cqw; }
+/* objective line: the one job for the room, readable from the couch. It sits in the header grid beside the timer ring,
+   so the ring (which already sets the header height) is shared and the line costs almost no stage height. */
+.tv-head.has-obj { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand corner ring" "obj obj ring"; column-gap: 2cqw; row-gap: 0; align-items: center; }
+.tv-head.has-obj > .tv-brand { grid-area: brand; }
+.tv-head.has-obj > .tv-corner { grid-area: corner; }
+.tv-head.has-obj > .tv-timer { grid-area: ring; }
+.tv-objective { grid-area: obj; align-self: start; display: block; min-width: 0; margin: -.3cqw 0 0; padding: .1cqw 0 .1cqw 1.2cqw; border-left: .5cqw solid var(--gold); }
+.tv-objective .ob-k { display: block; font: 800 1.1cqw/1 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-objective .ob-t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: .3cqw; font: 800 2.5cqw/1.08 var(--sans); color: var(--cream); letter-spacing: .005em; text-shadow: 0 .2cqw .8cqw rgba(0,0,0,.6); }
+.tv-stage.tv-large .tv-objective .ob-t { font-size: 3cqw; }
+.tv-stage.tv-large .tv-objective .ob-k { font-size: 1.3cqw; }
 .tv-stage.tv-large .tv-foot .tip { font-size: 1.7cqw; }
 .tv-stage.tv-large .chip-ribbon li { font-size: max(13px, 1.6cqw); }
 .tv-stage.tv-large .ts-name { font-size: 2.1cqw; } .tv-stage.tv-large .ts-res { font-size: 1.8cqw; } .tv-stage.tv-large .ts-wager { font-size: 1.6cqw; }
 .tv-stage.tv-large .q-text { font-size: 3.4cqw; }
-.tv-stage.has-obj .tv-head { min-height: 8.6cqw; }
 .tv-foot .tip { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 
 /* Holiday Dice: huge "your turn" + pass beat */
@@ -1116,8 +1117,8 @@ button.ts {
   #cheatSheet .cs-script { break-before: page; page-break-before: always; }
   #cheatSheet .cs-steps { width: 100%; border-collapse: collapse; }
   #cheatSheet .cs-steps tr { break-inside: avoid; page-break-inside: avoid; }
-  #cheatSheet .cs-steps th { width: 22%; text-align: left; vertical-align: top; font-size: 10pt; padding: 4pt 8pt 4pt 0; border-top: .5pt solid #bbb; color: #111; }
-  #cheatSheet .cs-steps td { font-size: 10pt; line-height: 1.3; padding: 4pt 0; border-top: .5pt solid #bbb; color: #111; }
+  #cheatSheet .cs-steps th { width: 18%; text-align: left; vertical-align: top; font-size: 9.2pt; padding: 2.6pt 8pt 2.6pt 0; border-top: .5pt solid #bbb; color: #111; }
+  #cheatSheet .cs-steps td { font-size: 9.2pt; line-height: 1.25; padding: 2.6pt 0; border-top: .5pt solid #bbb; color: #111; }
   #cheatSheet .cs-next { font-weight: 700; color: #7a1020; }
   #cheatSheet ul.len { margin-bottom: 4pt; }
 }
@@ -1132,13 +1133,14 @@ button.ts {
 }
 
 @media (max-width: 500px) {
-  .tv-objective { margin: -.4cqw 0 .3cqw; padding: .3cqw 1.2cqw .4cqw; }
+  .tv-objective { margin-top: 0; padding-left: .8cqw; }
   .tv-objective .ob-k { display: none; }
-  .tv-objective .ob-t { font-size: 3.6cqw; }
-  .tv-stage.has-obj .tv-head { min-height: 8cqw; }
+  .tv-objective .ob-t { font-size: 3.4cqw; -webkit-line-clamp: 1; margin-top: 0; }
+  .tv-stage.has-rail .tv-foot .tip { display: none; }
   .rolling[data-your-turn] b { font-size: 4cqw; }
   .pass-beat { font-size: 4.6cqw; }
   .sb-n { font-size: 8cqw; } .sb-name { font-size: 3.6cqw; }
   .lc-bubble { font-size: 2.4cqw; padding: .4cqw .8cqw; }
   .wl-host { display: none; }
 }
+.tv-head.has-obj .tv-title { font-size: 3.2cqw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

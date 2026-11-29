@@ -993,7 +993,7 @@ test('v1.2.0 Price keypad scoring: closest without going over wins; ties both wi
   const all = E.scorePrice({ a: 50, b: 60 }, 10);
   assert.equal(all.allBust, true); assert.deepEqual(all.winners, []);
   const s = E.createInitialState(); E.loadSample(s); E.setPhase(s, 'price');
-  E.priceNext(s, D);
+  E.priceSelect ? E.priceSelect(s, D, D.PRICE.find(x => x.price >= 5).id) : E.priceNext(s, D); // v1.3.0: fixed item — a random $1 item made the "under" guess $0 (flaky ~6%)
   s.teams.forEach((t, i) => E.setWager(s, t.id, 2));
   const item = E.priceFind(D, s.price.currentId);
   E.priceSetGuess(s, s.teams[0].id, item.price);            // exact
@@ -1257,4 +1257,136 @@ test('v1.2.1 reveal pauses the stage timer for Trivia, Price, and Two Truths', (
   assert.equal(u.timer.running, true);
   E.truthsSetLie(u, 1); E.truthsReveal(u, now + 3);
   assert.equal(u.timer.running, false, 'truths reveal pauses the timer');
+});
+
+/* ======================= v1.3.0 — UX pass ======================= */
+test('v1.3.0 objective line: one plain job per stage, never a spoiler', () => {
+  const s = E.createInitialState(); E.loadSample(s);
+  assert.match(E.objective(s).text, /seat/i);
+  E.setPhase(s, 'lcr');
+  const roller = E.player(s, s.lcr.rollerId);
+  assert.ok(E.objective(s).text.includes(roller.name), 'names the roller');
+  assert.match(E.objective(s).kicker, /Roll 1 of 3/);
+  E.setPhase(s, 'trivia'); E.triviaNext(s, D);
+  const q = E.triviaFind(s, D, s.trivia.currentId);
+  assert.match(E.objective(s).text, /wager \(1–5 chips\)/);
+  assert.match(E.objective(s).kicker, /Question 1 of 6/);
+  E.triviaShowQuestion(s);
+  assert.match(E.objective(s).text, /whiteboard/);
+  assert.ok(!E.objective(s).text.includes(q.a) && !JSON.stringify(E.publicView(s, D).objective).includes(q.a), 'no answer in the objective');
+  E.triviaReveal(s);
+  assert.match(E.objective(s).text, /answer/i);
+  E.setPhase(s, 'price'); E.priceNext(s, D);
+  const it = D.PRICE.find(x => x.id === s.price.currentId);
+  assert.match(E.objective(s).text, /Write a price/);
+  if (it) assert.ok(!E.objective(s).text.includes(String(it.price)));
+  E.setPhase(s, 'truths'); E.truthsStep(s, 1); E.truthsSetLie(s, 1);
+  assert.match(E.objective(s).text, /vote for the lie/);
+  const before = E.objective(s).text; E.truthsSetLie(s, 0);
+  assert.equal(E.objective(s).text, before, 'the lie number does not change (or leak into) the objective');
+  E.setPhase(s, 'auction'); E.auctionNext(s);
+  assert.match(E.objective(s).text, /Bid with your chips/);
+  assert.match(E.objective(s).kicker, /left/);
+  E.setPhase(s, 'recap');
+  assert.match(E.objective(s).text, /Merry Christmas/);
+  assert.equal(E.publicView(s, D).objective.text, E.objective(s).text);
+});
+
+test('v1.3.0 short dice: 1–3 rolls each, default stays 3, label/progress/transition follow it', () => {
+  const s = E.createInitialState(); E.loadSample(s); E.setPhase(s, 'lcr');
+  assert.equal(E.lcrRolls(s), 3); assert.equal(E.publicView(s, D).lcr.rolls, 3);
+  assert.throws(() => E.setDiceRolls(s, 4), /1, 2 or 3/);
+  E.setDiceRolls(s, 1);
+  assert.equal(E.publicView(s, D).settings.diceRolls, 1);
+  assert.equal(E.publicView(s, D).lcr.rolls, 1); assert.equal(E.lcrProgress(s).rolls, 1);
+  assert.equal(E.scriptLabel(s, D), 'Pass the Dice →');
+  const first = s.lcr.rollerId; E.lcrRollStep(s);
+  assert.notEqual(s.lcr.rollerId, first, 'one roll then the dice pass');
+  assert.equal(s.lcr.rollInTurn, 1);
+  E.setDiceRolls(s, 2);
+  assert.equal(E.scriptLabel(s, D), 'Next Roll →'); E.lcrRollStep(s); assert.equal(s.lcr.rollInTurn, 2); assert.equal(E.scriptLabel(s, D), 'Pass the Dice →');
+  E.setDiceRolls(s, 1); assert.equal(s.lcr.rollInTurn, 1, 'clamped when shortened mid-turn');
+  E.startTransition(s, 'lcr'); assert.match(s.tv.transition.line, /1 roll each/);
+  // a whole circle of single rolls finishes after exactly one pass per player
+  const g = E.createInitialState(); E.loadSample(g); E.setPhase(g, 'lcr'); E.setDiceRolls(g, 1);
+  let steps = 0; while (!g.lcr.done && steps < 50) { E.lcrRollStep(g); steps++; }
+  assert.equal(steps, 12); assert.equal(g.lcr.chipPrompt, true);
+});
+
+test('v1.3.0 score burst: one +N/−N row per scored team, cleared by Next, house miss is free', () => {
+  const s = E.createInitialState(); E.loadSample(s); E.setPhase(s, 'trivia');
+  const [t0, t1, t2, t3] = s.teams;
+  t0.memberIds.forEach(id => E.setChips(s, id, 0));
+  E.setWager(s, t1.id, 3); E.setWager(s, t2.id, 2); E.setWager(s, t3.id, 1);
+  const act = (n) => E.scriptNext(s, D, n);
+  act(1000); act(1000); act(1000); // deal, show question, reveal
+  E.triviaMark(s, t0.id, false); E.triviaMark(s, t1.id, true); E.triviaMark(s, t2.id, false); E.triviaMark(s, t3.id, true);
+  act(2000); // apply marks
+  const b = s.tv.burst; assert.ok(b && b.until > 2000);
+  const by = id => b.rows.find(r => r.id === id);
+  assert.equal(by(t0.id).delta, 0); assert.equal(by(t0.id).house, true);
+  assert.equal(by(t1.id).delta, 3); assert.equal(by(t2.id).delta, -2); assert.equal(by(t3.id).delta, 1);
+  assert.equal(E.publicView(s, D).tv.burst.rows.length, 4, 'the TV projection carries the burst');
+  assert.equal(E.scriptLabel(s, D), 'Next →', 'label unchanged by the burst');
+  act(3000); assert.equal(s.tv.burst, null, 'Next clears the burst');
+  // Two Truths scoring bursts too, without touching the Next label logic
+  const u = E.createInitialState(); E.loadSample(u); E.setPhase(u, 'truths'); E.truthsStep(u, 1); E.truthsSetLie(u, 0); E.truthsReveal(u);
+  E.truthsResult(u, true);
+  assert.equal(u.tv.burst.rows.length, 1); assert.ok(u.tv.burst.rows[0].delta > 0);
+  assert.equal(E.scriptLabel(u, D), 'Next Presenter →');
+});
+
+test('v1.3.0 Last Call bubble: players one or two chips short, highest first, only with a gift', () => {
+  const s = E.createInitialState(); E.loadSample(s);
+  s.gifts.forEach((g, i) => { g.status = 'owned'; g.ownerId = s.players[i].id; });
+  const set = (i, n) => { s.players[i].chips = n; };
+  s.players.forEach(p => { p.chips = 0; });
+  set(0, 5); set(1, 4); set(2, 6); set(3, 3); set(4, 9); set(5, 5);
+  const b = E.lastCallBubble(s);
+  assert.deepEqual(b.map(x => x.chips), [5, 5, 4]);
+  assert.deepEqual(b.map(x => x.short), [1, 1, 2]);
+  assert.ok(!b.some(x => x.name === s.players[2].name), '6+ is already in Last Call');
+  s.gifts[0].ownerId = null; s.gifts[0].status = 'wrapped';
+  assert.ok(!E.lastCallBubble(s).some(x => x.id === s.players[0].id), 'no gift, no bubble');
+  E.setPhase(s, 'swap');
+  assert.ok(Array.isArray(E.publicView(s, D).bubble));
+  E.setPhase(s, 'trivia'); assert.equal(E.publicView(s, D).bubble, undefined);
+});
+
+test('v1.3.0 host script: every phase has Say-this + Next, Undo is stated, the pot ending is the recommended one', () => {
+  const keys = E.HOST_SCRIPT.map(b => b.key);
+  for (const ph of E.PHASES) assert.ok(keys.includes(ph), 'script covers ' + ph);
+  for (const b of E.HOST_SCRIPT) for (const st of b.steps) { assert.ok(st.say.length > 20, b.key + ' has a spoken line'); assert.ok(st.next, b.key + ' names the Next press'); }
+  assert.match(E.UNDO_LINE, /Back \/ Undo/);
+  assert.match(E.POT_RULE, /Trivia Bonus Pot/); assert.match(E.POT_ALT, /last player holding chips/);
+  const lcr = E.HOST_SCRIPT.find(b => b.key === 'lcr');
+  assert.ok(lcr.steps[1].say.includes(E.POT_RULE), 'the end-of-dice line says the recommended ending');
+  const s = E.createInitialState(); E.loadSample(s); E.setPhase(s, 'trivia'); E.triviaNext(s, D);
+  assert.match(E.hostCoach(s, D).say, /wager/); assert.equal(E.hostCoach(s, D).next, E.scriptLabel(s, D)); assert.match(E.hostCoach(s, D).undo, /Undo/);
+  E.triviaShowQuestion(s); assert.match(E.hostCoach(s, D).say, /whiteboard/);
+  E.triviaReveal(s); assert.match(E.hostCoach(s, D).say, /win your wager/);
+  const text = JSON.stringify(E.HOST_SCRIPT) + JSON.stringify(E.TRANSITIONS);
+  assert.ok(!/double/i.test(text), 'no "double your wager" language in the script or transition cards');
+});
+
+test('v1.3.0 settings: bid step, large type, time\'s-up chime, auction timer label, recount in any phase', () => {
+  const s = E.createInitialState(); E.loadSample(s);
+  assert.equal(s.settings.bidStep, 1); assert.equal(s.settings.largeType, false); assert.equal(s.settings.timesUpChime, true); assert.equal(s.settings.diceRolls, 3);
+  E.setBidStep(s, 5); assert.equal(E.publicView(s, D).settings.bidStep, 5);
+  assert.throws(() => E.setBidStep(s, 3), /1, 2 or 5/);
+  E.setLargeType(s, true); E.setTimesUpChime(s, false);
+  const v = E.publicView(s, D); assert.equal(v.settings.largeType, true); assert.equal(v.settings.timesUpChime, false);
+  // an old save without the new settings migrates to the defaults
+  const old = JSON.parse(JSON.stringify(E.createInitialState())); delete old.settings.diceRolls; delete old.settings.bidStep; delete old.settings.largeType; delete old.settings.timesUpChime;
+  const store = E.createStore({ storage: memStorage(), decks: D }); store.replace(old);
+  const m = store.getState(); assert.equal(m.settings.diceRolls, 3); assert.equal(m.settings.bidStep, 1); assert.equal(m.settings.timesUpChime, true);
+  // the auction stage timer reads "Bidding"
+  const a = E.createInitialState(); E.loadSample(a); E.setPhase(a, 'auction'); E.auctionNext(a); E.armAutoTimer(a, 'l3', 1000);
+  assert.equal(a.timer.label, 'Bidding');
+  // mid-game re-count: the chip prompt opens in any phase, saves, and does not leak across phases
+  const r = E.createInitialState(); E.loadSample(r); E.setPhase(r, 'trivia'); E.chipPrompt(r, true);
+  assert.equal(E.publicView(r, D).recount, true);
+  E.saveChipTotals(r, { [r.players[0].id]: 9 }, false);
+  assert.equal(r.players[0].chips, 9); assert.equal(E.publicView(r, D).recount, false);
+  E.chipPrompt(r, true); E.setPhase(r, 'price'); assert.equal(r.lcr.chipPrompt, false);
 });

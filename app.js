@@ -641,7 +641,7 @@
 
       if (!s.lcr.done) mid += '<button data-act="lcrRollStep" id="dkNextRoll" hidden>' + esc(lcrStepLabel(s)) + '</button>';
       if (!s.lcr.done) {
-        mid += btn('Skip Player', 'lcrNextRoller', null, '', ' id="dkSkipPlayer"') + btn('Skip Player', 'lcrNextRoller', null, '', ' id="dkNextRoller"');
+        mid += btn('Skip Player', 'lcrNextRoller', null, '', ' id="dkSkipPlayer" hidden') + btn('Skip Player', 'lcrNextRoller', null, '', ' id="dkNextRoller"');
         mid += popBtn('Award Pot', 'award', '', 'dkAward');
       } else {
         mid += uiBtn('Update Chips', 'chipOpen', 'gold', ' id="dkUpdateChips"');
@@ -764,7 +764,7 @@
   var FOOT_TIP = {
     welcome: 'Everyone starts with 5 chips · Stay seated — runners handle dice, chips &amp; gifts',
     lobby: 'Find your seat · Teams pair up across generations for Level 2',
-    lcr: 'One trip around the circle · {rolls} each, then pass the dice · 1 = Left · 2 = Right · 3 = Center Pot · 4–6 = Keep · leftover pot: count chips, save totals, pour it into the Trivia Bonus Pot',
+    lcr: 'One trip around · {rolls} each · 1 = Left · 2 = Right · 3 = Center Pot · 4–6 = Keep · leftover pot → count chips, save totals, pour it into the Trivia Bonus Pot',
     trivia: 'See the era &amp; category · lock in a 1–5 chip wager (out of chips? play a free 1-chip house wager) · whiteboard answers · right = win your wager (+N) · wrong = lose it (−N)',
     price: 'Original US retail price · closest WITHOUT going over wins their wager (+N) · over = BUST',
     truths: 'Two truths, one made-up memory · fool the room to win your wager (+N) · spot the lie = +1 chip',
@@ -967,13 +967,12 @@
     var framed = slideshowOn(v) && slideSources(v).length;
     if (live) trackBeat(v);
     var obj = objectiveHTML(v);
-    var h = '<div class="tv-stage phase-' + v.phase + (obj ? ' has-obj' : '') + (v.settings.largeType ? ' tv-large' : '') + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl has-rail' : '') + (slideshowOn(v) ? ' has-slides' : '') + (framed ? ' has-photo-frame' : '') + (rib !== 'off' ? ' has-ribbon' : '') + (rib === 'bottom' ? ' has-ribbon-bottom' : '') + '">';
+    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.largeType ? ' tv-large' : '') + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl has-rail' : '') + (slideshowOn(v) ? ' has-slides' : '') + (framed ? ' has-photo-frame' : '') + (rib !== 'off' ? ' has-ribbon' : '') + (rib === 'bottom' ? ' has-ribbon-bottom' : '') + '">';
     h += slideshowHTML(v);
     if (v.settings.scenes !== false) h += sceneHTML(sceneFor(v));
     h += '<div class="garland">' + lightsSVG(24) + '</div>';
     if (v.settings.snow && !reducedMotion()) h += snowLayer();
-    h += '<header class="tv-head"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + title + '</h1></div></div>' + (C ? C.corner : '') + timerRing(v.timer, C) + '</header>';
-    h += obj;
+    h += '<header class="tv-head' + (obj ? ' has-obj' : '') + '"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + title + '</h1></div></div>' + obj + (C ? C.corner : '') + timerRing(v.timer, C) + '</header>';
     if (rib === 'top') h += ribbonHTML(v);
     if (C) C.used = true; // v1.2.0 action rail owns the control IDs — skip mid-stage strip
     var body = (TV[v.phase] || TV.welcome)(v, C);
