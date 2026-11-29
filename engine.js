@@ -41,7 +41,7 @@
       gifts: [],
       bank: 0,
       settings: defaultSettings(),
-      tv: { overlay: null, ruleCard: 'overview', transition: null, scoreFlash: null, bonusPrompt: false },
+      tv: { overlay: null, ruleCard: 'overview', transition: null, scoreFlash: null, burst: null, bonusPrompt: false },
       lcr: { round: 1, pot: 0, rollerId: null, inPlay: {}, winners: [], lastRoll: null, done: false, rollInTurn: 1, circleDone: false, rolled: [], chipPrompt: false, startTotal: 0 },
       roundSnap: null,
       l2: { wagers: {}, results: {}, payoutMode: 'split' },
@@ -210,6 +210,7 @@
     if (phase === 'swap' && !s.swap.order.length) swapStart(s);
     if (phase === 'lastcall' && !s.lastcall.queue.length && !s.lastcall.done) lastCallStart(s);
     s.tv.overlay = null;
+    if (prev !== phase && s.lcr) s.lcr.chipPrompt = false; // v1.3.0: the chip re-count can open in any phase — never carry it across
   }
   // v1.1.4: what the table looked like when this round started — "Reset This Round" puts it back
   function snapRound(s, phase) {
@@ -306,7 +307,7 @@
     return { id: null, wrapped: true };
   }
   function lcrFinish(s) {
-    s.lcr.done = true; s.lcr.circleDone = true; s.lcr.rollInTurn = LCR_ROLLS; s.lcr.chipPrompt = true;
+    s.lcr.done = true; s.lcr.circleDone = true; s.lcr.rollInTurn = lcrRolls(s); s.lcr.chipPrompt = true;
     log(s, 'Holiday Dice finished — everyone has rolled. Update the chip totals!', 'dice');
   }
   function lcrPassDice(s) {
@@ -322,7 +323,7 @@
   function lcrRollStep(s) {
     if (s.lcr.done) throw HeistError('Holiday Dice is finished — everyone has rolled');
     var r = s.lcr.rollInTurn || 1, pid = s.lcr.rollerId;
-    if (pid && r < LCR_ROLLS && (s.lcr.inPlay[pid] || 0) > 0) { s.lcr.rollInTurn = r + 1; return s.lcr.rollInTurn; }
+    if (pid && r < lcrRolls(s) && (s.lcr.inPlay[pid] || 0) > 0) { s.lcr.rollInTurn = r + 1; return s.lcr.rollInTurn; }
     lcrPassDice(s); return s.lcr.rollInTurn;
   }
   function lcrRollBack(s) { // Prev: Roll 3 → 2 → 1 → previous player's Roll 3 (chip moves are reversed with Undo)
@@ -331,13 +332,13 @@
     var r = s.lcr.rollInTurn || 1;
     if (r > 1) { s.lcr.rollInTurn = r - 1; return s.lcr.rollInTurn; }
     var n = s.players.length, i = seatIndex(s, s.lcr.rollerId);
-    for (var k = 1; k < n; k++) { var j = i - k; if (j < 0) break; var pid = s.players[j].id; if ((s.lcr.inPlay[pid] || 0) > 0) { s.lcr.rollerId = pid; s.lcr.rollInTurn = LCR_ROLLS; s.lcr.rolled = s.lcr.rolled.filter(function (id) { return id !== pid; }); return s.lcr.rollInTurn; } }
+    for (var k = 1; k < n; k++) { var j = i - k; if (j < 0) break; var pid = s.players[j].id; if ((s.lcr.inPlay[pid] || 0) > 0) { s.lcr.rollerId = pid; s.lcr.rollInTurn = lcrRolls(s); s.lcr.rolled = s.lcr.rolled.filter(function (id) { return id !== pid; }); return s.lcr.rollInTurn; } }
     throw HeistError('Already at Player 1 · Roll 1 of 3');
   }
   function lcrProgress(s) { // "Player 3 of 12 · Roll 2 of 3"
     var active = s.players.filter(function (p) { return s.lcr.rolled.indexOf(p.id) >= 0 || (s.lcr.inPlay[p.id] || 0) > 0 || p.id === s.lcr.rollerId; });
     var idx = 0; active.forEach(function (p, i) { if (p.id === s.lcr.rollerId) idx = i + 1; });
-    return { player: idx || 1, players: active.length, roll: s.lcr.rollInTurn || 1, rolls: LCR_ROLLS, last: lcrNextIndex(s).wrapped };
+    return { player: idx || 1, players: active.length, roll: s.lcr.rollInTurn || 1, rolls: lcrRolls(s), last: lcrNextIndex(s).wrapped };
   }
   // v1.1.4 end-of-dice prompt
   function chipPrompt(s, open) { s.lcr.chipPrompt = !!open; }
@@ -695,6 +696,7 @@
     var r = resolveTeam(s, s.truths.teamId, !!fooled, 'truths:' + s.truths.teamId);
     s.truths.outcome = fooled ? 'fooled' : 'caught';
     if (s.truths.done.indexOf(s.truths.teamId) < 0) s.truths.done.push(s.truths.teamId);
+    burstScore(s, Date.now());
     return r;
   }
 
@@ -970,9 +972,9 @@
   var TRANSITIONS = {
     lobby: { kicker: 'Take Your Seats', title: GAME_TITLE, line: 'Find your seat · teams pair across generations for Level 2.' },
     lcr: { kicker: 'Level 1', title: 'Holiday Dice', line: 'One trip around the circle · 3 rolls each · 1 Left · 2 Right · 3 Center · 4–6 Keep.' },
-    trivia: { kicker: 'Level 2 · The Parlor Gauntlet', title: 'Christmas Trivia', line: 'Lock in a 1–5 chip wager, then the question. Right doubles, wrong loses. 0 chips = a free house wager.' },
-    price: { kicker: 'Level 2 · Round B', title: 'Vintage Price Is Right', line: 'Closest without going over wins and doubles the wager. Over the price = BUST.' },
-    truths: { kicker: 'Level 2 · Round C', title: 'Two Truths & a Holiday Lie', line: 'Fool the majority to double your wager. Each team that spots the lie earns +1.' },
+    trivia: { kicker: 'Level 2 · The Parlor Gauntlet', title: 'Christmas Trivia', line: 'Lock in a 1–5 chip wager, then the question. Right: win your wager (+N). Wrong: lose it (−N). 0 chips = a free house wager.' },
+    price: { kicker: 'Level 2 · Round B', title: 'Vintage Price Is Right', line: 'Closest without going over wins their wager (+N). Over the price = BUST.' },
+    truths: { kicker: 'Level 2 · Round C', title: 'Two Truths & a Holiday Lie', line: 'Fool the majority to win your wager (+N). Each team that spots the lie earns +1.' },
     auction: { kicker: 'Level 3 · Part 1', title: 'The Blind Auction', line: 'Highest bid wins and opens it right away. Lock at Auction for 3 chips.' },
     swap: { kicker: 'Level 3 · Part 2', title: 'Steal & Shield', line: 'Lowest chips first · Steal 4 to the victim · Shield 5 to the bank · no instant steal-back.' },
     lastcall: { kicker: 'Level 3 · Last Call', title: 'Last Call', line: '6+ chips, highest first · All-In Steal costs every chip, unless the victim pays 5 to Counter-Shield.' },
@@ -984,6 +986,7 @@
       payoutMode: 'split', muted: false, snow: true, scenes: true, showLedgerOnTv: false,
       triviaTotal: DEFAULT_TRIVIA_TOTAL, priceTotal: DEFAULT_PRICE_TOTAL,
       autoTimers: true, autoAdvanceOnZero: false,
+      diceRolls: 3, bidStep: 1, largeType: false, timesUpChime: true, // v1.3.0
       timers: { wager: 20, trivia: 45, price: 30, truths: 30, l3: 20 },
       ribbon: 'top',
       photos: { urls: [], interval: 6, shuffle: false, kenBurns: true, show: true, failed: 0, idleWelcome: true, idleRecap: true },
@@ -1077,7 +1080,9 @@
     setPhase(s, phase);
     var card = TRANSITIONS[phase] || { kicker: '', title: phase, line: '' };
     s.tv.overlay = 'transition';
-    s.tv.transition = { phase: phase, kicker: card.kicker, title: card.title, line: card.line, until: (now || Date.now()) + 3000 };
+    var line = card.line;
+    if (phase === 'lcr') { var nr = lcrRolls(s); line = line.replace('3 rolls each', nr + ' roll' + (nr === 1 ? '' : 's') + ' each'); }
+    s.tv.transition = { phase: phase, kicker: card.kicker, title: card.title, line: line, until: (now || Date.now()) + 3000 };
     return { kind: 'transition', phase: phase };
   }
   function dismissTransition(s) {
@@ -1086,8 +1091,15 @@
   }
   function transitionOpen(s) { return !!(s.tv && (s.tv.overlay === 'transition' || s.tv.transition)); }
 
-  function flashScore(s, now) { s.tv.scoreFlash = { until: (now || Date.now()) + 2500 }; }
-  function clearScoreFlash(s) { s.tv.scoreFlash = null; }
+  function flashScore(s, now) { s.tv.scoreFlash = { until: (now || Date.now()) + 2500 }; burstScore(s, now); }
+  function clearScoreFlash(s) { s.tv.scoreFlash = null; s.tv.burst = null; }
+  /* v1.3.0: the big +N / −N the room sees when marks apply — one row per scored team, straight from the results ledger */
+  function burstScore(s, now) {
+    var res = s.l2.results[roundKey(s)] || {}, rows = [];
+    s.teams.forEach(function (t) { var r = res[t.id]; if (r) rows.push({ id: t.id, name: t.name, color: t.color, delta: r.delta, wager: r.wager, win: !!r.win, house: !!r.house }); });
+    s.tv.burst = rows.length ? { until: (now || Date.now()) + 3200, rows: rows } : null;
+    return rows;
+  }
 
   function triviaMark(s, tid, win) {
     if (!team(s, tid)) throw HeistError('Unknown team');
@@ -1144,7 +1156,7 @@
     if (!secs) return null;
     var token = s.phase + ':' + key + ':' + (s.trivia.currentId || s.price.currentId || s.truths.teamId || s.auction.giftId || ((s.phase === 'lastcall' ? s.lastcall.idx : s.swap.idx) || 0));
     if (s.timer.armedFor === token && (s.timer.running || s.timer.startedOnce)) return token;
-    var labels = { wager: 'Wagers', trivia: 'Answers', price: 'Guesses', truths: 'Vote', l3: 'Turn' };
+    var labels = { wager: 'Wagers', trivia: 'Answers', price: 'Guesses', truths: 'Vote', l3: s.phase === 'auction' ? 'Bidding' : 'Turn' };
     timerSet(s, secs, labels[key] || 'Timer', now);
     s.timer.armedFor = token;
     timerStart(s, now || Date.now());
@@ -1222,7 +1234,7 @@
       case 'lobby': return 'Start Level 1 →';
       case 'lcr':
         if (s.lcr.done) return s.lcr.chipPrompt ? 'Save Chip Totals →' : 'Finish Holiday Dice →';
-        return (s.lcr.rollInTurn >= LCR_ROLLS ? 'Pass the Dice →' : 'Next Roll →');
+        return (s.lcr.rollInTurn >= lcrRolls(s) ? 'Pass the Dice →' : 'Next Roll →');
       case 'trivia':
         if (!s.trivia.currentId) return 'Deal Question →';
         var st = triviaStage(s);
@@ -1277,7 +1289,7 @@
       awardBonusToLeaders(s);
       return startTransition(s, 'price', now);
     }
-    if (s.tv && s.tv.scoreFlash) clearScoreFlash(s);
+    if (s.tv && (s.tv.scoreFlash || s.tv.burst)) clearScoreFlash(s);
 
     switch (s.phase) {
       case 'welcome': return startTransition(s, 'lobby', now);
@@ -1378,11 +1390,128 @@
     return false;
   }
 
+
+  /* ---------------- v1.3.0 UX pass: objective line, host script, dice length, Last Call bubble ---------------- */
+  function lcrRolls(s) { var n = s && s.settings ? Math.round(Number(s.settings.diceRolls)) : LCR_ROLLS; return n >= 1 && n <= 3 ? n : LCR_ROLLS; }
+  function setDiceRolls(s, n) {
+    n = Math.round(Number(n)); if (!(n >= 1 && n <= 3)) throw HeistError('Rolls per player: 1, 2 or 3');
+    s.settings.diceRolls = n; if ((s.lcr.rollInTurn || 1) > n) s.lcr.rollInTurn = n; return n;
+  }
+  function setBidStep(s, n) { n = Math.round(Number(n)); if ([1, 2, 5].indexOf(n) < 0) throw HeistError('Bid step: 1, 2 or 5'); s.settings.bidStep = n; return n; }
+  function setLargeType(s, on) { s.settings.largeType = !!on; }
+  function setTimesUpChime(s, on) { s.settings.timesUpChime = !!on; }
+
+  // The one recommended ending for leftover Center Pot chips — quoted by the Rules Card, TV footer, chip modal and cheat sheet
+  var POT_RULE = 'When the dice are done, count chips, save the totals, and pour any Center Pot into the Trivia Bonus Pot.';
+  var POT_ALT = 'Alternate: award the pot to the last player holding chips.';
+
+  // One couch-sized line for the TV: what should the ROOM be doing right now? Never reveals an answer, price or lie.
+  function objective(s) {
+    var o = function (k, t) { return { kicker: k, text: t }; }, n, ri, p;
+    switch (s.phase) {
+      case 'welcome': return o('Welcome', 'Find a seat · the game is about to begin');
+      case 'lobby': return o('Take your seats', 'Find your seat and your team');
+      case 'lcr':
+        n = lcrRolls(s);
+        if (s.lcr.done) return o('Holiday Dice', s.lcr.chipPrompt ? 'Dice are done — count chips & save the totals' : 'Dice are done — on to Trivia');
+        p = player(s, s.lcr.rollerId);
+        return o('Holiday Dice · Roll ' + (s.lcr.rollInTurn || 1) + ' of ' + n, p ? p.name + ', roll your dice' : 'Press Next to start rolling');
+      case 'trivia':
+        ri = roundInfo(s, 'trivia');
+        var tk = 'Trivia' + (ri.number ? ' · ' + (ri.bonus ? 'Bonus question ' + ri.number : 'Question ' + ri.number + (ri.limit ? ' of ' + ri.limit : '')) : '');
+        if (!s.trivia.currentId) return o(tk, 'Next question coming up');
+        var st = triviaStage(s);
+        if (st === 'wager') return o(tk, 'Lock a wager (' + WAGER_MIN + '–' + WAGER_MAX + ' chips)');
+        if (st === 'question') return o(tk, 'Write your answer on the whiteboard');
+        return o(tk, triviaAllScored(s) ? 'Scores are in — get ready for the next one' : 'Here\'s the answer — tap each team right or wrong');
+      case 'price':
+        ri = roundInfo(s, 'price');
+        var pk = 'Price Is Right' + (ri.number ? ' · ' + (ri.bonus ? 'Bonus item ' + ri.number : 'Item ' + ri.number + (ri.limit ? ' of ' + ri.limit : '')) : '');
+        if (!s.price.currentId) return o(pk, 'Next item coming up');
+        return o(pk, s.price.revealed ? 'Here\'s the price — closest without going over wins' : 'Write a price — closest without going over');
+      case 'truths':
+        var tt = team(s, s.truths.teamId);
+        if (!tt) return o('Two Truths & a Holiday Lie', 'Pick the first team to present');
+        if (!s.truths.revealed) return o('Two Truths · ' + tt.name, 'Listen, then vote for the lie (#1, #2 or #3)');
+        return o('Two Truths · ' + tt.name, s.truths.outcome ? 'Scored — on to the next team' : 'The lie is revealed — did they fool the room?');
+      case 'auction':
+        var g = gift(s, s.auction.giftId), left = s.gifts.filter(function (x) { return x.status === 'wrapped'; }).length;
+        if (g && g.status === 'wrapped') return o('Blind Auction · Gift #' + g.num + ' · ' + left + ' left', 'Bid with your chips — highest bid wins');
+        if (g && g.status === 'owned' && s.auction.lastSold) return o('Blind Auction', 'Sold! Open your gift now');
+        return o('Blind Auction', left ? 'Next gift coming up' : 'All gifts are claimed');
+      case 'swap':
+        var ap = player(s, swapActive(s));
+        if (!ap) return o('Steal & Shield', 'Circle complete');
+        return o('Steal & Shield · Turn ' + Math.min(s.swap.idx + 1, s.swap.order.length) + ' of ' + s.swap.order.length, ap.name + ': steal, shield or pass');
+      case 'lastcall':
+        if (s.lastcall.pending) { var vp = player(s, s.lastcall.pending.victim); return o('Last Call', (vp ? vp.name : 'Victim') + ': Counter-Shield or let it happen'); }
+        var lp = player(s, lastCallActive(s));
+        if (!lp) return o('Last Call', s.lastcall.queue.length ? 'Last Call is complete' : 'No one has ' + LAST_CALL_MIN + '+ chips');
+        return o('Last Call', lp.name + ': all-in steal or pass');
+      case 'recap': return o('Grand finale', 'Thank you for playing — Merry Christmas!');
+      default: return o('', '');
+    }
+  }
+
+  // Players one or two chips shy of Last Call (6+): "Dad has 5 — one chip short of Last Call."
+  function lastCallBubble(s) {
+    var out = [];
+    s.players.forEach(function (p, i) {
+      if (!giftOf(s, p.id) || p.chips >= LAST_CALL_MIN || p.chips < LAST_CALL_MIN - 2) return;
+      out.push({ id: p.id, name: p.name, chips: p.chips, short: LAST_CALL_MIN - p.chips, seat: i });
+    });
+    out.sort(function (a, b) { return b.chips - a.chips || a.seat - b.seat; });
+    return out.map(function (b) { return { id: b.id, name: b.name, chips: b.chips, short: b.short }; });
+  }
+
+  /* Host script — plain words to read aloud, and the Next press that follows. HOST_SCRIPT feeds the printed cheat sheet;
+   * hostCoach(s) picks the line for the exact moment (Host console + clicker page). The numbers come from the rule constants. */
+  var HOST_SCRIPT = [
+    { key: 'welcome', title: 'Welcome', steps: [
+      { say: 'Welcome to The Peoples Seated Holiday Heist! Everyone starts with 5 chips, and we stay seated all night — our runners pass the dice, chips and gifts.', next: 'Take Your Seats →' }] },
+    { key: 'lobby', title: 'Lobby', steps: [
+      { say: 'Find your seat and your team. Tonight goes Holiday Dice, then the Parlor Gauntlet, then the gift auction.', next: 'Start Level 1 →' }] },
+    { key: 'lcr', title: 'Level 1 · Holiday Dice', steps: [
+      { say: 'Put 3 chips in front of you and keep 2 in reserve. Roll one die per chip in front. 1 passes a chip left, 2 passes right, 3 goes in the Center Pot, 4 to 6 you keep.', next: 'Next Roll → / Pass the Dice →' },
+      { say: 'Dice are done! Count your real chips. ' + POT_RULE, next: 'Save Chip Totals →' }] },
+    { key: 'trivia', title: 'Level 2A · Trivia', steps: [
+      { say: 'Here is the category. Teams, lock in a wager from ' + WAGER_MIN + ' to ' + WAGER_MAX + ' chips. Out of chips? You still play for 1, and a miss costs nothing.', next: 'Show Question →' },
+      { say: 'Here is the question. Confer quietly and write your answer on the whiteboard.', next: 'Reveal Answer →' },
+      { say: 'Here is the answer. Right: you win your wager. Wrong: you lose it. I will tap each team.', next: 'Score & Continue →' }] },
+    { key: 'price', title: 'Level 2B · Price Is Right', steps: [
+      { say: 'Write the original US retail price on your whiteboard. Closest without going over wins. Over the price is a bust.', next: 'Reveal Price →' },
+      { say: 'Here is the real price. Closest without going over wins their wager.', next: 'Next Item →' }] },
+    { key: 'truths', title: 'Level 2C · Two Truths', steps: [
+      { say: 'Presenter, tell us three short holiday memories: two true, one made up. Everyone else, vote for the lie: number 1, 2 or 3.', next: 'Reveal the Lie →' },
+      { say: 'Here is the lie! Did they fool most of the room? Teams that spotted it earn a bonus chip.', next: 'Score Presenter →' }] },
+    { key: 'auction', title: 'Level 3A · Blind Auction', steps: [
+      { say: 'Here is the clue — three words. Bid with your chips. Highest bid wins and opens the gift right now. Lock at Auction costs ' + AUCTION_LOCK_COST + ' more chips.', next: 'SOLD! then Next Gift →' }] },
+    { key: 'swap', title: 'Level 3B · Steal & Shield', steps: [
+      { say: 'Lowest chips go first. On your turn do one thing: Steal for ' + STEAL_COST + ' chips (paid to the victim), Shield for ' + SHIELD_COST + ' chips, or Pass.', next: 'Waiting for a move' }] },
+    { key: 'lastcall', title: 'Last Call', steps: [
+      { say: 'Last Call is for anyone with ' + LAST_CALL_MIN + ' or more chips, highest first. An All-In Steal costs every chip, unless the victim pays ' + COUNTER_SHIELD_COST + ' to Counter-Shield.', next: 'Heist Recap →' }] },
+    { key: 'recap', title: 'Recap', steps: [
+      { say: 'That is the Heist! Thank you all — Merry Christmas from the Peoples crew.', next: 'The End' }] }
+  ];
+  var UNDO_LINE = 'Wrong mark or tap? Back / Undo (← or Ctrl+Z) puts it right.';
+  function hostCoach(s, decks) {
+    var key = s.phase, idx = 0;
+    if (key === 'lcr') idx = s.lcr.done ? 1 : 0;
+    else if (key === 'trivia') idx = !s.trivia.currentId ? 0 : { wager: 0, question: 1, answer: 2 }[triviaStage(s)] || 0;
+    else if (key === 'price') idx = s.price.revealed ? 1 : 0;
+    else if (key === 'truths') idx = s.truths.revealed ? 1 : 0;
+    var blk = HOST_SCRIPT.filter(function (b) { return b.key === key; })[0] || HOST_SCRIPT[0];
+    var st = blk.steps[Math.min(idx, blk.steps.length - 1)];
+    var label = '';
+    try { label = scriptLabel(s, decks); } catch (e) { label = st.next; }
+    return { title: blk.title, say: st.say, next: label || st.next, undo: UNDO_LINE };
+  }
+
   /* ---------------- Public (TV) projection: NO answers, prices, or lie before reveal ---------------- */
   function publicView(s, decks) {
     var v = {
       phase: s.phase, timer: clone(s.timer), tv: clone(s.tv), title: GAME_TITLE, shortTitle: GAME_SHORT,
-      settings: { muted: s.settings.muted, snow: s.settings.snow, scenes: s.settings.scenes !== false, payoutMode: s.settings.payoutMode, showLedgerOnTv: s.settings.showLedgerOnTv, triviaTotal: roundLimit(s, 'trivia'), priceTotal: roundLimit(s, 'price'), autoTimers: s.settings.autoTimers !== false, autoAdvanceOnZero: !!s.settings.autoAdvanceOnZero, timers: clone(s.settings.timers || DEFAULT_TIMERS), ribbon: s.settings.ribbon || 'top', photos: clone(s.settings.photos || defaultSettings().photos), music: clone(s.settings.music || defaultSettings().music) },
+      settings: { diceRolls: lcrRolls(s), bidStep: s.settings.bidStep || 1, largeType: !!s.settings.largeType, timesUpChime: s.settings.timesUpChime !== false, muted: s.settings.muted, snow: s.settings.snow, scenes: s.settings.scenes !== false, payoutMode: s.settings.payoutMode, showLedgerOnTv: s.settings.showLedgerOnTv, triviaTotal: roundLimit(s, 'trivia'), priceTotal: roundLimit(s, 'price'), autoTimers: s.settings.autoTimers !== false, autoAdvanceOnZero: !!s.settings.autoAdvanceOnZero, timers: clone(s.settings.timers || DEFAULT_TIMERS), ribbon: s.settings.ribbon || 'top', photos: clone(s.settings.photos || defaultSettings().photos), music: clone(s.settings.music || defaultSettings().music) },
       flash: s.flash ? clone(s.flash) : null, bank: s.bank,
       players: s.players.map(function (p) { var g = giftOf(s, p.id); return { id: p.id, name: p.name, chips: p.chips, teamId: p.teamId, gen: p.gen, giftNum: g ? g.num : null }; }),
       teams: s.teams.map(function (t) { return { id: t.id, name: t.name, color: t.color, memberIds: t.memberIds.slice(), wager: s.l2.wagers[t.id] || 1, chips: teamChips(s, t.id) }; }),
@@ -1391,10 +1520,13 @@
       results: {}
     };
     var key = roundKey(s); v.results = clone(s.l2.results[key] || {});
-    if (s.phase === 'lcr') v.lcr = { round: s.lcr.round, rounds: LCR_ROUNDS, pot: s.lcr.pot, rollerId: s.lcr.rollerId, inPlay: clone(s.lcr.inPlay), winners: clone(s.lcr.winners), lastRoll: clone(s.lcr.lastRoll), done: s.lcr.done, dice: s.lcr.rollerId ? lcrDiceFor(s, s.lcr.rollerId) : 0, rollInTurn: s.lcr.rollInTurn || 1, rolls: LCR_ROLLS, circleDone: !!s.lcr.circleDone, rolled: clone(s.lcr.rolled || []), chipPrompt: !!s.lcr.chipPrompt, progress: lcrProgress(s), startTotal: s.lcr.startTotal || 0 };
+    if (s.phase === 'lcr') v.lcr = { round: s.lcr.round, rounds: LCR_ROUNDS, pot: s.lcr.pot, rollerId: s.lcr.rollerId, inPlay: clone(s.lcr.inPlay), winners: clone(s.lcr.winners), lastRoll: clone(s.lcr.lastRoll), done: s.lcr.done, dice: s.lcr.rollerId ? lcrDiceFor(s, s.lcr.rollerId) : 0, rollInTurn: s.lcr.rollInTurn || 1, rolls: lcrRolls(s), circleDone: !!s.lcr.circleDone, rolled: clone(s.lcr.rolled || []), chipPrompt: !!s.lcr.chipPrompt, progress: lcrProgress(s), startTotal: s.lcr.startTotal || 0 };
     v.bonusPot = s.trivia.bonusPot || 0;
     v.marks = clone(s.trivia.marks || {});
     v.script = { next: scriptLabel(s, decks), music: musicPlayable(s) };
+    v.objective = objective(s);
+    v.recount = !!(s.lcr && s.lcr.chipPrompt && s.phase !== 'lcr');
+    if (s.phase === 'swap' || s.phase === 'lastcall') v.bubble = lastCallBubble(s);
     if (s.phase === 'trivia' && s.trivia.currentId) {
       var q = triviaFind(s, decks, s.trivia.currentId);
       var era = decks.ERAS[q.era] ? decks.ERAS[q.era].label : 'Family Trivia';
@@ -1460,7 +1592,7 @@
     Object.keys(ds.photos).forEach(function (k) { if (p.settings.photos[k] == null) p.settings.photos[k] = ds.photos[k]; });
     if (!p.settings.music) p.settings.music = clone(ds.music);
     Object.keys(ds.music).forEach(function (k) { if (p.settings.music[k] == null) p.settings.music[k] = ds.music[k]; });
-    if (p.tv) { if (p.tv.transition === undefined) p.tv.transition = null; if (p.tv.scoreFlash === undefined) p.tv.scoreFlash = null; if (typeof p.tv.bonusPrompt !== 'boolean') p.tv.bonusPrompt = false; }
+    if (p.tv) { if (p.tv.transition === undefined) p.tv.transition = null; if (p.tv.scoreFlash === undefined) p.tv.scoreFlash = null; if (p.tv.burst === undefined) p.tv.burst = null; if (typeof p.tv.bonusPrompt !== 'boolean') p.tv.bonusPrompt = false; }
     if (p.trivia && !p.trivia.marks) p.trivia.marks = {};
     ['triviaTotal', 'priceTotal'].forEach(function (k) { try { p.settings[k] = clampTotal(p.settings[k]); } catch (e) { p.settings[k] = base.settings[k]; } });
     return p;
@@ -1545,6 +1677,7 @@
       shuffleTrivia: function (s) { return shuffleTrivia(s, d()); }, shufflePrice: function (s) { return shufflePrice(s, d()); },
       scriptNext: function (s) { return scriptNext(s, d()); }, startTransition: startTransition, dismissTransition: dismissTransition,
       triviaMark: triviaMark, triviaApplyMarks: triviaApplyMarks, awardBonusToLeaders: awardBonusToLeaders, skipBonusPrompt: skipBonusPrompt,
+      setDiceRolls: setDiceRolls, setBidStep: setBidStep, setLargeType: setLargeType, setTimesUpChime: setTimesUpChime,
       setAutoTimers: setAutoTimers, setAutoAdvanceOnZero: setAutoAdvanceOnZero, setTimerDefault: setTimerDefault, setRibbon: setRibbon,
       setPhotoSettings: setPhotoSettings, setPhotoUrlList: setPhotoUrlList, setMusicSettings: setMusicSettings,
       armStageTimer: armStageTimer, armAutoTimer: armAutoTimer, clearScoreFlash: clearScoreFlash,
@@ -1601,6 +1734,8 @@
     teamBalance: teamBalance, runOfShow: runOfShow, musicPlayable: musicPlayable,
     setAutoTimers: setAutoTimers, setAutoAdvanceOnZero: setAutoAdvanceOnZero, setTimerDefault: setTimerDefault, setRibbon: setRibbon, setPhotoSettings: setPhotoSettings, setPhotoUrlList: setPhotoUrlList, setMusicSettings: setMusicSettings,
     superlatives: superlatives, timerSet: timerSet, timerStart: timerStart, timerPause: timerPause, timerReset: timerReset, timerAdd: timerAdd, timerTick: timerTick, timerDismiss: timerDismiss, lcrNextInfo: lcrNextIndex, lcrProgress: lcrProgress, saveChipTotals: saveChipTotals, lcrPotToBonus: lcrPotToBonus, triviaAwardBonus: triviaAwardBonus, resetRound: resetRound, resetGame: resetGame, chipPrompt: chipPrompt, shuffleTrivia: shuffleTrivia, shufflePrice: shufflePrice, fisherYates: fisherYates, lcrRollStep: lcrRollStep, lcrRollBack: lcrRollBack, lcrPassDice: lcrPassDice, LCR_ROLLS: LCR_ROLLS, timerRemaining: timerRemaining, timerState: timerState,
+    lcrRolls: lcrRolls, setDiceRolls: setDiceRolls, setBidStep: setBidStep, setLargeType: setLargeType, setTimesUpChime: setTimesUpChime,
+    objective: objective, lastCallBubble: lastCallBubble, hostCoach: hostCoach, HOST_SCRIPT: HOST_SCRIPT, UNDO_LINE: UNDO_LINE, POT_RULE: POT_RULE, POT_ALT: POT_ALT, burstScore: burstScore,
     publicView: publicView
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
