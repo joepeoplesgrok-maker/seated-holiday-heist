@@ -1173,7 +1173,7 @@
   }
   function paintRemote() {
     var s = S(), v = store.publicView(), lab = (v.script && v.script.next) || 'Next →', coach = E.hostCoach(s, D);
-    var h = '<div class="remote-head"><b>Clicker on this computer</b><small>' + esc(GAME_SHORT) + ' · ' + esc((PHASE_META[s.phase] || {}).title || s.phase) + '</small></div>';
+    var h = '<div class="remote-head"><b>Clicker on this computer</b><small>' + esc(GAME_SHORT) + ' · ' + esc(((PHASE_META[s.phase] || {}).title || s.phase).replace(/&amp;/g, '&')) + '</small></div>';
     h += '<p class="remote-note" id="remoteNote"><b>This only works in another tab or window of the same browser on the same computer as the TV.</b> It will not control the game from a different phone.</p>';
     h += '<div class="remote-row"><button data-ui="launchTV" id="rmOpenTV" class="gold">Open TV display</button></div>';
     h += '<p class="remote-how" id="remoteHow">Laptop to TV: plug in an HDMI cable, choose <b>Extend</b> (or Mirror) in your display settings, drag the TV window onto the TV, then press F11.</p>';

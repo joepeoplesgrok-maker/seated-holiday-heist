@@ -2233,6 +2233,9 @@ test('v1.3.0 Clicker is named honestly: this computer only, plain-English note, 
   await expect(remote.locator('#remoteSay')).toContainText(/Back \/ Undo/);
   await expect(remote.locator('#rmOpenTV')).toBeVisible();
   expect(await remote.title()).toMatch(/Clicker/);
+  await expect(remote.locator('.remote-head small')).not.toContainText('&amp;');
+  await dispatch(tv, 'setPhase', 'lobby');
+  await expect(remote.locator('.remote-head small')).toContainText('Families & Teams');
   expect((await remote.locator('body').innerText())).not.toMatch(/phone remote|from your phone/i);
   await remote.screenshot({ path: path.join(SCREENS_130, 'clicker-this-computer-390x844.png') });
   const popup = context.waitForEvent('page');
@@ -2265,7 +2268,7 @@ test('v1.3.0 Holiday Dice: huge "now rolling" name, "Up next", and a pass-the-di
   for (let i = 0; i < 3; i++) await tv.locator('#dkNextRoll, #dkNext').filter({ visible: true }).first().click();
   await expect(tv.locator('#tvWrap [data-pass-beat]')).toBeVisible();
   await expect(tv.locator('#tvWrap [data-pass-beat]')).toContainText(/Pass the dice to/);
-  await tv.screenshot({ path: path.join(SCREENS_130, 'tv-dice-pass-beat-1280x720.png') });
+  await tv.waitForTimeout(450); await tv.screenshot({ path: path.join(SCREENS_130, 'tv-dice-pass-beat-1280x720.png') });
   await expect(tv.locator('#tvWrap [data-pass-beat]')).toHaveCount(0, { timeout: 6000 });
   await noOverflow(tv, 'dice beat');
 });
@@ -2335,12 +2338,12 @@ test('v1.3.0 scoring: team cards say WIN +N / MISS −N, then Next flashes a big
   await tv.locator('#dkNext').click(); // Score & Continue
   const burst = tv.locator('#tvWrap [data-score-burst]');
   await expect(burst).toBeVisible();
+  await tv.waitForTimeout(450); await tv.screenshot({ path: path.join(SCREENS_130, 'tv-score-burst-1280x720.png') }); // while the card is fully in (it fades at ~2.7s)
   const nums = await burst.locator('.sb-n').allInnerTexts();
   expect(nums.join(' ')).toMatch(/\+3/); expect(nums.join(' ')).toMatch(/[−-]2/);
   expect(await burst.evaluate((e) => getComputedStyle(e).pointerEvents)).toBe('none');
   const fz = await burst.locator('.sb-n').first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
   expect(fz, 'burst numbers are big').toBeGreaterThanOrEqual(36);
-  await tv.screenshot({ path: path.join(SCREENS_130, 'tv-score-burst-1280x720.png') });
   expect(c0).toBeGreaterThan(0);
   await expect(burst).toHaveCount(0, { timeout: 6000 });
   await noOverflow(tv, 'after burst');
