@@ -586,7 +586,8 @@
     var pos = (v.settings && v.settings.ribbon) || 'top';
     if (pos === 'off' || !v.players.length) return '';
     var ps = v.players.slice().sort(function (a, b) { return b.chips - a.chips; });
-    var h = '<div class="chip-ribbon rib-' + pos + '" data-ribbon><ol>';
+    var cols = ps.length > 8 ? Math.ceil(ps.length / 2) : ps.length; // v1.3.1: 9–16 seats sit in two tidy rows, nobody scrolls
+    var h = '<div class="chip-ribbon rib-' + pos + (ps.length > 8 ? ' rib-two' : '') + '" data-ribbon data-seats="' + ps.length + '" style="--rib-cols:' + cols + '"><ol>';
     ps.forEach(function (p, i) {
       var t = byId(v.teams, p.teamId);
       h += '<li class="' + (i < 3 ? 'top' : '') + '"><i>' + (i + 1) + '</i><b>' + esc(p.name) + '</b><span>' + p.chips + '</span></li>';
@@ -2166,6 +2167,7 @@
       '<button data-ui="rules" title="Rules Cards (R)" id="rulesBtn">' + ICON.book + '<span>Rules Cards</span><kbd>R</kbd></button>' +
       '<button data-ui="present" class="' + (ui.present ? 'on' : '') + '" title="Single-screen presentation mode (P)"><span>' + (ui.present ? 'Exit Presentation' : 'Presentation Mode') + '</span></button>' +
       '<button data-ui="undo" ' + (store.canUndo() ? '' : 'disabled') + ' title="Undo (Ctrl+Z)"><span>Undo</span></button>' +
+      '<button data-ui="chipOpen" id="hostChipsBtn" title="Count the real chips at the table and fix the totals — works in every round (C)"><span>Chip Totals…</span></button>' +
       '<button data-act="setMuted" data-args="' + args([!s.settings.muted]) + '" title="Sound effects" aria-pressed="' + !s.settings.muted + '"><span>' + (s.settings.muted ? 'Sound Off' : 'Sound On') + '</span></button>' +
       '<button data-act="setSnow" data-args="' + args([!s.settings.snow]) + '" title="Falling snow on TV"><span>' + (s.settings.snow ? 'Snow On' : 'Snow Off') + '</span></button>' +
       '<button data-act="setScenes" data-args="' + args([s.settings.scenes === false]) + '" id="scenesBtn" title="Festive backdrop scenes on TV"><span>' + (s.settings.scenes !== false ? 'Scenes On' : 'Scenes Off') + '</span></button>' +
@@ -2192,7 +2194,8 @@
       '<div class="row tv-ovl">' + btn('Rules Card on TV', 'showRules', [E.defaultRuleCard(s.phase)], s.tv.overlay === 'rules' ? 'on' : '') + btn('Leaderboard on TV', 'setOverlay', [s.tv.overlay === 'leaderboard' ? null : 'leaderboard'], s.tv.overlay === 'leaderboard' ? 'on' : '') + (s.tv.overlay ? btn('Clear TV overlay', 'setOverlay', [null]) : '') + '</div></section>';
   }
   function ledgerHTML(s) {
-    var h = '<section class="panel ledger-panel"><div class="pv-head"><b>Chip Ledger</b><span>Bank: ' + s.bank + ' · match physical stacks</span></div>';
+    var h = '<section class="panel ledger-panel"><div class="pv-head"><b>Chip Ledger</b><span>Bank: ' + s.bank + ' · match physical stacks</span></div>' +
+      '<div class="row ledger-recount"><button data-ui="chipOpen" id="ledgerRecount" title="Count the real chips at the table — the table is the truth">' + (s.phase === 'lcr' ? 'Update Chip Totals…' : 'Re-count Chips…') + '</button></div>';
     if (!s.players.length) return h + '<p class="muted">Add players in the Lobby.</p></section>';
     h += '<div class="ledger-list">';
     s.players.forEach(function (p, i) {
@@ -2637,6 +2640,7 @@
       else if (ev.key === 'Escape') { if (timesUpNow()) act('timerDismiss'); else if (ui.rulesOpen) closeRules(); else if (S().tv.overlay) act('setOverlay', null); else if (ui.present) UI.present(); }
       else if (ev.key === ' ') { ev.preventDefault(); act(S().timer.running ? 'timerPause' : 'timerStart'); }
       else if (ev.key === 'p' || ev.key === 'P') UI.present();
+      else if (ev.key === 'c' || ev.key === 'C') { ev.preventDefault(); UI.chipOpen(); }
     });
   }
 

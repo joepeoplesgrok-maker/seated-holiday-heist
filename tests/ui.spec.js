@@ -2,9 +2,8 @@
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const fs = require('fs');
-// v1.3.0: archived release folders (v1_0_1/ … v1_2_2/) are NEVER written by the suite any more.
-// The legacy regression shots land under screens/v1_3_0/suite/…; the curated v1.3.0 shots go to SCREENS_130.
-const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_3_0');
+// Archived release folders (v1_0_1/ … v1_3_0/) are NEVER written by the suite. Legacy regression shots land under screens/v1_3_1/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
+const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_3_1'); // v1.3.1: older screens/v1_3_0 and earlier are never written
 const SCREENS_ROOT = path.join(SCREENS_130, 'suite');
 const SCREENS = path.join(SCREENS_ROOT, 'v1_1_4', 'regression');
 fs.mkdirSync(SCREENS, { recursive: true });
@@ -478,12 +477,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-3-0) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-3-1) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-3-0'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-3-0')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-3-1'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-3-1')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -2202,7 +2201,7 @@ test('v1.3.0 objective line fits a 1920×1080 TV and a portrait phone (one line,
   const big = await soloTV(context, { width: 1920, height: 1080 });
   await soloSetup(big);
   for (const ph of ['trivia', 'lcr', 'swap']) { await goPhase(big, ph); await noOverflow(big, 'obj 1920 ' + ph); }
-  await big.screenshot({ path: path.join(SCREENS_130, 'tv-swap-bubble-1920x1080.png') });
+  await big.screenshot({ path: path.join(SCREENS_130, 'tv-swap-empty-1920x1080.png') });
   await big.close();
   const ph = await soloTV(context, { width: 390, height: 844 });
   await soloSetup(ph);
@@ -2489,4 +2488,129 @@ test('v1.3.0 prefers-reduced-motion: no snowfall, no garland glow animation, fad
   await ctx2.close();
   const normal = await soloTV(context);
   expect(await normal.locator('.snow, #tvWrap .snow').count()).toBeGreaterThan(0);
+});
+
+// ============================== v1.3.1 ==============================
+const PEOPLE16 = ['Wren', 'Theo', 'Odette', 'Marcus'];
+async function seatN(tv, n) { // sample family (12) plus up to 4 more
+  await dispatch(tv, 'loadSample');
+  for (let i = 0; i < n - 12; i++) await dispatch(tv, 'addPlayer', PEOPLE16[i]);
+  await expect.poll(async () => (await state(tv)).players.length).toBe(n);
+}
+async function ribbonFacts(tv) {
+  return tv.evaluate(() => {
+    const r = document.querySelector('#tvWrap [data-ribbon]'), rb = r.getBoundingClientRect(), st = document.querySelector('#tvWrap .tv-stage').getBoundingClientRect();
+    const lis = [...r.querySelectorAll('li')], rects = lis.map((l) => l.getBoundingClientRect());
+    const tops = [...new Set(rects.map((x) => Math.round(x.top)))];
+    return {
+      n: lis.length, rows: tops.length, scrollW: r.scrollWidth, clientW: r.clientWidth, h: Math.round(rb.height),
+      outside: rects.filter((x) => x.left < st.left - 1 || x.right > st.right + 1 || x.left < rb.left - 1 || x.right > rb.right + 1).length,
+      clippedNames: lis.filter((l) => { const b = l.querySelector('b'); return b.scrollWidth > b.clientWidth + 1; }).map((l) => l.innerText),
+      overflowX: getComputedStyle(r).overflowX,
+    };
+  });
+}
+for (const vp of [{ w: 1280, h: 720 }, { w: 1920, h: 1080 }]) {
+  for (const n of [12, 16]) {
+    test(`v1.3.1 leaderboard ribbon shows all ${n} seats without scrolling at ${vp.w}x${vp.h} (two tidy rows, no clipped names, nothing overflows)`, async ({ context }) => {
+      const tv = await soloTV(context, { width: vp.w, height: vp.h });
+      await soloSetup(tv); await seatN(tv, n);
+      for (const ph of ['trivia', 'lcr', 'price', 'swap', 'lastcall', 'recap']) {
+        await goPhase(tv, ph);
+        const f = await ribbonFacts(tv);
+        expect(f.n, ph + ' seats').toBe(n);
+        expect(f.scrollW, `${ph}: ribbon scrollWidth ${f.scrollW} vs clientWidth ${f.clientW}`).toBeLessThanOrEqual(f.clientW + 1);
+        expect(f.outside, ph + ' chips outside the ribbon/stage').toBe(0);
+        expect(f.rows, ph + ' rows').toBeLessThanOrEqual(2);
+        expect(f.clippedNames, ph + ' names cut with … ').toEqual([]);
+        await noOverflow(tv, `ribbon ${n}p ${vp.w} ${ph}`);
+      }
+      await goPhase(tv, 'trivia');
+      await tv.screenshot({ path: path.join(SCREENS_130, `tv-ribbon-${n}-players-${vp.w}x${vp.h}.png`) });
+    });
+  }
+}
+
+test('v1.3.1 ribbon: Large TV type with 16 players still fits; phone portrait keeps the scrolling ribbon', async ({ context }) => {
+  const tv = await soloTV(context, { width: 1280, height: 720 });
+  await soloSetup(tv); await seatN(tv, 16); await goPhase(tv, 'trivia');
+  await openGear(tv); await tv.locator('#dkLargeType').click(); await closePop(tv);
+  const f = await ribbonFacts(tv);
+  expect(f.scrollW).toBeLessThanOrEqual(f.clientW + 1); expect(f.outside).toBe(0);
+  await noOverflow(tv, 'large 16');
+  await tv.close();
+  const ph = await soloTV(context, { width: 390, height: 844 });
+  await soloSetup(ph); await seatN(ph, 16); await goPhase(ph, 'trivia');
+  const g = await ribbonFacts(ph);
+  expect(g.overflowX).toBe('auto'); expect(g.scrollW, 'phone ribbon scrolls sideways').toBeGreaterThan(g.clientW);
+  expect(g.h).toBeGreaterThanOrEqual(24); expect(g.rows).toBe(1);
+  await ph.screenshot({ path: path.join(SCREENS_130, 'tv-ribbon-16-phone-portrait-390x844.png') });
+});
+
+test('v1.3.1 real mid-stack Last Call bubble at 1920x1080 (with the empty-Swap case named honestly)', async ({ context }) => {
+  const tv = await soloTV(context, { width: 1920, height: 1080 });
+  await soloSetup(tv);
+  await goPhase(tv, 'swap');
+  await expect(tv.locator('#tvWrap [data-bubble]')).toHaveCount(0); // nobody owns a gift → no bubble
+  await tv.evaluate(() => {
+    const s = window.__heist.store.getState();
+    s.gifts.forEach((g, i) => { if (i < s.players.length) { g.status = 'owned'; g.ownerId = s.players[i].id; } });
+    s.players.forEach((p, i) => { p.chips = [5, 4, 6, 3, 9, 4, 7, 2, 1, 0, 8, 5][i]; });
+  });
+  await goPhase(tv, 'trivia'); await goPhase(tv, 'swap');
+  const b = tv.locator('#tvWrap [data-bubble]');
+  await expect(b).toBeVisible();
+  const txt = (await b.innerText()).replace(/\s+/g, ' ');
+  expect(txt).toMatch(/one chip short/i); expect(txt).toMatch(/two chips short/i);
+  const rows = (txt.match(/has \d+/g) || []).length; expect(rows).toBeGreaterThanOrEqual(2);
+  await noOverflow(tv, 'bubble 1080');
+  await tv.screenshot({ path: path.join(SCREENS_130, 'tv-swap-bubble-1920x1080.png') });
+});
+
+test('v1.3.1 Host laptop: Chip Totals… / Re-count is in the header and the ledger in EVERY phase, opens the right modal, saves, Esc closes, C shortcut', async ({ context }) => {
+  const host = await openHost(context);
+  await setupSample(host);
+  const p0 = (await state(host)).players[0];
+  await expect(host.locator('#hostChipsBtn')).toBeVisible();
+  for (const ph of ['welcome', 'lobby', 'lcr', 'trivia', 'price', 'truths', 'auction', 'swap', 'lastcall', 'recap']) {
+    await dispatch(host, 'setPhase', ph);
+    await expect(host.locator('#hostChipsBtn'), ph + ' header button').toBeVisible();
+    await expect(host.locator('#ledgerRecount'), ph + ' ledger button').toBeVisible();
+    await host.locator('#hostChipsBtn').click();
+    const m = host.locator('.chip-modal');
+    await expect(m, ph + ' modal').toBeVisible();
+    await expect(m).toContainText(ph === 'lcr' ? /Update Chip Totals/ : /Re-count Chips/);
+    await expect(m.locator('#chipIn-' + p0.id)).toBeVisible();
+    await host.keyboard.press('Escape');
+    await expect(host.locator('.chip-modal'), ph + ' Esc closes').toHaveCount(0);
+  }
+  // save a changed count from a non-dice phase, via the ledger button
+  await dispatch(host, 'setPhase', 'price');
+  await host.locator('#ledgerRecount').click();
+  await host.locator('.chip-modal #chipIn-' + p0.id).fill('8');
+  await host.locator('.chip-modal #chipSaveStay').click();
+  await expect.poll(async () => (await state(host)).players[0].chips).toBe(8);
+  expect((await state(host)).phase).toBe('price');
+  await expect(host.locator('.chip-modal')).toHaveCount(0);
+  // keyboard shortcut (not while typing)
+  await host.locator('body').press('c');
+  await expect(host.locator('.chip-modal')).toBeVisible();
+  await host.keyboard.press('Escape');
+  await dispatch(host, 'setPhase', 'trivia');
+  await host.screenshot({ path: path.join(SCREENS_130, 'host-chip-totals-button-1440x900.png') });
+  await host.locator('#hostChipsBtn').click();
+  await host.screenshot({ path: path.join(SCREENS_130, 'host-recount-modal-trivia-1440x900.png') });
+  await host.keyboard.press('Escape');
+});
+
+test('v1.3.1 Host phone portrait 393x852: Chip Totals… is reachable too, and the page does not scroll sideways', async ({ context }) => {
+  const host = await openHost(context, { size: { width: 393, height: 852 } });
+  await host.getByRole('tab', { name: 'Lobby' }).click();
+  await host.getByRole('button', { name: 'Load sample 12-player family' }).click();
+  await dispatch(host, 'setPhase', 'trivia');
+  await expect(host.locator('#hostChipsBtn')).toBeVisible();
+  expect(await host.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await host.locator('#hostChipsBtn').click();
+  await expect(host.locator('.chip-modal')).toContainText(/Re-count Chips/);
+  await host.screenshot({ path: path.join(SCREENS_130, 'host-phone-recount-393x852.png') });
 });

@@ -1148,3 +1148,15 @@ button.ts {
   .wl-host { display: none; }
 }
 .tv-head.has-obj .tv-title { font-size: 3.2cqw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ================= v1.3.1: every seat visible on the TV ribbon; Host chip-totals buttons ================= */
+@media (min-width: 501px) {
+  .chip-ribbon { overflow: visible; }
+  .chip-ribbon ol { display: flex; flex-wrap: wrap; width: 100%; min-width: 0; gap: .45cqw .5cqw; }
+  .chip-ribbon.rib-two ol { display: grid; grid-template-columns: repeat(var(--rib-cols, 6), minmax(0, 1fr)); }
+  .chip-ribbon.rib-two li { min-width: 0; padding: max(2px, .1cqw) max(6px, .5cqw); font-size: max(11px, 1.05cqw); }
+  .chip-ribbon.rib-two li b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
+  .chip-ribbon.rib-two li i, .chip-ribbon.rib-two li span { flex: 0 0 auto; }
+  .tv-stage.tv-large .chip-ribbon.rib-two li { font-size: max(12px, 1.25cqw); }
+}
+.ledger-recount { margin: .4rem 0 .6rem; } .ledger-recount button { width: 100%; }
