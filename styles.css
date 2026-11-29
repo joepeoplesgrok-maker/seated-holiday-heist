@@ -1137,7 +1137,11 @@ button.ts {
   .tv-objective .ob-k { display: none; }
   .tv-objective .ob-t { font-size: 3.4cqw; -webkit-line-clamp: 1; margin-top: 0; }
   .tv-stage.has-rail .tv-foot .tip { display: none; }
-  .rolling[data-your-turn] b { font-size: 4cqw; }
+  .rolling[data-your-turn] b { font-size: 3.6cqw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rolling[data-your-turn] .roll-next, .rolling[data-your-turn] .roll-line small { display: none; }
+  .lcr .dice-note { display: none; }
+  .lc-bubble .bb ~ .bb { display: none; }
+  .gift-board .gb .badge { display: none; }
   .pass-beat { font-size: 4.6cqw; }
   .sb-n { font-size: 8cqw; } .sb-name { font-size: 3.6cqw; }
   .lc-bubble { font-size: 2.4cqw; padding: .4cqw .8cqw; }
