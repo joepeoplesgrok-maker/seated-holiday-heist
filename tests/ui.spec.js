@@ -2,8 +2,8 @@
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const fs = require('fs');
-// Archived release folders (v1_0_1/ … v1_3_1/) are NEVER written by the suite. Legacy regression shots land under screens/v1_3_2/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
-const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_3_2'); // v1.3.2: older screens/v1_3_1 and earlier are never written
+// Archived release folders (v1_0_1/ … v1_3_2/) are NEVER written by the suite. Legacy regression shots land under screens/v1_3_3/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
+const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_3_3'); // v1.3.3: older screens/v1_3_2 and earlier are never written
 const SCREENS_ROOT = path.join(SCREENS_130, 'suite');
 const SCREENS = path.join(SCREENS_ROOT, 'v1_1_4', 'regression');
 fs.mkdirSync(SCREENS, { recursive: true });
@@ -478,12 +478,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-3-2) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-3-3) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-3-2'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-3-2')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-3-3'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-3-3')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);

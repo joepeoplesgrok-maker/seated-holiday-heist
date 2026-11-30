@@ -1,10 +1,11 @@
 // v1.3.2 — fluid-scaling matrix. Real mobile emulation (isMobile, hasTouch, deviceScaleFactor, UA) at phone / tablet / laptop / TV sizes,
 // in portrait AND landscape ("with the browser UI showing" = shorter viewports). For every view: no horizontal overflow, no overlap between
 // header / ribbon / main card / team bar / footer / action rail, key controls visible and >=44px on touch, no clipped text.
-const { test, expect } = require('@playwright/test');
+const { test, expect, chromium, webkit, firefox } = require('@playwright/test');
+const ENGINES = { chromium, webkit, firefox };
 const path = require('path');
 const fs = require('fs');
-const SHOTS = path.resolve(__dirname, '../../screens/v1_3_2'); // older screens/ folders are never written
+const SHOTS = path.resolve(__dirname, '../../screens/v1_3_3'); // older screens/ folders are never written
 fs.mkdirSync(path.join(SHOTS, 'suite'), { recursive: true });
 
 const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
@@ -204,3 +205,73 @@ test('Mobile hygiene: viewport meta, text-size-adjust, dvh + safe-area in the st
   expect(css).toMatch(/-webkit-text-size-adjust:\s*100%/); expect(css).toMatch(/100dvh/); expect(css).toMatch(/env\(safe-area-inset-bottom/);
   expect((css.match(/[\d.]\s*cqw/g) || []).length, 'only the --u default may use cqw').toBeLessThanOrEqual(2);
 });
+
+// ---- v1.3.3: TV price keypad = real 44px keys on touch + short screens (or an honest note), on every engine the harness can run ----
+const PAD_SIZES = [[320, 568], [568, 320], [360, 800], [390, 844], [412, 915], [390, 664], [800, 360], [844, 390], [915, 412], [1024, 459]];
+const PAD_REPORT = [];
+async function padCtx(browser, name, w, h) {
+  const opts = { viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: true };
+  if (name !== 'firefox') { opts.isMobile = true; opts.screen = { width: w, height: h }; }
+  return browser.newContext(opts);
+}
+for (const eng of ['chromium', 'webkit', 'firefox']) {
+  test.describe(`v1.3.3 TV price keypad (${eng})`, () => {
+    let br; test.beforeAll(async () => { br = await ENGINES[eng].launch(); }); test.afterAll(async () => { if (br) await br.close(); });
+    for (const [w, h] of PAD_SIZES) {
+      test(`${w}x${h}: keys are >=44px in the stage's frame, nothing overlaps (or Host-keypad note)`, async () => {
+        const browserName = eng; const ctx = await padCtx(br, browserName, w, h);
+        const page = await ctx.newPage();
+        page.on('pageerror', (e) => problems.push('pageerror: ' + e.message));
+        page.on('console', (m) => { if (m.type() === 'error') problems.push('console.error: ' + m.text()); });
+        await page.goto('/?view=tv&nosw=1'); await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForSelector('.tv-stage');
+        const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+        test.skip(!coarse, `${browserName} does not report a coarse pointer under this emulation`);
+        await D(page, 'loadSample'); await D(page, 'setPhase', 'price'); await D(page, 'priceNext');
+        await page.waitForSelector('.price-pad'); await page.waitForTimeout(900);
+        const m = await page.evaluate(() => {
+          const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none'; };
+          const stg = document.querySelector('.tv-stage'), pad = document.querySelector('.price-pad');
+          const keys = [...pad.querySelectorAll('button')].filter(vis).map((b) => { const r = b.getBoundingClientRect(); return { id: b.id || b.className, w: r.width, h: r.height }; });
+          const R = (s) => { const e = document.querySelector(s); if (!e || !vis(e)) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+          const x = (a, b) => a && b && a.l < b.r - 1 && a.r > b.l + 1 && a.t < b.b - 1 && a.b > b.t + 1;
+          const P = R('.price-pad'), card = R('.pir-card'), strip = R('.team-strip'), rail = R('.action-rail'), head = R('.tv-head'), S = stg.getBoundingClientRect();
+          const note = document.querySelector('.pk-off-note'), noteShown = note && vis(note);
+          return { keys, padOff: stg.classList.contains('pad-off'), noteShown, vw: innerWidth, vh: innerHeight,
+            overlaps: { card: x(P, card), strip: x(P, strip), rail: x(P, rail), head: x(P, head) },
+            inside: P && P.l >= S.left - 1 && P.t >= S.top - 1 && P.r <= S.right + 1 && P.b <= S.bottom + 1,
+            clipped: [...pad.querySelectorAll('button')].filter(vis).filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.id || b.className) };
+        });
+        if (m.padOff) {
+          expect(m.noteShown, 'pad is off, so the Host-keypad note must be visible').toBe(true);
+          expect(m.keys.length, 'no tiny keys remain when the pad is off').toBe(0);
+        } else {
+          expect(m.keys.length, '12 keys + Clear + Next Team + 4 team pickers').toBe(18);
+          const min = Math.min(...m.keys.map((k) => Math.min(k.w, k.h)));
+          PAD_REPORT.push(`${browserName} ${w}x${h}: min key ${min.toFixed(1)}px`);
+          expect(min, `smallest keypad control ${min.toFixed(1)}px`).toBeGreaterThanOrEqual(43.5);
+          expect(m.clipped, 'no clipped key labels').toEqual([]);
+        }
+        expect(m.overlaps, 'keypad must not overlap item card / team bar / rail / header').toEqual({ card: false, strip: false, rail: false, head: false });
+        expect(m.inside, 'keypad stays inside the stage').toBe(true);
+        if (!m.padOff) {
+          await page.locator('#pad-5').click(); await page.locator('#pad-bs').click(); await page.locator('#pad-7').click();
+          await expect(page.locator('[data-guess]').first()).toContainText('7');
+        }
+        if (browserName === 'chromium' && [[360, 800], [390, 844], [915, 412]].some(([a, b]) => a === w && b === h)) await page.screenshot({ path: path.join(SHOTS, `price-keypad-${w}x${h}-after.png`) });
+        await ctx.close();
+      });
+    }
+  });
+}
+test('v1.3.3 desktop / TV keypad is unchanged: 3-column keys, no pad-off, original sizes', async ({ browser }) => {
+  for (const [w, h] of [[1280, 720], [1920, 1080], [1366, 768]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+    const page = await ctx.newPage();
+    await page.goto('/?view=tv&nosw=1'); await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForSelector('.tv-stage');
+    await D(page, 'loadSample'); await D(page, 'setPhase', 'price'); await D(page, 'priceNext'); await page.waitForSelector('.price-pad');
+    const m = await page.evaluate(() => ({ cols: getComputedStyle(document.querySelector('.pk-keys')).gridTemplateColumns.split(' ').length, padDisplay: getComputedStyle(document.querySelector('.price-pad')).display, off: document.querySelector('.tv-stage').classList.contains('pad-off'), noteDisplay: getComputedStyle(document.querySelector('.pk-off-note')).display, keysVisible: [...document.querySelectorAll('#priceKeypad button')].filter((b) => b.getBoundingClientRect().width > 0).length }));
+    expect(m).toEqual({ cols: 3, padDisplay: 'block', off: false, noteDisplay: 'none', keysVisible: 12 });
+    await ctx.close();
+  }
+});
+test.afterAll(() => { fs.writeFileSync(path.join(SHOTS, 'suite', 'price-keypad-measured-key-sizes.txt'), PAD_REPORT.sort().join('\n') + '\n'); });

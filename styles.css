@@ -1258,3 +1258,24 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (pointer: coarse) { label.filebtn, .host-mode label.filebtn { min-height: 44px; display: inline-flex; align-items: center; } }
 /* v1.3.2: the Host header is ~250px tall on a phone — it must scroll away instead of pinning a third of the screen */
 @media (max-width: 700px), (max-height: 520px) { .host-head { position: static; } }
+
+/* v1.3.3: TV price keypad on touch + short screens (landscape phone, upright phone's rotated stage): real 44px keys.
+   Layout: team picker (4 across) over a 7-column block of the 14 keys (2 rows). Sizes are 44px / zoom (fitTV sets --fz) so
+   the kid's zoom never shrinks them. If the keys still cannot be 44px, fitTV adds .pad-off and the pad becomes a one-line note. */
+.pk-off-note { display: none; }
+@media (pointer: coarse) and (max-height: 520px), (pointer: coarse) and (max-width: 600px) and (orientation: portrait) {
+  .tv-mode .tv-stage.has-rail section.pir { grid-template-columns: minmax(0, 1fr) max-content; }
+  .tv-mode .price-pad { display: grid; grid-template-columns: repeat(7, calc(44px / var(--fz, 1))); gap: calc(4px / var(--fz, 1)); padding: calc(4px / var(--fz, 1)) calc(6px / var(--fz, 1)); border-radius: calc(10px / var(--fz, 1)); }
+  .tv-mode .price-pad .pk-h { display: none; }
+  .tv-mode .price-pad .pk-keys, .tv-mode .price-pad .pk-row { display: contents; }
+  .tv-mode .price-pad .pk-teams { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(4px / var(--fz, 1)); margin: 0; }
+  .tv-mode .price-pad .pk-team { min-height: calc(44px / var(--fz, 1)); min-width: calc(44px / var(--fz, 1)); padding: 2px calc(4px / var(--fz, 1)); display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; overflow: hidden; }
+  .tv-mode .pk-team b { display: block; margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11px / var(--fz, 1)); }
+  .tv-mode .pk-team span { font-size: calc(12px / var(--fz, 1)); }
+  .tv-mode .price-pad .pk-keys button, .tv-mode .price-pad .pk-row button { min-width: calc(44px / var(--fz, 1)); min-height: calc(44px / var(--fz, 1)); padding: 0; font-size: calc(17px / var(--fz, 1)); line-height: 1.05; }
+  .tv-mode .price-pad .pk-row button { font-size: calc(11px / var(--fz, 1)); white-space: normal; overflow-wrap: anywhere; }
+  .tv-mode .tv-stage.pad-off section.pir { grid-template-columns: minmax(0, 1fr) minmax(0, 24ch); }
+  .tv-mode .tv-stage.pad-off .price-pad { display: block; }
+  .tv-mode .tv-stage.pad-off .price-pad > :not(.pk-off-note) { display: none; }
+  .tv-mode .tv-stage.pad-off .pk-off-note { display: block; font: 700 13px/1.3 var(--sans); color: var(--gold-2); padding: 8px; text-align: center; }
+}

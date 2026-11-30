@@ -620,7 +620,7 @@
     ['1','2','3','4','5','6','7','8','9','.','0','⌫'].forEach(function (k) {
       h += '<button type="button" data-ui="padKey" data-k="' + k + '" id="pad-' + (k === '⌫' ? 'bs' : k === '.' ? 'dot' : k) + '">' + k + '</button>';
     });
-    h += '</div><div class="pk-row"><button type="button" data-ui="padKey" data-k="C" id="padClear">Clear</button><button type="button" data-ui="padKey" data-k="N" id="padNextTeam" class="gold">Next Team</button></div></div>';
+    h += '</div><div class="pk-row"><button type="button" data-ui="padKey" data-k="C" id="padClear">Clear</button><button type="button" data-ui="padKey" data-k="N" id="padNextTeam" class="gold">Next Team</button></div><div class="pk-off-note" role="note">Enter prices on the Host keypad</div></div>';
     return h;
   }
   function actionRailHTML(v, s) {
@@ -1536,7 +1536,7 @@
   function fitTV(root) {
     var main = root && root.querySelector('.tv-main'), kid = main && main.firstElementChild;
     if (!kid) return;
-    kid.style.zoom = '';
+    kid.style.zoom = ''; kid.style.removeProperty('--fz');
     // v1.3.2: if the action rail wraps onto extra rows (narrow phone), reserve exactly the room it needs so it never covers the main card
     var stg = root.querySelector('.tv-stage'), rl = stg && stg.querySelector('.action-rail');
     if (stg) {
@@ -1561,7 +1561,18 @@
       return Math.max(bot(b) - top(t), top(mr) - top(b));
     }
     var zmin = stg && stg.clientHeight < 520 ? 0.5 : 0.6; // short phone screens may shrink a little more before anything is clipped
-    for (var z = 1, n = 0; n < 14 && (over() > 1 || over2() > 1); n++) { z = Math.max(zmin, z - 0.04); kid.style.zoom = String(z); if (z <= zmin) break; }
+    function shrink(z0) { for (var z = z0, n = 0; n < 24 && (over() > 1 || over2() > 1); n++) { z = Math.max(zmin, z - 0.04); kid.style.zoom = String(z); kid.style.setProperty('--fz', String(z)); if (z <= zmin) break; } return z; }
+    shrink(1);
+    // v1.3.3: the TV price keypad must have real 44px keys on touch + short screens (CSS keeps keys 44px/zoom). If it cannot fit even at the zoom floor, swap it for a note.
+    if (stg) {
+      stg.classList.remove('pad-off');
+      var padEl = stg.querySelector('.price-pad');
+      if (padEl && window.matchMedia && window.matchMedia('(pointer: coarse) and (max-height: 520px), (pointer: coarse) and (max-width: 600px) and (orientation: portrait)').matches) {
+        var small = false;
+        Array.prototype.forEach.call(padEl.querySelectorAll('button'), function (b) { var r = b.getBoundingClientRect(); if (r.width && Math.min(r.width, r.height) < 43.5) small = true; });
+        if (small || over() > 1) { stg.classList.add('pad-off'); kid.style.zoom = ''; kid.style.removeProperty('--fz'); shrink(1); }
+      }
+    }
     if (kid.style.zoom) layoutSeats(root);
   }
   window.addEventListener('resize', function () { ['tvWrap', 'presentStage', 'tvPreview'].forEach(function (id) { var el = document.getElementById(id); if (el) fitTV(el); }); });
