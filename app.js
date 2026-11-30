@@ -1512,7 +1512,7 @@
     var circle = root && root.querySelector('.circle'); if (!circle) return;
     var rotd = isRot(root);
     var seats = Array.prototype.slice.call(circle.querySelectorAll('.seat')), n = seats.length; if (!n) return;
-    var scales = [1, .94, .88, .82, .76, .7, .64, .58, .52], best = null;
+    var scales = [1, .94, .88, .82, .76, .7, .64, .58, .52, .46, .4, .34], best = null;
     for (var si = 0; si < scales.length; si++) {
       circle.style.setProperty('--seat-scale', String(scales[si]));
       var cr = circle.getBoundingClientRect(), W = rotd ? cr.height : cr.width, H = rotd ? cr.width : cr.height; if (!W || !H) return;
@@ -1540,7 +1540,10 @@
     // v1.3.2: if the action rail wraps onto extra rows (narrow phone), reserve exactly the room it needs so it never covers the main card
     var stg = root.querySelector('.tv-stage'), rl = stg && stg.querySelector('.action-rail');
     if (stg) {
+      // v1.3.4: stages under ~400px tall (tiny phones, or an upright phone's rotated stage) switch on a denser layout
+      if (document.body.classList.contains('tv-mode') && stg.clientHeight < 400) stg.setAttribute('data-tiny', ''); else stg.removeAttribute('data-tiny');
       stg.style.paddingBottom = '';
+      if (rl && rl.offsetParent) stg.style.setProperty('--rail-top', (stg.clientHeight - rl.offsetTop) + 'px'); else stg.style.removeProperty('--rail-top');
       if (rl && rl.offsetParent) { var need = Math.ceil(stg.clientHeight - rl.offsetTop + 4); if (need > parseFloat(getComputedStyle(stg).paddingBottom || 0) + 1) stg.style.paddingBottom = need + 'px'; }
     }
     layoutSeats(root);
@@ -1560,7 +1563,7 @@
       var b = jb.getBoundingClientRect(), t = tsr.getBoundingClientRect(), mr = main.getBoundingClientRect();
       return Math.max(bot(b) - top(t), top(mr) - top(b));
     }
-    var zmin = stg && stg.clientHeight < 520 ? 0.5 : 0.6; // short phone screens may shrink a little more before anything is clipped
+    var zmin = stg && stg.clientHeight < 400 ? 0.4 : stg && stg.clientHeight < 520 ? 0.5 : 0.6; // short phone screens may shrink a little more before anything is clipped
     function shrink(z0) { for (var z = z0, n = 0; n < 24 && (over() > 1 || over2() > 1); n++) { z = Math.max(zmin, z - 0.04); kid.style.zoom = String(z); kid.style.setProperty('--fz', String(z)); if (z <= zmin) break; } return z; }
     shrink(1);
     // v1.3.3: the TV price keypad must have real 44px keys on touch + short screens (CSS keeps keys 44px/zoom). If it cannot fit even at the zoom floor, swap it for a note.
@@ -2133,6 +2136,9 @@
     else { var pv = document.getElementById('tvPreview'); if (pv) { pv.innerHTML = renderTV(store.publicView()); fitTV(pv); } }
     paintTimer(document, S().timer);
   }
+  // v1.3.4: the sticky timer dock sits exactly under the sticky host header, whatever height the header wraps to
+  function setHeadH() { var hh = document.querySelector('.host-head'); document.documentElement.style.setProperty('--head-h', (hh && getComputedStyle(hh).position === 'sticky' ? hh.offsetHeight : 0) + 'px'); }
+  window.addEventListener('resize', function () { setHeadH(); });
   function render() {
     // v1.1.1: a render can blur a focused field whose focusout flushes a live edit → re-entrant render; queue it instead
     if (ui.rendering) { ui.pendingRender = true; setTimeout(function () { if (ui.pendingRender) render(); }, 0); return; }
@@ -2161,6 +2167,7 @@
     if (!ui.present && chipPromptOpen(s)) h += chipPromptHTML(store.publicView(), 'host');
     h += '<div id="hostToast" class="host-toast"></div>';
     $app.innerHTML = h;
+    setHeadH();
     mountCheatSheet(s);
     document.body.classList.toggle('dock-hidden', !!(ui.present && ui.dockHidden));
     setDockH(null);

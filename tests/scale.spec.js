@@ -5,7 +5,7 @@ const { test, expect, chromium, webkit, firefox } = require('@playwright/test');
 const ENGINES = { chromium, webkit, firefox };
 const path = require('path');
 const fs = require('fs');
-const SHOTS = path.resolve(__dirname, '../../screens/v1_3_3'); // older screens/ folders are never written
+const SHOTS = path.resolve(__dirname, '../../screens/v1_3_4'); // older screens/ folders are never written
 fs.mkdirSync(path.join(SHOTS, 'suite'), { recursive: true });
 
 const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
@@ -15,6 +15,7 @@ const SIZES = [
   { n: 'phone 390x664 portrait +browser UI', w: 390, h: 664, dsf: 3, ua: IOS, m: 1 },
   { n: 'phone 800x360 landscape', w: 800, h: 360, dsf: 3, ua: AND, m: 1 }, { n: 'phone 844x390 landscape', w: 844, h: 390, dsf: 3, ua: IOS, m: 1 }, { n: 'phone 915x412 landscape', w: 915, h: 412, dsf: 2.625, ua: AND, m: 1 },
   { n: 'phone 844x340 landscape +browser UI', w: 844, h: 340, dsf: 3, ua: IOS, m: 1 }, { n: 'android 1024x459 landscape +browser UI', w: 1024, h: 459, dsf: 2.625, ua: AND, m: 1 },
+  { n: 'tiny 320x568 portrait', w: 320, h: 568, dsf: 2, ua: IOS, m: 1 }, { n: 'tiny 568x320 landscape', w: 568, h: 320, dsf: 2, ua: IOS, m: 1 }, { n: 'phone 640x360 landscape', w: 640, h: 360, dsf: 3, ua: AND, m: 1 }, { n: 'phone 667x375 landscape', w: 667, h: 375, dsf: 2, ua: IOS, m: 1 },
   { n: 'tablet 768x1024', w: 768, h: 1024, dsf: 2, ua: IOS, m: 1 }, { n: 'tablet 1024x768', w: 1024, h: 768, dsf: 2, ua: IOS, m: 1 },
   { n: 'laptop 1280x800', w: 1280, h: 800, dsf: 2 }, { n: 'laptop 1366x768', w: 1366, h: 768, dsf: 1 }, { n: 'laptop 1440x900', w: 1440, h: 900, dsf: 2 },
   { n: 'TV 1280x720', w: 1280, h: 720, dsf: 1 }, { n: 'TV 1920x1080', w: 1920, h: 1080, dsf: 1 }, { n: 'TV 3840x2160', w: 3840, h: 2160, dsf: 1 }
@@ -36,6 +37,10 @@ const D = (p, ...a) => p.evaluate((a) => window.__heist.store.dispatch(...a), a)
 // ---- in-page checks (serialised into the browser) ----
 function PAGE_CHECK(opts) {
   const out = [], vw = innerWidth, vh = innerHeight, de = document.documentElement;
+  // sticky layers (host header + timer dock) must stack without covering each other while the page is scrolled; every other comparison is made at the top of the page
+  if (!opts.tv) { const hh = document.querySelector('.host-head'), dk = document.querySelector('.timer-dock');
+    if (hh && dk && getComputedStyle(hh).position === 'sticky' && getComputedStyle(dk).position === 'sticky') { scrollTo(0, 0); scrollTo(0, Math.max(0, dk.getBoundingClientRect().top - hh.getBoundingClientRect().height + 30)); const a = hh.getBoundingClientRect(), b = dk.getBoundingClientRect(); const stuck = scrollY > 0 && Math.abs(b.top - parseFloat(getComputedStyle(dk).top)) < 1.5; if (stuck && b.top < a.bottom - 1) out.push('sticky timer dock slides under the host header by ' + Math.round(a.bottom - b.top) + 'px'); }
+    scrollTo(0, 0); }
   const vis = (e) => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0.05; };
   const nm = (e) => (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '') + ' "' + (e.innerText || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 22) + '"';
   if (de.scrollWidth - vw > 1) out.push('horizontal scroll ' + (de.scrollWidth - vw) + 'px');
@@ -43,10 +48,20 @@ function PAGE_CHECK(opts) {
   // wider than the screen (excluding anything inside a scroller that itself fits, e.g. the player ribbon)
   all.filter((e) => e.getBoundingClientRect().right > vw + 1 && !e.closest('[data-ribbon]') && !e.closest('.tv-wrap[data-rot]')).filter((e) => { for (let p = e.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === 'hidden' || o === 'auto' || o === 'scroll') { if (p.getBoundingClientRect().right <= vw + 1) return false; } } return true; }).slice(0, 3).forEach((e) => out.push('wider than screen: ' + nm(e)));
   all.filter((e) => { const cs = getComputedStyle(e); return (cs.overflow === 'hidden' || cs.overflowX === 'hidden') && cs.textOverflow !== 'ellipsis' && e.scrollWidth > e.clientWidth + 2 && e.clientWidth > 0 && (e.innerText || '').trim() && !e.matches('.tv-stage, .tv-main, body, html, .tv-wrap, #app, .tv-mode, [data-ribbon], .chip-ribbon, .rib-scroll') && !e.closest('[data-ribbon]') && !(getComputedStyle(e).webkitLineClamp || 'none').match(/^[1-9]/); }).slice(0, 3).forEach((e) => out.push('clipped text: ' + nm(e)));
+  // v1.3.4: no two controls may overlap, and ribbon chips never overlap or spill their own text
+  { const layer = document.querySelector('.tv-overlay, .modal, .wizard-modal, .rules-modal, .chip-modal'); // a dialog covers the page by design: only its own controls are compared
+    const ctls = all.filter((e) => e.matches('button, input:not([type=hidden]), select, textarea, summary, [role=button]')).filter((e) => (!e.closest('.tv-wrap') || opts.tv) && !e.closest('[data-ribbon]') && !e.closest('.snow') && !(e.closest('details:not([open])') && !e.matches('summary')) && (!layer || layer.contains(e)));
+    // a control scrolled out of (or clipped by) its own scroller is not on screen: compare only the visible part
+    const clipRect = (e) => { let r = e.getBoundingClientRect(), L = r.left, T = r.top, R = r.right, B = r.bottom; for (let p = e.parentElement; p && p !== document.body && p !== de; p = p.parentElement) { const cs = getComputedStyle(p); if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') { const q = p.getBoundingClientRect(); L = Math.max(L, q.left); T = Math.max(T, q.top); R = Math.min(R, q.right); B = Math.min(B, q.bottom); } } return { left: L, top: T, right: R, bottom: B }; };
+    const rs = ctls.map((e) => [e, clipRect(e)]).filter(([, r]) => r.right - r.left > 3 && r.bottom - r.top > 3); let n = 0;
+    for (let i = 0; i < rs.length && n < 3; i++) for (let j = i + 1; j < rs.length && n < 3; j++) { const [a, ra] = rs[i], [b, rb] = rs[j]; if (a.contains(b) || b.contains(a)) continue; const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left), h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top); if (w > 3 && h > 3) { n++; out.push('controls overlap: ' + nm(a) + ' x ' + nm(b) + ' by ' + Math.round(w) + 'x' + Math.round(h)); } } }
+  { const chips = [...document.querySelectorAll('[data-ribbon] li')].filter(vis); const cr = chips.map((e) => e.getBoundingClientRect()); let n = 0;
+    for (let i = 0; i < cr.length && n < 3; i++) for (let j = i + 1; j < cr.length && n < 3; j++) { const w = Math.min(cr[i].right, cr[j].right) - Math.max(cr[i].left, cr[j].left), h = Math.min(cr[i].bottom, cr[j].bottom) - Math.max(cr[i].top, cr[j].top); if (w > 1 && h > 1) { n++; out.push('ribbon chips overlap: ' + nm(chips[i]) + ' x ' + nm(chips[j])); } }
+    chips.forEach((li) => { if (li.scrollWidth > li.clientWidth + 1 && out.length < 60) out.push('ribbon chip text spills its chip: ' + nm(li)); }); }
   if (opts.touch) {
     all.filter((e) => e.matches('button, summary, input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea, [role=button], summary')).filter((e) => !e.closest('.tv-wrap') || opts.tv).filter((e) => !(opts.host && e.closest('.tv-wrap')) && !e.closest('.chip-ribbon') && !e.closest('[data-ribbon]') && !e.closest('.price-pad'))
       .filter((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height) < 43.5 || (r.height < 43.5); })
-      .filter((e) => !(opts.tv && e.closest('.tv-corner, .tv-head') && Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height) >= 34) && !(opts.tv && e.closest('.tv-main') && !e.closest('.tv-overlay') && Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height) >= 24) && !(e.matches('.music-fab') && Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height) >= 34))
+      .filter((e) => !e.closest('.seat, .pot-btns') /* in-stage duplicates of the 44px rail controls */).filter((e) => !(opts.tv && e.closest('.tv-corner, .tv-head') && Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height) >= 34) && !(opts.tv && e.closest('.tv-main') && !e.closest('.tv-overlay') && Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height) >= 24) && !(e.matches('.music-fab') && Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height) >= 34))
       .slice(0, 4).forEach((e) => { const r = e.getBoundingClientRect(); out.push('tap target < 44px: ' + nm(e) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height)); });
   }
   if (opts.tv) {
@@ -275,3 +290,30 @@ test('v1.3.3 desktop / TV keypad is unchanged: 3-column keys, no pad-off, origin
   }
 });
 test.afterAll(() => { fs.writeFileSync(path.join(SHOTS, 'suite', 'price-keypad-measured-key-sizes.txt'), PAD_REPORT.sort().join('\n') + '\n'); });
+
+// ---- v1.3.4: ribbon chips never overlap (and nothing else collides) on every engine across the full matrix + tiny phones ----
+const LONG16 = ['Great-Aunt Margaret', 'Uncle Bartholomew', 'Cousin Penelope', 'Baby Theodore'];
+for (const eng of ['chromium', 'webkit', 'firefox']) {
+  test.describe(`v1.3.4 ribbon chips + overlaps (${eng})`, () => {
+    let br; test.beforeAll(async () => { br = await ENGINES[eng].launch(); }); test.afterAll(async () => { if (br) await br.close(); });
+    for (const s of SIZES) {
+      test(`${s.n}: 16-player ribbon chips do not overlap, no control collisions, in Dice / Trivia wager / Price / Recap`, async () => {
+        const opts = { viewport: { width: s.w, height: s.h }, deviceScaleFactor: s.dsf, hasTouch: !!s.m };
+        if (s.m && eng !== 'firefox') { opts.isMobile = true; opts.screen = { width: s.w, height: s.h }; }
+        const ctx = await br.newContext(opts); const page = await ctx.newPage();
+        page.on('pageerror', (e) => problems.push('pageerror: ' + e.message));
+        page.on('console', (m) => { if (m.type() === 'error') problems.push('console.error: ' + m.text()); });
+        await page.goto('/?view=tv&nosw=1'); await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForSelector('.tv-stage');
+        await D(page, 'loadSample'); for (const n of LONG16) await D(page, 'addPlayer', n);
+        const o = { tv: true, touch: !!s.m, next: true };
+        for (const [label, setup] of [['lcr', async () => { await D(page, 'setPhase', 'lcr'); }], ['trivia-wager', async () => { await D(page, 'setPhase', 'trivia'); await D(page, 'triviaNext'); }], ['price', async () => { await D(page, 'setPhase', 'price'); await D(page, 'priceNext'); }], ['recap', async () => { await D(page, 'setPhase', 'recap'); }]]) {
+          await setup(); await page.waitForTimeout(900);
+          const chips = await page.evaluate(() => document.querySelectorAll('[data-ribbon] li').length);
+          expect(chips, label + ': all 16 players are in the ribbon (scrolling or not)').toBe(16);
+          await check(page, `${eng} ${s.n} ${label}`, o);
+        }
+        await ctx.close();
+      });
+    }
+  });
+}
