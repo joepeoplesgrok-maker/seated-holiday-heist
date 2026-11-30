@@ -1256,3 +1256,5 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (pointer: coarse) { .host-mode input[type=color] { min-width: 44px; width: 44px; } }
 @media (pointer: coarse) { .tvc .cp-row button, .chip-modal .cp-row button, .chip-modal .cp-row input { min-width: 44px; min-height: 44px; } }
 @media (pointer: coarse) { label.filebtn, .host-mode label.filebtn { min-height: 44px; display: inline-flex; align-items: center; } }
+/* v1.3.2: the Host header is ~250px tall on a phone — it must scroll away instead of pinning a third of the screen */
+@media (max-width: 700px), (max-height: 520px) { .host-head { position: static; } }

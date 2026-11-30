@@ -109,8 +109,8 @@ for (const s of SIZES) {
       await D(page, 'setPhase', 'swap'); await page.waitForTimeout(220); await check(page, 'swap', o);
       await D(page, 'setPhase', 'lastcall'); await page.waitForTimeout(220); await check(page, 'lastcall', o);
       await D(page, 'setPhase', 'recap'); await page.waitForTimeout(220); await check(page, 'recap', o);
-      await D(page, 'setPhase', 'trivia'); await D(page, 'showRules', 'overview'); await page.waitForTimeout(800); await check(page, 'rules-overlay', { ...o, next: false, overlay: '.tv-overlay' }); await D(page, 'setOverlay', null);
-      await D(page, 'chipPrompt', true); await page.waitForTimeout(800); await check(page, 'chip-totals-modal', { ...o, next: false, overlay: '.tv-overlay' }); await D(page, 'chipPrompt', false);
+      await D(page, 'setPhase', 'trivia'); await D(page, 'showRules', 'overview'); await page.waitForSelector('.tv-overlay', { state: 'visible' }); await page.waitForTimeout(1200); await check(page, 'rules-overlay', { ...o, next: false, overlay: '.tv-overlay' }); await D(page, 'setOverlay', null);
+      await D(page, 'chipPrompt', true); await page.waitForSelector('.tv-overlay', { state: 'visible' }); await page.waitForTimeout(1200); await check(page, 'chip-totals-modal', { ...o, next: false, overlay: '.tv-overlay' }); await D(page, 'chipPrompt', false);
       await ctx.close();
     });
     test(`Host console (default view): wizard, phases, chip totals, rules`, async ({ browser }) => {
