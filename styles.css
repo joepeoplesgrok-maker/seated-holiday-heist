@@ -1200,6 +1200,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .tv-mode .tv-foot .tip { display: none; }
   .tv-mode .tv-stage.has-ribbon { grid-template-rows: auto auto minmax(0, 1fr) auto; }
   .tv-mode .pk-team { flex: 1 1 42%; }
+  .tv-mode .tv-stage > .tv-pop { top: calc(7 * var(--u)); max-height: calc(100% - calc(9 * var(--u))); max-width: calc(100% - calc(3 * var(--u))); }
 }
 /* ---- touch: real tap targets on the TV rail (phones / tablets), whatever the stage scale ---- */
 @media (pointer: coarse) {
@@ -1254,3 +1255,4 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 }
 @media (pointer: coarse) { .host-mode input[type=color] { min-width: 44px; width: 44px; } }
 @media (pointer: coarse) { .tvc .cp-row button, .chip-modal .cp-row button, .chip-modal .cp-row input { min-width: 44px; min-height: 44px; } }
+@media (pointer: coarse) { label.filebtn, .host-mode label.filebtn { min-height: 44px; display: inline-flex; align-items: center; } }
