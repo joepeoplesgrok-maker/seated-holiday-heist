@@ -1308,3 +1308,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (pointer: coarse) { .tv-overlay .cp-grid, .tv-overlay .cp-grid.many { grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); } }
 .tv-mode .tv-stage[data-tiny] .tv-overlay .cp-grid, .tv-mode .tv-stage[data-tiny] .tv-overlay .cp-grid.many { grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); }
 .tv-mode .tv-stage[data-tiny] .tv-overlay .cp-name { font-size: 13px; } .tv-mode .tv-stage[data-tiny] .tv-overlay .cp-name small { font-size: 11px; }
+/* v1.3.4: crowded table fallback: seats show the name only */
+.circle.seat-lite .seat span, .circle.seat-lite .seat .seat-roll { display: none; }
+.tv-mode .circle.seat-lite .seat { min-width: 0; min-height: 0; }

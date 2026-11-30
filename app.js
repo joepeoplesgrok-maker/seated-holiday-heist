@@ -1512,6 +1512,7 @@
     var circle = root && root.querySelector('.circle'); if (!circle) return;
     var rotd = isRot(root);
     var seats = Array.prototype.slice.call(circle.querySelectorAll('.seat')), n = seats.length; if (!n) return;
+    circle.classList.remove('seat-lite');
     var scales = [1, .94, .88, .82, .76, .7, .64, .58, .52, .46, .4, .34], best = null;
     for (var si = 0; si < scales.length; si++) {
       circle.style.setProperty('--seat-scale', String(scales[si]));
@@ -1530,6 +1531,8 @@
       }
       best = { pos: pos, W: W, H: H };
       if (ok) break;
+      // v1.3.4: even the smallest scale collides (16+ players on a phone, or a browser with a minimum font size): drop each seat to its name only and try again
+      if (si === scales.length - 1 && !circle.classList.contains('seat-lite')) { circle.classList.add('seat-lite'); si = -1; }
     }
     seats.forEach(function (el, i) { el.style.left = (best.pos[i][0] / best.W * 100).toFixed(2) + '%'; el.style.top = (best.pos[i][1] / best.H * 100).toFixed(2) + '%'; });
   }
