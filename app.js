@@ -1580,6 +1580,14 @@
       }
     }
     if (kid.style.zoom) layoutSeats(root);
+    // v1.3.5: on touch, a seat that cannot be a real 44px target (a crowded table on a small or zoomed stage) is display-only; the 44px rail has Prev / Skip Player
+    var circ = root.querySelector('.circle');
+    if (circ) {
+      var ro = false;
+      if (window.matchMedia && document.body.classList.contains('tv-mode') && window.matchMedia('(pointer: coarse)').matches) Array.prototype.forEach.call(circ.querySelectorAll('.seat[data-act]'), function (el) { var r = el.getBoundingClientRect(); if (r.width && Math.min(r.width, r.height) < 43.5) ro = true; });
+      circ.classList.toggle('seat-ro', ro);
+      Array.prototype.forEach.call(circ.querySelectorAll('.seat[data-act]'), function (el) { if (ro) { el.setAttribute('aria-disabled', 'true'); el.setAttribute('tabindex', '-1'); } else { el.removeAttribute('aria-disabled'); el.setAttribute('tabindex', '0'); } });
+    }
   }
   window.addEventListener('resize', function () { ['tvWrap', 'presentStage', 'tvPreview'].forEach(function (id) { var el = document.getElementById(id); if (el) fitTV(el); }); });
 

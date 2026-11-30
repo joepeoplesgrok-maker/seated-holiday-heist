@@ -5,7 +5,7 @@ const { test, expect, chromium, webkit, firefox } = require('@playwright/test');
 const ENGINES = { chromium, webkit, firefox };
 const path = require('path');
 const fs = require('fs');
-const SHOTS = path.resolve(__dirname, '../../screens/v1_3_4'); // older screens/ folders are never written
+const SHOTS = path.resolve(__dirname, '../../screens/v1_3_5'); // older screens/ folders are never written
 fs.mkdirSync(path.join(SHOTS, 'suite'), { recursive: true });
 
 const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
@@ -317,3 +317,60 @@ for (const eng of ['chromium', 'webkit', 'firefox']) {
     }
   });
 }
+
+// ---- v1.3.5: every touch control in the TV stage (incl. the CSS-rotated upright-phone stage) is a real 44px target after zoom ----
+// Measured on screen (getBoundingClientRect is rotation-invariant, so the short side of the rendered rect IS the visual size), per engine, per phase.
+const TAP_SIZES = [[320, 568], [360, 800], [390, 844], [412, 915]];
+const TAP_REPORT = [];
+const TAP_PHASES = [
+  ['welcome', []], ['lobby', [['loadSample'], ['setPhase', 'lobby']]], ['lcr', [['setPhase', 'lcr']]],
+  ['trivia-wager', [['setPhase', 'trivia'], ['triviaNext']]], ['trivia-question', [['triviaShowQuestion']]], ['trivia-reveal (scoreable cards)', [['triviaReveal']]],
+  ['price', [['setPhase', 'price'], ['priceNext']]], ['truths', [['setPhase', 'truths']]], ['auction', [['setPhase', 'auction'], ['auctionNext']]],
+  ['swap', [['setPhase', 'swap']]], ['lastcall', [['setPhase', 'lastcall']]], ['recap', [['setPhase', 'recap']]],
+  ['rules-overlay', [['setPhase', 'trivia'], ['showRules', 'overview']]], ['chip-totals-modal', [['chipPrompt', true]]],
+];
+function TAP_MEASURE() {
+  const stg = document.querySelector('.tv-stage'); if (!stg) return { err: 'no stage' };
+  const vis = (e) => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0.05; };
+  const nm = (e) => (e.id ? '#' + e.id : '') + '.' + String(e.className).trim().split(/\s+/).slice(0, 2).join('.');
+  const layer = document.querySelector('.tv-overlay');
+  const ctl = [...stg.querySelectorAll('button, [role=button], input:not([type=hidden]), select, summary, textarea, .ts.scoreable')].filter(vis)
+    .filter((e) => !(e.closest('details:not([open])') && !e.matches('summary')) && getComputedStyle(e).pointerEvents !== 'none' && e.getAttribute('aria-disabled') !== 'true' && !e.closest('.snow'))
+    .filter((e) => { const o = layer && layer.offsetParent !== null && getComputedStyle(layer).display !== 'none'; return !o || layer.contains(e); });
+  const sz = ctl.map((e) => { const r = e.getBoundingClientRect(); return { n: nm(e), m: Math.min(r.width, r.height), w: r.width, h: r.height, sc: e.matches('.ts.scoreable') }; });
+  const bad = sz.filter((s) => s.m < 43.5).map((s) => s.n + ' ' + s.m.toFixed(1) + ' (' + s.w.toFixed(0) + 'x' + s.h.toFixed(0) + ')');
+  const sc = sz.filter((s) => s.sc).map((s) => s.m);
+  return { count: sz.length, min: sz.length ? Math.min(...sz.map((s) => s.m)) : null, scMin: sc.length ? Math.min(...sc) : null, bad, rot: getComputedStyle(document.getElementById('tvWrap')).transform !== 'none' };
+}
+for (const eng of ['chromium', 'webkit', 'firefox']) {
+  test.describe(`v1.3.5 touch targets in the TV stage (${eng})`, () => {
+    let br; test.beforeAll(async () => { br = await ENGINES[eng].launch(); }); test.afterAll(async () => { if (br) await br.close(); });
+    for (const [w, h] of TAP_SIZES) {
+      test(`${w}x${h}: every visible TV control (scoreable team cards, header, rail, modals) measures >= 44px on screen`, async () => {
+        const ctx = await padCtx(br, eng, w, h); const page = await ctx.newPage();
+        page.on('pageerror', (e) => problems.push('pageerror: ' + e.message));
+        page.on('console', (m) => { if (m.type() === 'error') problems.push('console.error: ' + m.text()); });
+        await page.goto('/?view=tv&nosw=1'); await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForSelector('.tv-stage');
+        const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+        test.skip(!coarse, `${eng} does not report a coarse pointer under this emulation`);
+        let overall = Infinity, scMin = null, rot = null;
+        for (const [name, steps] of TAP_PHASES) {
+          for (const st of steps) await D(page, ...st);
+          if (name === 'rules-overlay' || name === 'chip-totals-modal') { await page.waitForSelector('.tv-overlay', { state: 'visible' }); await page.waitForTimeout(1200); } else await page.waitForTimeout(800);
+          const m = await page.evaluate(TAP_MEASURE);
+          expect(m.err, name).toBeUndefined();
+          expect(m.bad, `${eng} ${w}x${h} [${name}] controls under 44px on screen`).toEqual([]);
+          if (m.min !== null) overall = Math.min(overall, m.min);
+          if (m.scMin !== null) scMin = m.scMin; rot = m.rot;
+          if (name === 'chip-totals-modal') await D(page, 'chipPrompt', false);
+          if (name === 'rules-overlay') await D(page, 'setOverlay', null);
+        }
+        expect(scMin, 'scoreable team cards were measured in Trivia reveal').not.toBeNull();
+        TAP_REPORT.push(`${eng} ${w}x${h}${rot ? ' (rotated stage)' : ''}: scoreable team card short side ${scMin.toFixed(1)}px; smallest touch control in the stage across 14 phases/overlays ${overall.toFixed(1)}px`);
+        if (eng === 'chromium' && [[320, 568], [360, 800]].some(([a, b]) => a === w && b === h)) { await D(page, 'setPhase', 'trivia'); await D(page, 'triviaNext'); await D(page, 'triviaShowQuestion'); await D(page, 'triviaReveal'); await page.waitForTimeout(800); await page.screenshot({ path: path.join(SHOTS, `scoreable-cards-${w}x${h}-after.png`) }); }
+        await ctx.close();
+      });
+    }
+  });
+}
+test.afterAll(() => { if (TAP_REPORT.length) fs.writeFileSync(path.join(SHOTS, 'suite', 'rotated-stage-touch-target-sizes.txt'), TAP_REPORT.sort().join('\n') + '\n'); });

@@ -1033,7 +1033,8 @@ button.ts {
 @media (max-width: 500px) {
   .tv-stage.has-rail .score-taps { display: none; }
   .tv-stage.has-rail .qa .fact, .tv-stage.has-rail .qa [data-answer] .src { display: none; }
-  .tv-stage.has-rail .team-strip { transform: scale(.86); transform-origin: top center; margin-bottom: 0; }
+  .tv-stage.has-rail { --ts-s: .86; }
+  .tv-stage.has-rail .team-strip { transform: scale(var(--ts-s)); transform-origin: top center; margin-bottom: 0; }
   .tv-stage.has-rail .q-text { font-size: calc(2.4 * var(--u)); }
   .tv-stage.has-rail .welcome .wl-kicker { font-size: calc(1.3 * var(--u)); }
   .tv-stage.has-rail .welcome .wl-big { font-size: clamp(16px, calc(4.4 * var(--u)), 48px); }
@@ -1210,8 +1211,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .tv-mode .action-rail button { min-height: 44px; min-width: 44px; font-size: max(13px, calc(1.45 * var(--u))); padding-left: max(10px, calc(1.2 * var(--u))); padding-right: max(10px, calc(1.2 * var(--u))); }
   .tv-mode .action-rail .rail-next { font-size: max(14px, calc(1.7 * var(--u))); }
   .tv-mode .tv-stage.has-rail { --rail-h: 56px; padding-bottom: calc(60px + 1.2 * var(--u)); }
-  .tv-mode .tv-corner button, .tv-mode .tv-corner .tvc-pill, .tv-mode .tv-head button { min-height: 36px; min-width: 36px; }
-  .tv-mode .music-fab { min-height: 36px; }
+  .tv-mode .tv-corner button, .tv-mode .tv-corner .tvc-pill, .tv-mode .tv-head button { min-height: 44px; min-width: 44px; }
+  .tv-mode .music-fab { min-height: 44px; }
   .tv-mode .tv-main button, .tv-mode .tv-main input, .tv-mode .tv-main select, .tv-mode .tv-main [role=button] { min-height: 36px; min-width: 36px; }
   .tv-mode .tv-overlay button, .tv-mode .tv-overlay input, .tv-mode .tv-overlay select, .tv-mode .tv-overlay [role=tab], .tv-mode .tv-overlay .ov-x { min-height: 44px; min-width: 44px; }
 }
@@ -1285,7 +1286,9 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* v1.3.4: tiny phones (320x568 upright = rotated 568x320, 568x320 landscape) */
 @media (pointer: coarse) and (max-height: 520px), (pointer: coarse) and (max-width: 600px) and (orientation: portrait) {
-  .tv-mode .ts.scoreable { min-height: calc(44px / var(--fz, 1)); }
+  /* v1.3.5: 44px that survives fitTV's zoom (--fz) and the phone team-strip scale (--ts-s), measured on screen */
+  .tv-mode .tv-main button, .tv-mode .tv-main input, .tv-mode .tv-main select, .tv-mode .tv-main [role=button]:not(.seat) { min-height: calc(44px / var(--fz, 1)); min-width: calc(44px / var(--fz, 1)); }
+  .tv-mode .ts.scoreable { min-height: calc(44px / var(--fz, 1) / var(--ts-s, 1)); min-width: calc(44px / var(--fz, 1) / var(--ts-s, 1)); }
 }
 /* the Host timer dock is ~250px tall on a phone: it must scroll away like the header, not pin over the content */
 @media (max-width: 700px), (max-height: 520px) { .timer-dock { position: static; } }
@@ -1310,4 +1313,10 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .tv-mode .tv-stage[data-tiny] .tv-overlay .cp-name { font-size: 13px; } .tv-mode .tv-stage[data-tiny] .tv-overlay .cp-name small { font-size: 11px; }
 /* v1.3.4: crowded table fallback: seats show the name only */
 .circle.seat-lite .seat span, .circle.seat-lite .seat .seat-roll { display: none; }
+.tv-mode .circle.seat-lite .seat { min-width: 0; min-height: 0; }
+
+/* v1.3.5: in-stage pot -1/+1/+3 duplicate the 44px rail buttons; on touch + compact stages they would be 27-35px, so they are hidden there */
+@media (pointer: coarse) and (max-height: 520px), (pointer: coarse) and (max-width: 600px) and (orientation: portrait) { .tv-mode .pot-ctl .pot-btns { display: none; } }
+.tv-mode .circle.seat-ro .seat { pointer-events: none; cursor: default; }
+.tv-mode .tv-main .seat[role=button] { min-height: 36px; min-width: 36px; } /* legibility floor; seats are display-only on touch when they cannot reach 44px (seat-ro) */
 .tv-mode .circle.seat-lite .seat { min-width: 0; min-height: 0; }
