@@ -2,8 +2,8 @@
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const fs = require('fs');
-// Archived release folders (v1_0_1/ … v1_3_0/) are NEVER written by the suite. Legacy regression shots land under screens/v1_3_1/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
-const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_3_1'); // v1.3.1: older screens/v1_3_0 and earlier are never written
+// Archived release folders (v1_0_1/ … v1_3_1/) are NEVER written by the suite. Legacy regression shots land under screens/v1_3_2/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
+const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_3_2'); // v1.3.2: older screens/v1_3_1 and earlier are never written
 const SCREENS_ROOT = path.join(SCREENS_130, 'suite');
 const SCREENS = path.join(SCREENS_ROOT, 'v1_1_4', 'regression');
 fs.mkdirSync(SCREENS, { recursive: true });
@@ -378,7 +378,7 @@ test('Presentation (single-screen) mode hides spoilers; Undo (Ctrl+Z), persisten
 });
 
 for (const vp of [{ name: 'TV 1920x1080', w: 1920, h: 1080 }, { name: 'TV 1280x720', w: 1280, h: 720 }, { name: 'laptop 1440x900', w: 1440, h: 900 }, { name: 'phone host 393x852', w: 393, h: 852 }]) {
-  test(`Responsive: ${vp.name} — TV fits 16:9 without overflow; host has no horizontal scroll`, async ({ context }) => {
+  test(`Responsive: ${vp.name} — TV fills the screen without overflow; host has no horizontal scroll`, async ({ context }) => {
     const host = await openHost(context, { size: { width: vp.w, height: vp.h } });
     const tv = await openTV(context, { width: vp.w, height: vp.h });
     await dispatch(host, 'loadSample');
@@ -401,10 +401,11 @@ for (const vp of [{ name: 'TV 1920x1080', w: 1920, h: 1080 }, { name: 'TV 1280x7
         const kids = [...main.querySelectorAll('*')].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
         const mr = main.getBoundingClientRect();
         const maxBottom = Math.max(...kids.map((r) => r.bottom));
-        return { fitsW: stage.width <= innerWidth + 1, fitsH: stage.height <= innerHeight + 1, ratio: stage.width / stage.height, overflowPx: Math.round(maxBottom - mr.bottom) };
+        return { fitsW: stage.width <= innerWidth + 1, fitsH: stage.height <= innerHeight + 1, fillW: stage.width / innerWidth, fillH: stage.height / innerHeight, overflowPx: Math.round(maxBottom - mr.bottom) };
       });
       expect(m.fitsW && m.fitsH, `${ph} stage fits viewport`).toBe(true);
-      expect(Math.abs(m.ratio - 16 / 9)).toBeLessThan(0.02);
+      // v1.3.2: the stage fills the screen (no letterbox, no wasted margins) at every aspect ratio
+      expect(m.fillW, `${ph} stage fills width`).toBeGreaterThan(0.97); expect(m.fillH, `${ph} stage fills height`).toBeGreaterThan(0.97);
       expect(m.overflowPx, `${ph}: TV content overflows its area by ${m.overflowPx}px`).toBeLessThanOrEqual(2);
       const hs = await host.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(hs, `${ph}: host horizontal scroll`).toBeLessThanOrEqual(1);
@@ -477,12 +478,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-3-1) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-3-2) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-3-1'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-3-1')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-3-2'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-3-2')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);

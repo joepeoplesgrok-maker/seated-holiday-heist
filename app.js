@@ -62,7 +62,7 @@
     var s = '<div class="snow" aria-hidden="true">';
     for (var i = 0; i < 46; i++) {
       var left = (i * 37) % 100, delay = -((i * 1.7) % 14), dur = 9 + (i % 7) * 1.6, size = 0.25 + (i % 5) * 0.12, drift = (i % 2 ? 1 : -1) * (1 + i % 4);
-      s += '<i style="left:' + left + '%;animation-delay:' + delay.toFixed(1) + 's;animation-duration:' + dur.toFixed(1) + 's;--sz:' + size.toFixed(2) + 'cqw;--dx:' + drift + 'cqw"></i>';
+      s += '<i style="left:' + left + '%;animation-delay:' + delay.toFixed(1) + 's;animation-duration:' + dur.toFixed(1) + 's;--sz:calc(' + size.toFixed(2) + ' * var(--u));--dx:calc(' + drift + ' * var(--u))"></i>';
     }
     return s + '</div>';
   }
@@ -1506,14 +1506,17 @@
   // v1.0.1 (QA M1): measured seat ring for the LCR TV. Seats are spread at equal arc length on the
   // largest ellipse that fits the circle box (inset by the widest/tallest chip), and the chips shrink
   // step by step until no two seat boxes intersect (checked pairwise, with a small gap).
+  // v1.3.2: true when the stage is turned 90deg (upright phone), so measured widths/heights are swapped
+  function isRot(el) { try { var tf = getComputedStyle(el).transform; return tf !== 'none' && Math.abs(new DOMMatrix(tf).b) > 0.5; } catch (e) { return false; } }
   function layoutSeats(root) {
     var circle = root && root.querySelector('.circle'); if (!circle) return;
+    var rotd = isRot(root);
     var seats = Array.prototype.slice.call(circle.querySelectorAll('.seat')), n = seats.length; if (!n) return;
     var scales = [1, .94, .88, .82, .76, .7, .64, .58, .52], best = null;
     for (var si = 0; si < scales.length; si++) {
       circle.style.setProperty('--seat-scale', String(scales[si]));
-      var cr = circle.getBoundingClientRect(), W = cr.width, H = cr.height; if (!W || !H) return;
-      var dims = seats.map(function (el) { var r = el.getBoundingClientRect(); return [r.width, r.height]; });
+      var cr = circle.getBoundingClientRect(), W = rotd ? cr.height : cr.width, H = rotd ? cr.width : cr.height; if (!W || !H) return;
+      var dims = seats.map(function (el) { var r = el.getBoundingClientRect(); return rotd ? [r.height, r.width] : [r.width, r.height]; });
       var mw = Math.max.apply(null, dims.map(function (d) { return d[0]; })), mh = Math.max.apply(null, dims.map(function (d) { return d[1]; }));
       var rx = Math.max(0, (W - mw) / 2 - 2), ry = Math.max(0, (H - mh) / 2 - 2);
       // equal arc-length positions on the ellipse, seat 1 at 12 o'clock, clockwise
@@ -1534,13 +1537,31 @@
     var main = root && root.querySelector('.tv-main'), kid = main && main.firstElementChild;
     if (!kid) return;
     kid.style.zoom = '';
+    // v1.3.2: if the action rail wraps onto extra rows (narrow phone), reserve exactly the room it needs so it never covers the main card
+    var stg = root.querySelector('.tv-stage'), rl = stg && stg.querySelector('.action-rail');
+    if (stg) {
+      stg.style.paddingBottom = '';
+      if (rl && rl.offsetParent) { var need = Math.ceil(stg.clientHeight - rl.offsetTop + 4); if (need > parseFloat(getComputedStyle(stg).paddingBottom || 0) + 1) stg.style.paddingBottom = need + 'px'; }
+    }
     layoutSeats(root);
+    // v1.3.2: on an upright phone the stage is rotated 90deg, so "bottom" is measured in the stage's own frame
+    var rot = isRot(root);
+    var wr = root.getBoundingClientRect();
+    function bot(r) { return rot ? wr.right - r.left : r.bottom; }
     function over() {
       var mr = main.getBoundingClientRect(), max = -Infinity;
-      Array.prototype.forEach.call(main.querySelectorAll('*'), function (e) { var r = e.getBoundingClientRect(); if (r.width && r.height && r.bottom > max) max = r.bottom; });
-      return max - mr.bottom;
+      Array.prototype.forEach.call(main.querySelectorAll('*'), function (e) { var r = e.getBoundingClientRect(); if (r.width && r.height && bot(r) > max) max = bot(r); });
+      return max - bot(mr);
     }
-    for (var z = 1, n = 0; n < 12 && over() > 1; n++) { z = Math.max(0.6, z - 0.04); kid.style.zoom = String(z); if (z <= 0.6) break; }
+    // v1.3.2: the Final-Jeopardy card sits in a grid row above the team bar; when it is taller than its row it spills over the ribbon and the team cards
+    function top(r) { return rot ? wr.right - r.right : r.top; }
+    function over2() {
+      var jb = main.querySelector('.jp-board'), tsr = main.querySelector('.jeop .team-strip'); if (!jb || !tsr) return 0;
+      var b = jb.getBoundingClientRect(), t = tsr.getBoundingClientRect(), mr = main.getBoundingClientRect();
+      return Math.max(bot(b) - top(t), top(mr) - top(b));
+    }
+    var zmin = stg && stg.clientHeight < 520 ? 0.5 : 0.6; // short phone screens may shrink a little more before anything is clipped
+    for (var z = 1, n = 0; n < 14 && (over() > 1 || over2() > 1); n++) { z = Math.max(zmin, z - 0.04); kid.style.zoom = String(z); if (z <= zmin) break; }
     if (kid.style.zoom) layoutSeats(root);
   }
   window.addEventListener('resize', function () { ['tvWrap', 'presentStage', 'tvPreview'].forEach(function (id) { var el = document.getElementById(id); if (el) fitTV(el); }); });
