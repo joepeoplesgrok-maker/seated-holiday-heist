@@ -1365,3 +1365,17 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .sp-lastcall { background: linear-gradient(180deg, rgba(246,220,156,.28), rgba(232,194,122,.08)); }
 .sp-triviaTeam, .sp-triviaStreak { background: linear-gradient(180deg, rgba(79,182,230,.25), rgba(79,182,230,.06)); border-color: var(--ice); }
 .sp-price { background: linear-gradient(180deg, rgba(47,158,111,.3), rgba(47,158,111,.08)); border-color: #2f9e6f; }
+
+/* ---- v1.4.0 part 2: difficulty / lane pills, family question + item boxes ---- */
+.pill.diff { text-transform: capitalize; }
+.pill.diff-easy { background: #1f7a4d; color: #fff; }
+.pill.diff-medium { background: #b7791f; color: #fff; }
+.pill.diff-hard { background: #9b2c2c; color: #fff; }
+.pill.topic-pill { background: #2b4a6f; color: #fff; }
+.pill.seen-pill { background: #5b4a7a; color: #fff; }
+.pill.lane-pill.lane-stocking { background: #1f7a4d; color: #fff; }
+.pill.lane-pill.lane-showcase { background: #9b6b12; color: #fff; }
+.custom-box { border: 1px solid var(--line, rgba(255,255,255,.18)); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+.custom-box .custom-list { margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
+.rl-grid { display: grid; gap: 6px; margin: 8px 0; }
+.question-tools .rl-row { align-items: center; }

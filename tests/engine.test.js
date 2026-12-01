@@ -800,9 +800,9 @@ test('v1.1.4 Shuffle: Fisher-Yates order in state; Trivia / Price deal in that o
   assert.throws(() => st.dispatch('triviaForward'), /Round complete/);
   // price: deals in stored order, decade filter respected
   st.dispatch('setPhase', 'price'); const porder = st.dispatch('shufflePrice');
-  assert.equal(st.dispatch('priceForward').id, porder[0]);
+  assert.equal(st.dispatch('priceForward').id, porder.find(id => D.PRICE.find(p => p.id === id).lane === 'stocking'), 'default lane is Stocking');
   st.dispatch('shufflePrice'); const po2 = st.getState().price.order;
-  const first60s = po2.find(id => D.PRICE.find(p => p.id === id).decade === '1960s');
+  const first60s = po2.find(id => { const p = D.PRICE.find(x => x.id === id); return p.decade === '1960s' && p.lane === 'stocking'; });
   assert.equal(st.dispatch('priceForward', '1960s').id, first60s);
   assert.equal(st.getState().price.used.length, 1, 'index reset to item 1 by the shuffle');
   // undo + reset game reshuffles both
@@ -1606,4 +1606,122 @@ test('v1.4.0 rehearsal: refuses to start if the real game cannot be saved safely
   const store = E.createStore({ storage: bad, decks: D }); store.dispatch('addPlayers', 'Mom, Dad');
   assert.throws(() => store.startRehearsal(), /did not start/);
   assert.equal(E.isRehearsal(store.getState()), false); assert.equal(store.getState().players.length, 2);
+});
+
+/* ===================== v1.4.0 part 2: catalog rebalance, lanes, mixes, last-year memory, custom items ===================== */
+function seeded(seed = 11) { let x = seed; return () => { x = (x * 16807) % 2147483647; return (x - 1) / 2147483646; }; }
+
+test('v1.4.0 trivia rebalance: every one of 300 has a difficulty + topic; Traditions and Pop Culture are well represented; music is no longer dominant', () => {
+  const T = D.TRIVIA, by = (k) => T.reduce((m, q) => { m[q[k]] = (m[q[k]] || 0) + 1; return m; }, {});
+  for (const q of T) { assert.ok(['easy', 'medium', 'hard'].includes(q.difficulty), q.id + ' difficulty'); assert.ok(q.topic, q.id + ' topic'); }
+  const d = by('difficulty'), tp = by('topic');
+  assert.ok(d.easy >= 60 && d.medium >= 100 && d.hard >= 60, JSON.stringify(d));
+  assert.ok(tp['Traditions & History'] >= 40, 'Traditions ' + tp['Traditions & History']);
+  assert.ok(tp['Pop Culture'] >= 25, 'Pop Culture ' + tp['Pop Culture']);
+  assert.ok(tp['Holiday Music'] <= 45, 'Holiday Music ' + tp['Holiday Music']);
+  // the 36 swapped-in items replaced chart/music items: no h-item still asks about a chart position
+  assert.equal(T.filter(q => q.id[0] === 'h' && /No\. 1|chart/i.test(q.q)).length <= 3, true);
+});
+
+test('v1.4.0 price lanes: all 300 items carry a lane + tier that match the price (Stocking under $100, Showcase $100+)', () => {
+  const tiers = { tiny: [0, 5], small: [5, 25], mid: [25, 100], big: [100, 1000], grand: [1000, 1e9] };
+  for (const p of D.PRICE) {
+    assert.equal(p.lane, p.price < 100 ? 'stocking' : 'showcase', p.id);
+    const [lo, hi] = tiers[p.tier]; assert.ok(p.price >= lo && p.price < hi, p.id + ' tier ' + p.tier);
+  }
+  const c = E.priceLaneCounts(E.createInitialState(), D); assert.equal(c.stocking.total + c.showcase.total, 300);
+  assert.ok(c.stocking.total >= 150 && c.showcase.total >= 60);
+});
+
+test('v1.4.0 sources manifest carries difficulty + lane for the 600 items and matches decks.js', () => {
+  const man = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'sources_v1_4_0.json'), 'utf8'));
+  const by = new Map(man.items.map(x => [x.id, x]));
+  for (const q of D.TRIVIA) { assert.equal(by.get(q.id).difficulty, q.difficulty, q.id); assert.equal(by.get(q.id).topic, q.topic, q.id); }
+  for (const p of D.PRICE) { assert.equal(by.get(p.id).lane, p.lane, p.id); assert.equal(by.get(p.id).tier, p.tier, p.id); }
+});
+
+test('v1.4.0 default price round never mixes Stocking with Showcase; Showcase and Mixed are opt-in; an exhausted lane says how to continue', () => {
+  const s = E.createInitialState(); E.shufflePrice(s, D, seeded(5));
+  assert.equal(s.settings.priceLane, 'stocking');
+  const seen = []; for (let i = 0; i < 40; i++) seen.push(E.priceNext(s, D));
+  assert.ok(seen.every(p => p.price < 100), 'only stocking-sized items by default');
+  E.setPriceLane(s, 'showcase'); assert.ok(E.priceNext(s, D).price >= 100);
+  E.setPriceLane(s, 'mixed'); assert.equal(s.settings.priceLane, 'mixed');
+  assert.throws(() => E.setPriceLane(s, 'bogus'), /Stocking, Showcase or Mixed/);
+  const s2 = E.createInitialState(); E.shufflePrice(s2, D, seeded(6));
+  const total = D.PRICE.filter(p => p.lane === 'stocking').length;
+  for (let i = 0; i < total; i++) E.priceNext(s2, D);
+  assert.throws(() => E.priceNext(s2, D), /Stocking lane — switch lanes/);
+  E.setPriceLane(s2, 'showcase'); assert.equal(E.priceNext(s2, D).lane, 'showcase');
+  // through the store: the default first item is a stocking item
+  const st = E.createStore({ decks: D }); st.dispatch('setPhase', 'price'); assert.equal(st.dispatch('priceNext').lane, 'stocking');
+});
+
+test('v1.4.0 Family mix leans easy + Traditions/Pop Culture; Trivia night is harder; both keep all 300 in the deck', () => {
+  let famEasy = 0, nightEasy = 0, famTP = 0, nightTP = 0, famHard = 0, nightHard = 0;
+  for (let k = 0; k < 20; k++) {
+    for (const mode of ['family', 'night']) {
+      const s = E.createInitialState(); s.settings.triviaMix = mode; s.settings.skipLastYear = false;
+      const order = E.shuffleTrivia(s, D, seeded(100 + k)); assert.equal(order.length, 300); assert.equal(new Set(order).size, 300);
+      const first = order.slice(0, 40).map(id => D.TRIVIA.find(q => q.id === id));
+      const easy = first.filter(q => q.difficulty === 'easy').length, hard = first.filter(q => q.difficulty === 'hard').length, tp = first.filter(q => /Traditions|Pop Culture/.test(q.topic)).length;
+      if (mode === 'family') { famEasy += easy; famHard += hard; famTP += tp; } else { nightEasy += easy; nightHard += hard; nightTP += tp; }
+    }
+  }
+  assert.ok(famEasy > nightEasy * 1.5, 'family easy ' + famEasy + ' vs night ' + nightEasy);
+  assert.ok(famHard < nightHard * 0.6, 'family hard ' + famHard + ' vs night ' + nightHard);
+  assert.ok(famTP > nightTP, 'family leans Traditions/Pop Culture');
+  const st = E.createStore({ decks: D }); const m = st.dispatch('setTriviaMix', 'night'); assert.equal(m, 'night'); assert.equal(st.getState().settings.triviaMix, 'night');
+  assert.throws(() => st.dispatch('setTriviaMix', 'x'), /Family mix or Trivia night/);
+  assert.equal(E.createInitialState().settings.triviaMix, 'family', 'Family mix is the default');
+});
+
+test('v1.4.0 last-year memory: seen ids go to the back, custom items stay in front of the pool, Forget/Allow-repeats override, resetGame keeps it', () => {
+  const st = E.createStore({ decks: D }); st.dispatch('loadSample');
+  const seenT = D.TRIVIA.slice(0, 60).map(q => q.id), seenP = D.PRICE.slice(0, 50).map(p => p.id);
+  st.dispatch('addCustomTrivia', { q: 'Where did Grandpa propose?', a: 'The ice rink' });
+  const pr = st.dispatch('setPrior', { trivia: seenT.concat(['zzz', 'x9']), price: seenP, year: 2025 });
+  assert.equal(pr.trivia.length, 60, 'unknown + custom ids are dropped'); assert.equal(pr.price.length, 50); assert.equal(pr.year, 2025);
+  let order = st.dispatch('shuffleTrivia'); const cut = order.length - 60;
+  assert.deepEqual(new Set(order.slice(cut)), new Set(seenT), 'last 60 are exactly last year\'s');
+  assert.ok(order.indexOf(st.getState().trivia.custom[0].id) < cut, 'custom question stays in the live pool');
+  const po = st.dispatch('shufflePrice'); assert.deepEqual(new Set(po.slice(po.length - 50)), new Set(seenP));
+  // first dealt trivia question is never a repeat while unseen ones remain
+  st.dispatch('setPhase', 'trivia'); st.dispatch('setEraFilter', 'all');
+  for (let i = 0; i < 6; i++) { const q = st.dispatch('triviaForward'); assert.ok(!seenT.includes(q.id), q.id + ' was seen last year'); }
+  // resetGame keeps the prior list and custom items
+  st.dispatch('resetGame'); const s = st.getState(); assert.equal(s.prior.trivia.length, 60); assert.equal(s.trivia.custom.length, 1);
+  assert.deepEqual(new Set(s.trivia.order.slice(s.trivia.order.length - 60)), new Set(seenT));
+  // allow repeats
+  st.dispatch('setSkipLastYear', false); assert.equal(st.getState().settings.skipLastYear, false);
+  st.dispatch('shuffleTrivia'); const o2 = st.getState().trivia.order; assert.notDeepEqual(new Set(o2.slice(o2.length - 60)), new Set(seenT));
+  // forget
+  st.dispatch('setSkipLastYear', true); const n = st.dispatch('forgetPrior'); assert.equal(n, 110); assert.equal(st.getState().prior.trivia.length, 0);
+  assert.deepEqual(E.usedSummary(st.getState(), D).trivia.length >= 0, true);
+});
+
+test('v1.4.0 usedSummary lists only catalog ids that were dealt', () => {
+  const st = E.createStore({ decks: D }); st.dispatch('setPhase', 'trivia'); st.dispatch('addCustomTrivia', { q: 'Q?', a: 'A' });
+  for (let i = 0; i < 3; i++) st.dispatch('triviaForward');
+  st.dispatch('triviaSelect', st.getState().trivia.custom[0].id);
+  const u = E.usedSummary(st.getState(), D); assert.equal(u.trivia.length, 3); assert.ok(u.trivia.every(id => /^[cmh]\d+$/.test(id))); assert.deepEqual(u.price, []);
+});
+
+test('v1.4.0 custom Price items: name + year + price + fun fact; validated, dealt, scored, and kept through shuffle / round reset / new game', () => {
+  const st = E.createStore({ decks: D }); st.dispatch('loadSample');
+  assert.throws(() => st.dispatch('addCustomPrice', { name: '', year: 1974, price: 4 }), /name/);
+  assert.throws(() => st.dispatch('addCustomPrice', { name: 'Bike', year: 3, price: 4 }), /year/);
+  assert.throws(() => st.dispatch('addCustomPrice', { name: 'Bike', year: 1974, price: '' }), /price/);
+  assert.throws(() => st.dispatch('addCustomPrice', { name: 'Bike', year: 1974, price: -2 }), /price/);
+  const it = st.dispatch('addCustomPrice', { name: "Dad's first bike", year: 1974, price: '$49.95', fun: 'Red with a banana seat' });
+  assert.equal(it.price, 49.95); assert.equal(it.decade, '1970s'); assert.equal(it.lane, 'stocking'); assert.equal(it.desc, 'Red with a banana seat'); assert.equal(it.source, 'Family lore (custom item)');
+  const big = st.dispatch('addCustomPrice', { name: 'Grandpa Ford', year: 1965, price: 2400 }); assert.equal(big.lane, 'showcase'); assert.equal(big.tier, 'grand');
+  assert.equal(E.priceFind(D, it.id, st.getState()).name, "Dad's first bike"); assert.equal(E.priceFind(D, it.id), null, 'catalog lookup alone does not see it');
+  st.dispatch('setPhase', 'price'); st.dispatch('shufflePrice'); assert.equal(st.getState().price.custom.length, 2);
+  st.dispatch('priceSelect', it.id); st.dispatch('priceSetGuess', st.getState().teams[0].id, 40); st.dispatch('priceSetGuess', st.getState().teams[1].id, 60);
+  const r = st.dispatch('priceReveal'); assert.deepEqual(r.winners, [st.getState().teams[0].id]); assert.deepEqual(r.bust, [st.getState().teams[1].id]);
+  st.dispatch('resetRound'); assert.equal(st.getState().price.custom.length, 2);
+  st.dispatch('resetGame'); assert.equal(st.getState().price.custom.length, 2);
+  st.dispatch('setPriceLane', 'mixed'); const view = E.priceDeck(st.getState(), D); assert.equal(view.length, 302);
+  assert.equal(E.migrateState({ price: {} }).price.custom.length, 0);
 });

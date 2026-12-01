@@ -1098,8 +1098,8 @@
     var h = '<div class="modal-back wizard-back" data-ui="wizardClose" role="dialog" aria-modal="true" aria-label="Run of Show"><div class="modal wizard-modal" data-ui="noop">';
     h += '<button class="ov-x" data-ui="wizardClose" id="wizardX" aria-label="Close Run of Show">✕</button>';
     h += '<div class="rc-kicker">Pre-game Run of Show</div><h2>Get the night ready</h2>';
-    h += '<p class="wiz-lead" data-wiz-lead><b>Do this before people sit down.</b> Five quick steps — you can come back to any of them.</p>';
-    h += '<div class="wiz-tabs">' + ['Players', 'Gifts', 'Teams', 'Order', 'Print'].map(function (nm, k) { var i = k + 1; return '<button data-ui="wizardStep" data-step="' + i + '" class="' + (step === i ? 'on' : '') + '" id="wizTab' + i + '" aria-label="Step ' + i + ': ' + nm + '"><i>' + i + '</i><span>' + nm + '</span></button>'; }).join('') + '</div>';
+    h += '<p class="wiz-lead" data-wiz-lead><b>Do this before people sit down.</b> Six quick steps — you can come back to any of them.</p>';
+    h += '<div class="wiz-tabs">' + ['Players', 'Gifts', 'Teams', 'Order', 'Print', 'Questions'].map(function (nm, k) { var i = k + 1; return '<button data-ui="wizardStep" data-step="' + i + '" class="' + (step === i ? 'on' : '') + '" id="wizTab' + i + '" aria-label="Step ' + i + ': ' + nm + '"><i>' + i + '</i><span>' + nm + '</span></button>'; }).join('') + '</div>';
     if (step === 1) {
       h += '<h3>Players &amp; generations</h3><p>Add everyone and tag Grand / Adult / Kid so teams can mix generations.</p>';
       h += '<div class="row"><textarea id="quickAdd" rows="3" placeholder="Grandma Rose (grand), Uncle Mike (adult), Emma (kid)"></textarea><button data-ui="quickAdd" class="gold">Add players</button></div>';
@@ -1119,6 +1119,8 @@
       h += '<h3>Auction order &amp; Part 2 preview</h3>';
       h += '<ol class="wiz-ol" id="wizAuction">' + ros.auction.map(function (g) { return '<li>Gift #' + g.num + ' · ' + esc(g.clue) + (g.bundle === 'bundle' ? ' (2×$20)' : '') + '</li>'; }).join('') + '</ol>';
       h += '<p class="muted">Part 2 starts <b>lowest chips first</b> (ties break by seat). Last Call is <b>6+ chips, highest first</b>.</p>';
+    } else if (step === 6) {
+      h += '<h3>Questions &amp; items</h3><p>Pick how the deck is dealt, and add your own family questions and price items.</p><div class="rl-grid">' + shuffleModesHTML(s) + '</div>' + customQHTML(s) + customPriceHTML(s);
     } else {
       h += '<h3>GM cheat sheet</h3><p>Print the host sheet: rules numbers, length at a glance, teams and gift order, then a <b>Say this → press Next</b> script. It opens the print dialog for this page (a print stylesheet hides the controls).</p>';
       h += '<div class="row"><button data-ui="wizardPrint" class="gold big" id="wizPrint">Print cheat sheet</button></div>';
@@ -1126,7 +1128,7 @@
       h += '<div class="row"><label class="filebtn" id="wizPhotoFolder">📁 Pick photo folder<input type="file" id="wizPhotoFolderInput" webkitdirectory directory multiple accept="image/*" data-ui-change="photoFolder" data-mode="replace"></label><span class="muted">' + Media.photoCount() + ' saved on this device</span></div>';
     }
     h += '<div class="row end">' + (step > 1 ? '<button data-ui="wizardStep" data-step="' + (step - 1) + '">← Back</button>' : '') +
-      (step < 5 ? '<button data-ui="wizardStep" data-step="' + (step + 1) + '" class="gold" id="wizNext">Next →</button>' : '') + '</div></div></div>';
+      (step < 6 ? '<button data-ui="wizardStep" data-step="' + (step + 1) + '" class="gold" id="wizNext">Next →</button>' : '') + '</div></div></div>';
     return h;
   }
   function mountCheatSheet(s) {
@@ -1674,6 +1676,7 @@
     store = E.createStore({ storage: window.localStorage, decks: D });
     SFX.setMuted(S().settings.muted);
     ui.dockHidden = params.get('dock') === '0';
+    applyPriorFromStorage();
     lastRaw = rawState();
     store.subscribe(function (st, meta) {
       if (meta.action === 'external') { SFX.setMuted(S().settings.muted); render(); return; }
@@ -1754,6 +1757,7 @@
   function bootHost() {
     store = E.createStore({ storage: window.localStorage, decks: D });
     SFX.setMuted(S().settings.muted);
+    applyPriorFromStorage();
     lastRaw = rawState();
     store.subscribe(function (st, meta) {
       if (meta.action === 'external') { SFX.setMuted(S().settings.muted); render(); return; } // a change made on the TV
@@ -1783,7 +1787,7 @@
   }
   function lastRoster() { try { var r = JSON.parse(localStorage.getItem(ROSTER_KEY) || 'null'); return r && r.text ? r : null; } catch (e) { return null; } }
   function sfxFor(action) {
-    rememberRoster();
+    rememberRoster(); rememberUsed(); if (action === 'resetGame') applyPriorFromStorage(true);
     if (!action) return;
     if (/triviaReveal|priceReveal|truthsReveal|triviaApplyMarks|priceAutoScore|awardBonusToLeaders/.test(action)) SFX.chime();
     else if (action === 'auctionSell' || action === 'claimLeftover' || action === 'lcrAwardPot' || action === 'awardBonusToLeaders') SFX.gavel();
@@ -2005,6 +2009,58 @@
       '<div class="row tp-row">' + [30, 45, 60, 90].map(function (p) { return '<button data-ui="tvPreset" data-secs="' + p + '" class="preset" id="dkPre' + p + '">' + p + 's</button>'; }).join('') + btn('−10s', 'timerAdd', [-10], '', ' id="dkMinus"') + btn('+15s', 'timerAdd', [15], '') + '</div>' +
       '<p class="muted">Type <b>75</b>, <b>1:15</b> or <b>2m</b> and press Enter. Click the timer ring (or Space) to start / pause.</p>';
   }
+  /* v1.4.0 part 2: shuffle modes, price lanes, last-year memory, family questions + items */
+  var USED_KEY = 'holiday_heist_used_history';
+  function usedHistory() { try { var r = JSON.parse(localStorage.getItem(USED_KEY) || 'null'); return r && Array.isArray(r.trivia) ? r : null; } catch (e) { return null; } }
+  function rememberUsed() { // when the night ends keep which catalog questions + items were shown, so next year's shuffle skips them
+    try {
+      var s = S(); if (s.phase !== 'recap' || E.isRehearsal(s)) return;
+      var u = E.usedSummary(s, D); if (u.trivia.length + u.price.length < 2) return;
+      var prev = usedHistory(), same = prev && prev.trivia.join() === u.trivia.join() && prev.price.join() === u.price.join();
+      if (!same) localStorage.setItem(USED_KEY, JSON.stringify({ year: new Date().getFullYear(), savedAt: Date.now(), trivia: u.trivia, price: u.price }));
+    } catch (e) {}
+  }
+  function applyPriorFromStorage(force) { // a brand-new game starts with last year's ids loaded (skipped by the default shuffle)
+    try {
+      var s = S(), h = usedHistory(); if (!h || E.isRehearsal(s)) return;
+      if (!force && (s.prior.year || s.trivia.used.length || s.price.used.length)) return;
+      if (s.prior.year === h.year && s.prior.trivia.length === h.trivia.length) return;
+      store.dispatch('setPrior', h);
+    } catch (e) {}
+  }
+  function mixHTML(s) {
+    var m = s.settings.triviaMix === 'night' ? 'night' : 'family';
+    return '<div class="rl-row" id="mixRow"><span class="rl-k">Trivia mix</span><span class="rl-seg">' + [['family', 'Family mix', 'Leans easy + Traditions / Pop Culture'], ['night', 'Trivia night', 'Harder, flatter mix of easy / medium / hard']].map(function (e) {
+      return btn(e[1], 'setTriviaMix', [e[0]], 'seg-b' + (m === e[0] ? ' on' : ''), ' id="mix-' + e[0] + '" aria-pressed="' + (m === e[0]) + '" title="' + e[2] + '"'); }).join('') + '</span></div>';
+  }
+  function laneHTML(s) {
+    var l = s.settings.priceLane || 'stocking', c = E.priceLaneCounts(s, D);
+    return '<div class="rl-row" id="laneRow"><span class="rl-k">Price lane</span><span class="rl-seg">' + [['stocking', 'Stocking (under $100)', c.stocking], ['showcase', 'Showcase ($100+)', c.showcase], ['mixed', 'Mixed', null]].map(function (e) {
+      return btn(e[1] + (e[2] ? ' · ' + e[2].left : ''), 'setPriceLane', [e[0]], 'seg-b' + (l === e[0] ? ' on' : ''), ' id="lane-' + e[0] + '" aria-pressed="' + (l === e[0]) + '" title="' + (e[0] === 'mixed' ? 'Everything together — a 98-cent toy can sit beside a $25,000 car' : 'Only ' + e[0] + ' items are dealt') + '"'); }).join('') + '</span></div>';
+  }
+  function lastYearHTML(s) {
+    var n = s.prior.trivia.length + s.prior.price.length, skip = s.settings.skipLastYear !== false;
+    if (!n) return '<div class="rl-row" id="lastYearRow"><span class="rl-k">Last year</span><span class="muted">Nothing saved yet — after the recap, this laptop remembers which questions and items were used so next year skips them.</span></div>';
+    return '<div class="rl-row" id="lastYearRow"><span class="rl-k">Last year</span><span class="rl-seg">' + btn(skip ? 'Skipping ' + n + ' seen' : 'Repeats allowed', 'setSkipLastYear', [!skip], 'seg-b' + (skip ? ' on' : ''), ' id="dkSkipLast" aria-pressed="' + skip + '" title="Questions and items used at last year\'s party go to the back of the deck"') +
+      uiBtn('Forget last year', 'forgetPriorUi', '', ' id="dkForgetPrior" title="Clear the remembered list so any question can come up again"') + '</span></div>';
+  }
+  function shuffleModesHTML(s) { return mixHTML(s) + laneHTML(s) + lastYearHTML(s); }
+  function diffPill(q) { return q && q.difficulty ? '<span class="pill diff diff-' + q.difficulty + '">' + q.difficulty + '</span>' : ''; }
+  function customQHTML(s) {
+    var list = s.trivia.custom;
+    return '<div class="custom-q custom-box" data-cq-box id="customQ"><div class="gear-h">Your family questions <span class="muted">(' + list.length + ')</span></div><p class="muted">Questions only your family can answer. They join the deck, always stay in the pool and are never skipped as "seen last year".</p>' +
+      '<div class="grid2"><input data-f="q" placeholder="Question" aria-label="Family question"><input data-f="a" placeholder="Answer" aria-label="Answer"><input data-f="f" placeholder="Fun fact (optional)" aria-label="Fun fact"><input data-f="s" placeholder="Source (optional, e.g. Grandma)" aria-label="Source"></div><button data-ui="addCustom" class="gold" id="addCustomQ">Add question</button>' +
+      (list.length ? '<ul class="custom-list" id="customQList">' + list.map(function (q) { return '<li>' + esc(q.q) + ' → <b>' + esc(q.a) + '</b></li>'; }).join('') + '</ul>' : '') + '</div>';
+  }
+  function customPriceHTML(s) {
+    var list = s.price.custom || [];
+    return '<div class="custom-q custom-box" data-cp-box id="customP"><div class="gear-h">Your family price items <span class="muted">(' + list.length + ')</span></div><p class="muted">Add an item with its real price — "Dad\'s first bike, 1974, $49.95". It joins the deck for Price Is Right.</p>' +
+      '<div class="grid2"><input data-f="n" placeholder="Item name" aria-label="Item name"><input data-f="y" type="number" min="1900" max="2100" placeholder="Year (1974)" aria-label="Year"><input data-f="p" type="number" min="0" step="0.01" placeholder="Price in $ (49.95)" aria-label="Price in dollars"><input data-f="u" placeholder="Fun fact / clue (optional)" aria-label="Fun fact"></div><button data-ui="addCustomPrice" class="gold" id="addCustomP">Add item</button>' +
+      (list.length ? '<ul class="custom-list" id="customPList">' + list.map(function (p) { return '<li>' + esc(p.name) + ' · ' + p.year + ' · $' + p.price.toFixed(2) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
+  }
+  function questionToolsHTML(s) {
+    return '<div class="sub-h">Questions &amp; items</div><div class="rl-grid question-tools" id="questionTools">' + shuffleModesHTML(s) + '</div>' + customQHTML(s) + customPriceHTML(s);
+  }
   // v1.4.0 optional house rules (OFF by default) and Rehearsal mode controls
   function houseRulesHTML(s) {
     var ll = !!s.settings.lastLook, mr = !!s.settings.enforceMinRaise;
@@ -2042,9 +2098,9 @@
     g += '<div class="gear-sec"><div class="gear-h">Game &amp; round settings</div>' + roundLengthsHTML(s, true);
     g += '<div class="rl-row shuffle-row"><span class="rl-k">Shuffle</span><span class="rl-seg">' + btn('🔀 Shuffle Trivia', 'shuffleTrivia', null, '', ' id="dkShuffleTrivia" title="New random question order · back to Question 1"') + btn('🔀 Shuffle Price Items', 'shufflePrice', null, '', ' id="dkShufflePrice" title="New random item order · back to Item 1"') + '</span></div>';
     g += '<div class="rl-row"><span class="rl-k">Trivia era</span><span class="rl-seg">' + [['all', 'All'], ['classics', 'Classics'], ['movies', 'Movies'], ['modern', 'Modern']].map(function (e) { return btn(e[1], 'setEraFilter', [e[0]], 'seg-b' + ((s.trivia.eraFilter || 'all') === e[0] ? ' on' : ''), ' id="era-' + e[0] + '"'); }).join('') + '</span></div>';
-    g += '<div class="rl-row"><span class="rl-k">Price decade</span><span class="rl-seg">' + [['all', 'All'], ['1950s', '50s'], ['1960s', '60s'], ['1970s', '70s'], ['1980s', '80s']].map(function (d) { return segBtn(d[1], (ui.priceDecade || 'all') === d[0], 'data-ui="tvDecade" data-v="' + d[0] + '" id="dec-' + d[0] + '"'); }).join('') + '</span></div></div>';
+    g += '<div class="rl-row"><span class="rl-k">Price decade</span><span class="rl-seg">' + [['all', 'All'], ['1950s', '50s'], ['1960s', '60s'], ['1970s', '70s'], ['1980s', '80s']].map(function (d) { return segBtn(d[1], (ui.priceDecade || 'all') === d[0], 'data-ui="tvDecade" data-v="' + d[0] + '" id="dec-' + d[0] + '"'); }).join('') + '</span></div>' + shuffleModesHTML(s) + '</div>';
     g += '<div class="gear-sec"><div class="gear-h">Rounds</div><div class="pop-list rounds-list">' + PHASE_NAV.map(function (p) { return btn(p[1], 'setPhase', [p[0]], p[0] === s.phase ? 'on' : '', ' id="gp-' + p[0] + '"'); }).join('') + '</div></div>';
-    g += '<div class="gear-sec"><div class="gear-h">Setup</div><div class="pop-list">' + uiBtn('Players · Teams · Gifts…', 'tvDrawer', 'gold-o', ' id="dkSetup"') + uiBtn('Rules Cards', 'tvRules') + rehearsalBtnHTML(s) + '</div></div>';
+    g += '<div class="gear-sec"><div class="gear-h">Setup</div><div class="pop-list">' + uiBtn('Players · Teams · Gifts…', 'tvDrawer', 'gold-o', ' id="dkSetup"') + uiBtn('＋ Family questions &amp; items…', 'openQuestions', '', ' id="dkQuestions"') + uiBtn('Rules Cards', 'tvRules') + rehearsalBtnHTML(s) + '</div></div>';
     g += '<div class="gear-sec"><div class="gear-h">Display, audio &amp; backup</div><div class="pop-list">' +
       btn(s.settings.muted ? 'Sound Off' : 'Sound On', 'setMuted', [!s.settings.muted], s.settings.muted ? '' : 'on', ' id="dkSound"') +
       btn(s.settings.snow ? 'Snow On' : 'Snow Off', 'setSnow', [!s.settings.snow], s.settings.snow ? 'on' : '', ' id="dkSnow"') +
@@ -2184,7 +2240,7 @@
     musicClear: function () { Media.clearTracks().then(function () { ui.musicSkip = 0; render(); showToast('Music files cleared'); }); },
     wizardOpen: function () { ui.wizard = 1; render(); },
     wizardClose: function () { ui.wizard = 0; render(); },
-    wizardStep: function (el) { ui.wizard = Math.max(1, Math.min(5, Number(el.getAttribute('data-step') || 1))); render(); },
+    wizardStep: function (el) { ui.wizard = Math.max(1, Math.min(6, Number(el.getAttribute('data-step') || 1))); render(); },
     wizardPrint: function () { window.print(); },
     photoDrop: function () {},
 
@@ -2409,6 +2465,7 @@
         return '<div class="gr"><b>#' + g.num + '</b><input value="' + esc(g.clue) + '" data-change="editGiftClue" data-id="' + g.id + '" aria-label="Clue"><select data-change="editGiftBundle" data-id="' + g.id + '"><option value="single"' + (g.bundle === 'single' ? ' selected' : '') + '>$40</option><option value="bundle"' + (g.bundle === 'bundle' ? ' selected' : '') + '>2×$20</option></select>' + btn('✕', 'removeGift', [g.id], 'xs danger') + '</div>';
       }).join('') + '</div>';
       h += lobbyMediaHTML(s);
+      h += questionToolsHTML(s);
       h += '<div class="row end">' + uiBtn('Run of Show / Print cheat sheet', 'wizardOpen', '', ' id="hostWizard"') + btn('Start Level 1: Holiday Dice →', 'setPhase', ['lcr'], 'gold') + '</div>';
       return h;
     },
@@ -2438,12 +2495,13 @@
       var all = D.TRIVIA.concat(s.trivia.custom);
       var tri = E.roundInfo(s, 'trivia');
       var h = '<h2>Level 2A · Christmas Trivia <small>' + s.trivia.used.length + ' of ' + all.length + ' used · round: ' + (tri.limit ? tri.limit + ' questions' : 'no limit') + '</small></h2>';
+      h += '<div class="rl-grid" id="triviaModes">' + mixHTML(s) + lastYearHTML(s) + '</div>';
       h += '<div class="row"><select data-change="setEraFilter"><option value="all">Balanced mix (all eras)</option>' + Object.keys(D.ERAS).map(function (k) { return '<option value="' + k + '"' + (s.trivia.eraFilter === k ? ' selected' : '') + '>' + D.ERAS[k].label + '</option>'; }).join('') + (s.trivia.custom.length ? '<option value="custom"' + (s.trivia.eraFilter === 'custom' ? ' selected' : '') + '>Family (custom)</option>' : '') + '</select>' +
         btn('← Prev', 'triviaPrev', null, '', ' id="prevTrivia"' + (s.trivia.used.indexOf(s.trivia.currentId) > 0 ? '' : ' disabled')) + btn('Next →', 'triviaForward', null, '', ' id="fwdTrivia"') +
         btn('Deal next question', 'triviaNext', null, 'gold', ' id="dealTrivia"') + btn('🔀 Shuffle Questions', 'shuffleTrivia', null, '', ' id="shuffleTrivia" title="New random order · back to Question 1"') +
         '</div>' + picker('trivPick', 'triviaSelect', 'Search ' + all.length + ' questions…', groupsOf(all, function (x) { return D.ERAS[x.era] ? D.ERAS[x.era].label : 'Family (custom)'; }), function (x) { return x.id; }, function (x) { return x.q; }, s.trivia.used, q && q.id) + leftCounts(all, s.trivia.used, function (x) { return D.ERAS[x.era] ? D.ERAS[x.era].short : 'Family'; });
       if (q) {
-        h += '<div class="host-card"><div class="hc-meta"><span class="era era-' + q.era + '">' + esc(D.ERAS[q.era] ? D.ERAS[q.era].label : 'Family Trivia') + '</span><span class="spoiler-tag">HOST ONLY</span></div><div class="hc-q">' + esc(q.q) + '</div>' +
+        h += '<div class="host-card"><div class="hc-meta"><span class="era era-' + q.era + '">' + esc(D.ERAS[q.era] ? D.ERAS[q.era].label : 'Family Trivia') + '</span>' + diffPill(q) + (q.topic ? '<span class="pill topic-pill">' + esc(q.topic) + '</span>' : '') + (s.prior.trivia.indexOf(q.id) >= 0 ? '<span class="pill seen-pill" title="Used at last year\'s party">seen last year</span>' : '') + '<span class="spoiler-tag">HOST ONLY</span></div><div class="hc-q">' + esc(q.q) + '</div>' +
           (q.choices ? '<div class="hc-choices">' + q.choices.map(function (c, i) { return '<span>' + 'ABCD'[i] + '. ' + esc(c) + '</span>'; }).join('') + '</div>' : '') +
           '<div class="hc-a"><small>Answer</small><b>' + esc(q.a) + '</b></div>' + (q.fact ? '<div class="hc-fact">' + esc(q.fact) + '</div>' : '') +
           '<div class="hc-src">Source: ' + esc(q.source) + (q.url ? ' · <a href="' + esc(q.url) + '" target="_blank" rel="noopener">link</a>' : '') + '</div>' +
@@ -2455,23 +2513,25 @@
       } else h += '<p class="muted">Deal a question — the TV first shows only the era &amp; category (wager time), then the question, and the answer only when you Reveal.</p>';
       if (s.trivia.bonusPot > 0) h += '<div class="row bonus-row" id="hostBonus"><span class="pill gold">Trivia Bonus Pot: ' + s.trivia.bonusPot + ' chips</span>' + s.teams.map(function (t) { return btn('→ ' + esc(t.name), 'triviaAwardBonus', [[t.id]], 'xs'); }).join('') + btn('Split between all teams', 'triviaAwardBonus', [s.teams.map(function (t) { return t.id; })], 'xs', ' id="hostBonusSplit"') + '</div>';
       h += wagerBlock(s, key);
-      h += '<details class="custom-q"><summary>+ Add a custom family trivia question</summary><div class="grid2"><input id="cq" placeholder="Question"><input id="ca" placeholder="Answer"><input id="cf" placeholder="Fun fact (optional)"><input id="cs" placeholder="Source (optional, e.g. Grandma)"></div><button data-ui="addCustom" class="gold">Add question</button></details>';
+      h += customQHTML(s);
       h += '<div class="row end">' + btn('Round B: Vintage Price Is Right →', 'setPhase', ['price'], 'gold') + '</div>';
       return h;
     },
     price: function (s) {
-      var it = s.price.currentId ? E.priceFind(D, s.price.currentId) : null, key = E.roundKey(s);
+      var it = s.price.currentId ? E.priceFind(D, s.price.currentId, s) : null, key = E.roundKey(s);
       var pri = E.roundInfo(s, 'price');
-      var h = '<h2>Level 2B · Vintage Price Is Right <small>' + s.price.used.length + ' of ' + D.PRICE.length + ' used · round: ' + (pri.limit ? pri.limit + ' items' : 'no limit') + '</small></h2>';
+      var PD = E.priceDeck(s, D);
+      var h = '<h2>Level 2B · Vintage Price Is Right <small>' + s.price.used.length + ' of ' + PD.length + ' used · round: ' + (pri.limit ? pri.limit + ' items' : 'no limit') + '</small></h2>';
       var decs = ['1950s', '1960s', '1970s', '1980s'];
+      h += '<div class="rl-grid" id="priceModes">' + laneHTML(s) + lastYearHTML(s) + '</div>';
       h += '<div class="row"><select data-ui-change="priceDecade" aria-label="Decade for Next item"><option value="all">Balanced mix (all decades)</option>' + decs.map(function (d) { return '<option value="' + d + '"' + (ui.priceDecade === d ? ' selected' : '') + '>' + d + ' only</option>'; }).join('') + '</select>' +
         btn('← Prev', 'pricePrev', null, '', ' id="prevPrice"' + (s.price.used.indexOf(s.price.currentId) > 0 ? '' : ' disabled')) + btn('Next →', 'priceForward', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, '', ' id="fwdPrice"') +
         btn('Next item', 'priceNext', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, 'gold', ' id="nextPrice"') + btn('🔀 Shuffle Items', 'shufflePrice', null, '', ' id="shufflePrice" title="New random order · back to Item 1"') + '</div>' +
-        picker('pricePick', 'priceSelect', 'Search ' + D.PRICE.length + ' items…', groupsOf(D.PRICE, function (x) { return x.decade; }), function (x) { return x.id; }, function (x) { return x.year + ' · ' + x.name; }, s.price.used, it && it.id) + leftCounts(D.PRICE, s.price.used, function (x) { return x.decade; });
+        picker('pricePick', 'priceSelect', 'Search ' + PD.length + ' items…', groupsOf(PD, function (x) { return x.decade; }), function (x) { return x.id; }, function (x) { return x.year + ' · ' + x.name; }, s.price.used, it && it.id) + leftCounts(PD, s.price.used, function (x) { return x.decade; });
       if (it) {
         var live = E.scorePrice(s.price.guesses, it.price);
-        h += '<div class="host-card"><div class="hc-meta"><span class="era">' + it.year + ' · ' + it.decade + '</span><span class="spoiler-tag">HOST ONLY</span></div><div class="hc-q">' + esc(it.name) + '</div><div class="hc-fact">' + esc(it.desc) + '</div>' +
-          '<div class="hc-a"><small>Original price</small><b>' + money(it.price) + '</b></div><div class="hc-fact">' + esc(it.note) + '</div><div class="hc-src">Source: ' + esc(it.source) + ' · <a href="' + esc(it.url) + '" target="_blank" rel="noopener">link</a></div></div>';
+        h += '<div class="host-card"><div class="hc-meta"><span class="era">' + it.year + ' · ' + it.decade + '</span><span class="pill lane-pill lane-' + E.priceLaneOf(it) + '">' + (E.priceLaneOf(it) === 'showcase' ? 'Showcase' : 'Stocking') + '</span>' + (s.prior.price.indexOf(it.id) >= 0 ? '<span class="pill seen-pill" title="Used at last year\'s party">seen last year</span>' : '') + '<span class="spoiler-tag">HOST ONLY</span></div><div class="hc-q">' + esc(it.name) + '</div><div class="hc-fact">' + esc(it.desc) + '</div>' +
+          '<div class="hc-a"><small>Original price</small><b>' + money(it.price) + '</b></div><div class="hc-fact">' + esc(it.note) + '</div><div class="hc-src">Source: ' + esc(it.source) + (it.url ? ' · <a href="' + esc(it.url) + '" target="_blank" rel="noopener">link</a>' : '') + '</div></div>';
         h += '<div class="sub-h">Whiteboard guesses</div><div class="guesses">';
         s.teams.forEach(function (t) {
           var g = s.price.guesses[t.id], tag = '';
@@ -2482,6 +2542,7 @@
       } else h += '<p class="muted">Pick an item. The TV shows name, year and description — the price stays hidden until Reveal.</p>';
       h += wagerBlock(s, key);
       if (it) h += '<div class="row round-row"><span class="pill" id="hostInum">' + esc(roundLabel({ number: pri.number, limit: pri.limit, bonus: pri.bonus }, 'Item')) + '</span>' + roundBadge(pri, 'Item') + (pri.complete ? btn('Play 1 More', 'pricePlayMore', ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null, '', ' id="playMorePrice"') : '') + '</div>';
+      h += customPriceHTML(s);
       h += '<div class="row end">' + btn('Round C: Two Truths →', 'setPhase', ['truths'], 'gold' + (pri.complete ? ' pulse-gold' : ''), pri.complete ? ' id="roundDonePrice"' : '') + '</div>';
       return h;
     },
@@ -2657,7 +2718,18 @@
       ui.dice = []; act('lcrApplyRoll', faces);
     },
     awardPot: function () { var v = document.getElementById('lcrWinner').value; if (!v) return showToast('Pick the pot winner', true); act('lcrAwardPot', v); },
-    addCustom: function () { var g = function (id) { return document.getElementById(id).value; }; if (act('addCustomTrivia', { q: g('cq'), a: g('ca'), fact: g('cf'), source: g('cs') })) showToast('Custom question added'); },
+    addCustom: function (el) {
+      var box = el && el.closest ? el.closest('[data-cq-box]') : null; if (!box) return;
+      var g = function (f) { var i = box.querySelector('[data-f="' + f + '"]'); return i ? i.value : ''; };
+      if (act('addCustomTrivia', { q: g('q'), a: g('a'), fact: g('f'), source: g('s') })) showToast('Family question added');
+    },
+    addCustomPrice: function (el) {
+      var box = el && el.closest ? el.closest('[data-cp-box]') : null; if (!box) return;
+      var g = function (f) { var i = box.querySelector('[data-f="' + f + '"]'); return i ? i.value : ''; };
+      if (act('addCustomPrice', { name: g('n'), year: g('y'), price: g('p'), fun: g('u') })) showToast('Family price item added');
+    },
+    forgetPriorUi: function () { if (act('forgetPrior')) { try { localStorage.removeItem(USED_KEY); } catch (e) {} showToast('Forgot last year\'s list — every question can come up again'); } },
+    openQuestions: function () { if (document.body.getAttribute('data-view') === 'tv' || document.getElementById('tvDock')) { tvui.pop = null; tvui.drawer = true; render(); } else { ui.wizard = 6; render(); } },
     randPrompt: function () { var p = D.TRUTH_PROMPTS[Math.floor(Math.random() * D.TRUTH_PROMPTS.length)]; act('truthsPrompt', p, false); },
     sell: function () { var c = document.getElementById('contents'); act('auctionSell', { contents: c ? c.value : '', override: ui.override }); }
   };

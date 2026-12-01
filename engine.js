@@ -46,12 +46,13 @@
       roundSnap: null,
       l2: { wagers: {}, results: {}, payoutMode: 'split' },
       trivia: { currentId: null, revealed: false, stage: 'wager', used: [], custom: [], eraFilter: 'all', bonusPot: 0, order: [], marks: {} },
-      price: { currentId: null, revealed: false, used: [], guesses: {}, result: null, archive: {}, order: [] },
+      price: { currentId: null, revealed: false, used: [], guesses: {}, result: null, archive: {}, order: [], custom: [] },
       truths: { teamId: null, playerId: null, labels: ['', '', ''], prompt: null, showPrompt: false, lieIdx: null, revealed: false, outcome: null, done: [], spotted: {} },
       auction: { giftId: null, bid: 0, leaderId: null, lastSold: null },
       swap: { order: [], idx: 0, done: false, lastAction: null, orderMode: 'low', noStealBack: {} },
       lastcall: { queue: [], idx: 0, done: false, pending: null, lookFrom: -1, near: [] },
       rehearsal: null,
+      prior: { trivia: [], price: [], year: null },
       stats: { spent: {}, steals: {}, shields: {}, timesStolenFrom: {} },
       flash: null,
       log: [],
@@ -228,7 +229,7 @@
     var ph = s.phase, snap = s.roundSnap && s.roundSnap.phase === ph ? s.roundSnap : null, base = createInitialState();
     if (ph === 'lcr') { restoreSnap(s, snap); s.lcr = base.lcr; lcrStartRound(s); }
     else if (ph === 'trivia') { restoreSnap(s, snap); clearResults(s, 'trivia:'); s.l2.wagers = {}; var c = s.trivia.custom, f = s.trivia.eraFilter, o = s.trivia.order; s.trivia = base.trivia; s.trivia.custom = c; s.trivia.eraFilter = f; s.trivia.order = o; s.trivia.bonusPot = snap ? snap.bonusPot : 0; }
-    else if (ph === 'price') { restoreSnap(s, snap); clearResults(s, 'price:'); s.l2.wagers = {}; var po = s.price.order; s.price = base.price; s.price.order = po; }
+    else if (ph === 'price') { restoreSnap(s, snap); clearResults(s, 'price:'); s.l2.wagers = {}; var po = s.price.order, pc = s.price.custom; s.price = base.price; s.price.order = po; s.price.custom = pc || []; }
     else if (ph === 'truths') { restoreSnap(s, snap); clearResults(s, 'truths:'); s.l2.wagers = {}; s.truths = base.truths; if (s.teams.length) s.truths.teamId = s.teams[0].id; }
     else if (ph === 'auction') { restoreSnap(s, snap, true); s.auction = base.auction; }
     else if (ph === 'swap') { restoreSnap(s, snap, true); s.swap = base.swap; swapStart(s); }
@@ -241,10 +242,10 @@
   // v1.1.4 Reset Whole Game: fresh night (5 chips each, back to the Lobby) — roster, teams, gifts and custom questions stay
   function resetGame(s) {
     var base = createInitialState();
-    var keep = { players: s.players, teams: s.teams, gifts: s.gifts, seq: s.seq, settings: s.settings, custom: s.trivia.custom };
+    var keep = { players: s.players, teams: s.teams, gifts: s.gifts, seq: s.seq, settings: s.settings, custom: s.trivia.custom, priceCustom: s.price.custom, prior: s.prior };
     Object.keys(base).forEach(function (k) { s[k] = base[k]; });
     s.players = keep.players.map(function (p) { p.chips = START_CHIPS; return p; });
-    s.teams = keep.teams; s.seq = keep.seq; s.settings = keep.settings; s.trivia.custom = keep.custom;
+    s.teams = keep.teams; s.seq = keep.seq; s.settings = keep.settings; s.trivia.custom = keep.custom; s.price.custom = keep.priceCustom || []; s.prior = keep.prior || s.prior;
     s.gifts = keep.gifts.map(function (g) { g.ownerId = null; g.status = 'wrapped'; g.frozen = false; g.soldFor = null; g.leftover = false; g.stolenCount = 0; g.contents = ''; return g; });
     s.phase = 'lobby';
     log(s, 'New game — everyone is back to ' + START_CHIPS + ' chips', 'info');
@@ -587,9 +588,24 @@
     });
     return { winners: winners, bust: bust, exact: exact, diffs: diffs, allBust: winners.length === 0 && bust.length > 0 };
   }
-  function priceFind(decks, id) { for (var i = 0; i < decks.PRICE.length; i++) if (decks.PRICE[i].id === id) return decks.PRICE[i]; return null; }
+  function priceDeck(s, decks) { return s && s.price && s.price.custom && s.price.custom.length ? decks.PRICE.concat(s.price.custom) : decks.PRICE; }
+  function priceFind(decks, id, s) { var d = priceDeck(s, decks); for (var i = 0; i < d.length; i++) if (d[i].id === id) return d[i]; return null; }
+  // v1.4.0 custom Price Is Right items: name, year, real price and a fun fact. They are never "seen last year" and always stay in the pool.
+  function addCustomPrice(s, it) {
+    it = it || {}; var name = String(it.name || '').trim(), year = int(it.year), price = Number(String(it.price == null ? '' : it.price).replace(/[$,\s]/g, ''));
+    if (!name) throw HeistError('Custom item needs a name');
+    if (!(year >= 1900 && year <= 2100)) throw HeistError('Enter the year (like 1975)');
+    if (!isFinite(price) || price <= 0 || String(it.price).trim() === '') throw HeistError('Enter the price in dollars');
+    price = Math.round(price * 100) / 100;
+    var fun = String(it.fun || '').trim(), id = nextId(s, 'xp');
+    var item = { id: id, name: name, year: year, price: price, decade: Math.floor(year / 10) * 10 + 's', desc: fun || name + ' (' + year + ')',
+      note: 'Family item: ' + name + ' cost $' + price.toFixed(2) + ' in ' + year + '.', source: 'Family lore (custom item)', url: '', tier: price < 5 ? 'tiny' : price < 25 ? 'small' : price < 100 ? 'mid' : price < 1000 ? 'big' : 'grand', lane: price < 100 ? 'stocking' : 'showcase', custom: true };
+    item.clue = item.desc; item.sourceUrl = '';
+    s.price.custom.push(item); log(s, 'Added custom price item: ' + name, 'info');
+    return item;
+  }
   function priceSelect(s, decks, id) {
-    if (!priceFind(decks, id)) throw HeistError('Unknown item');
+    if (!priceFind(decks, id, s)) throw HeistError('Unknown item');
     // v1.1.0: whiteboard guesses are remembered per item, so Prev/Next never loses them
     s.price.archive = s.price.archive || {};
     if (s.price.currentId && Object.keys(s.price.guesses || {}).length) s.price.archive[s.price.currentId] = clone(s.price.guesses);
@@ -603,7 +619,7 @@
   }
   function priceForward(s, decks, decade, rand) {
     var u = s.price.used, i = u.indexOf(s.price.currentId);
-    if (i >= 0 && i < u.length - 1) { priceSelect(s, decks, u[i + 1]); return priceFind(decks, u[i + 1]); }
+    if (i >= 0 && i < u.length - 1) { priceSelect(s, decks, u[i + 1]); return priceFind(decks, u[i + 1], s); }
     roundGuard(s, 'price');
     return priceNext(s, decks, decade, rand);
   }
@@ -613,10 +629,11 @@
   function priceNext(s, decks, decade, rand) {
     decade = decade && decade !== 'all' ? decade : null; rand = rand || Math.random;
     var shuffled = s.price.order && s.price.order.length;
-    var pool = inOrder(decks.PRICE.filter(function (p) { return s.price.used.indexOf(p.id) < 0 && (!decade || p.decade === decade); }), s.price.order);
-    if (!pool.length) throw HeistError(decade ? 'No unused ' + decade + ' items left' : 'All price items used');
+    var lane = s.settings.priceLane || 'stocking';
+    var pool = inOrder(priceDeck(s, decks).filter(function (p) { return s.price.used.indexOf(p.id) < 0 && (!decade || p.decade === decade) && (lane === 'mixed' || priceLaneOf(p) === lane); }), s.price.order);
+    if (!pool.length) throw HeistError((decade ? 'No unused ' + decade + ' items left' : 'All price items used') + (lane === 'mixed' ? '' : ' in the ' + (lane === 'stocking' ? 'Stocking' : 'Showcase') + ' lane — switch lanes in ⚙ Settings to keep going'));
     if (!decade) {
-      var used = {}; s.price.used.forEach(function (id) { var p = priceFind(decks, id); if (p) used[p.decade] = (used[p.decade] || 0) + 1; });
+      var used = {}; s.price.used.forEach(function (id) { var p = priceFind(decks, id, s); if (p) used[p.decade] = (used[p.decade] || 0) + 1; });
       var min = Math.min.apply(null, pool.map(function (p) { return used[p.decade] || 0; }));
       pool = pool.filter(function (p) { return (used[p.decade] || 0) === min; });
     }
@@ -635,18 +652,95 @@
     for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rand() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
     return a;
   }
+  /* v1.4.0 shuffle modes, price lanes and last-year memory.
+   * Family mix leans toward easy questions and Traditions / Pop Culture; Trivia night is a harder, flatter mix. Both are weighted shuffles
+   * (Efraimidis-Spirakis), so every question stays in the deck. Anything used at last year's party goes to the back of the line
+   * (skipLastYear) unless the host forgets it. Custom family questions are never "seen before" and keep a strong weight. */
+  var MIX_MODES = { family: 'Family mix', night: 'Trivia night' };
+  function seenMap(s, kind) { var m = {}, a = (s.prior && s.prior[kind]) || []; for (var i = 0; i < a.length; i++) m[a[i]] = 1; return m; }
+  function mixWeight(q, mode) {
+    if (q.era === 'custom') return 4;
+    var d = q.difficulty || 'medium';
+    if (mode === 'night') return d === 'hard' ? 2 : d === 'medium' ? 1.5 : 0.9;
+    var w = d === 'easy' ? 3 : d === 'medium' ? 1.6 : 0.7;
+    if (q.topic === 'Traditions & History' || q.topic === 'Pop Culture') w *= 1.6;
+    return w;
+  }
+  function weightedOrder(items, weightFn, rand) {
+    rand = rand || Math.random;
+    return items.map(function (x) { var u = rand(); if (!(u > 0)) u = 1e-9; return { id: x.id, k: Math.pow(u, 1 / weightFn(x)) }; })
+      .sort(function (a, b) { return b.k - a.k; }).map(function (o) { return o.id; });
+  }
+  function unseenFirst(ids, seen) {
+    return ids.filter(function (id) { return !seen[id]; }).concat(ids.filter(function (id) { return seen[id]; }));
+  }
+  function triviaOrderFor(s, decks, rand, items) {
+    var mode = s.settings.triviaMix === 'night' ? 'night' : 'family';
+    var o = weightedOrder(items, function (q) { return mixWeight(q, mode); }, rand);
+    if (s.settings.skipLastYear !== false) o = unseenFirst(o, seenMap(s, 'trivia'));
+    return o;
+  }
+  function priceOrderFor(s, decks, rand) {
+    var o = fisherYates(priceDeck(s, decks).map(function (p) { return p.id; }), rand);
+    if (s.settings.skipLastYear !== false) o = unseenFirst(o, seenMap(s, 'price'));
+    return o;
+  }
   function shuffleTrivia(s, decks, rand) {
     var keep = { custom: s.trivia.custom, eraFilter: s.trivia.eraFilter, bonusPot: s.trivia.bonusPot };
     s.trivia = createInitialState().trivia; s.trivia.custom = keep.custom; s.trivia.eraFilter = keep.eraFilter; s.trivia.bonusPot = keep.bonusPot || 0;
-    s.trivia.order = fisherYates(triviaDeck(s, decks).map(function (q) { return q.id; }), rand);
-    log(s, 'Trivia questions shuffled — back to Question 1', 'info');
+    s.trivia.order = triviaOrderFor(s, decks, rand, triviaDeck(s, decks));
+    log(s, 'Trivia questions shuffled (' + MIX_MODES[s.settings.triviaMix === 'night' ? 'night' : 'family'] + ') — back to Question 1', 'info');
     return s.trivia.order;
   }
   function shufflePrice(s, decks, rand) {
-    s.price = createInitialState().price;
-    s.price.order = fisherYates(decks.PRICE.map(function (p) { return p.id; }), rand);
+    var pcus = s.price.custom || [];
+    s.price = createInitialState().price; s.price.custom = pcus;
+    s.price.order = priceOrderFor(s, decks, rand);
     log(s, 'Price Is Right items shuffled — back to Item 1', 'info');
     return s.price.order;
+  }
+  // Re-deal only what has not been shown yet (used questions keep their place) — after the host changes the mix or last-year memory mid-game.
+  function reorderRemaining(s, decks, rand) {
+    var tu = s.trivia.used, rest = triviaDeck(s, decks).filter(function (q) { return tu.indexOf(q.id) < 0; });
+    s.trivia.order = tu.concat(triviaOrderFor(s, decks, rand, rest));
+    var pu = s.price.used;
+    s.price.order = pu.concat(priceOrderFor(s, decks, rand).filter(function (id) { return pu.indexOf(id) < 0; }));
+  }
+  function setTriviaMix(s, decks, mode, rand) {
+    if (!MIX_MODES[mode]) throw HeistError('Pick Family mix or Trivia night');
+    s.settings.triviaMix = mode; reorderRemaining(s, decks, rand);
+    log(s, 'Trivia shuffle: ' + MIX_MODES[mode] + (mode === 'family' ? ' (leans easy + Traditions / Pop Culture)' : ' (harder, flatter mix)'), 'info');
+    return mode;
+  }
+  function setPriceLane(s, lane) {
+    if (['stocking', 'showcase', 'mixed'].indexOf(lane) < 0) throw HeistError('Pick Stocking, Showcase or Mixed');
+    s.settings.priceLane = lane;
+    log(s, 'Price lane: ' + ({ stocking: 'Stocking stuffers (under $100)', showcase: 'Showcase ($100 and up)', mixed: 'Mixed (everything)' })[lane], 'info');
+    return lane;
+  }
+  function priceLaneOf(p) { return p.lane || 'stocking'; }
+  function priceLaneCounts(s, decks) {
+    var c = { stocking: { total: 0, left: 0 }, showcase: { total: 0, left: 0 } };
+    priceDeck(s, decks).forEach(function (p) { var k = priceLaneOf(p); c[k].total++; if (s.price.used.indexOf(p.id) < 0) c[k].left++; });
+    return c;
+  }
+  function setSkipLastYear(s, decks, on, rand) { s.settings.skipLastYear = !!on; reorderRemaining(s, decks, rand); return s.settings.skipLastYear; }
+  // The ids shown this game, catalog items only (custom family questions are never remembered as "seen").
+  function usedSummary(s, decks) {
+    var tv = {}, pv = {}; decks.TRIVIA.forEach(function (q) { tv[q.id] = 1; }); decks.PRICE.forEach(function (p) { pv[p.id] = 1; });
+    return { trivia: s.trivia.used.filter(function (id) { return tv[id]; }), price: s.price.used.filter(function (id) { return pv[id]; }) };
+  }
+  function setPrior(s, decks, data, rand) {
+    data = data || {}; var tv = {}, pv = {}; decks.TRIVIA.forEach(function (q) { tv[q.id] = 1; }); decks.PRICE.forEach(function (p) { pv[p.id] = 1; });
+    s.prior = { trivia: (data.trivia || []).filter(function (id) { return tv[id]; }), price: (data.price || []).filter(function (id) { return pv[id]; }), year: data.year || null };
+    reorderRemaining(s, decks, rand);
+    return s.prior;
+  }
+  function forgetPrior(s, decks, rand) {
+    var n = s.prior.trivia.length + s.prior.price.length;
+    s.prior = { trivia: [], price: [], year: null }; reorderRemaining(s, decks, rand);
+    log(s, 'Forgot last year\'s questions and items (' + n + ') — repeats are allowed', 'info');
+    return n;
   }
   function priceSetGuess(s, tid, val) {
     if (!team(s, tid)) throw HeistError('Unknown team');
@@ -656,7 +750,7 @@
     s.price.guesses[tid] = Math.round(n * 100) / 100;
   }
   function priceReveal(s, decks, now) {
-    var item = priceFind(decks, s.price.currentId); if (!item) throw HeistError('Pick an item first');
+    var item = priceFind(decks, s.price.currentId, s); if (!item) throw HeistError('Pick an item first');
     s.price.revealed = true;
     s.price.result = scorePrice(s.price.guesses, item.price);
     s.price.result.item = { id: item.id, name: item.name };
@@ -1067,6 +1161,7 @@
       autoTimers: true, autoAdvanceOnZero: false,
       diceRolls: 3, bidStep: 1, largeType: false, timesUpChime: true, // v1.3.0
       lastLook: false, enforceMinRaise: false, // v1.4.0 optional house rules (OFF by default)
+      triviaMix: 'family', priceLane: 'stocking', skipLastYear: true, // v1.4.0 shuffle modes, price lanes, last-year memory
       timers: { wager: 20, trivia: 45, price: 30, truths: 30, l3: 20 },
       ribbon: 'top',
       photos: { urls: [], interval: 6, shuffle: false, kenBurns: true, show: true, failed: 0, idleWelcome: true, idleRecap: true },
@@ -1636,7 +1731,7 @@
       if (stg === 'answer') { v.trivia.a = q.a; v.trivia.fact = q.fact; v.trivia.source = q.source; }
     }
     if (s.phase === 'price' && s.price.currentId) {
-      var it = priceFind(decks, s.price.currentId);
+      var it = priceFind(decks, s.price.currentId, s);
       v.price = { id: it.id, name: it.name, year: it.year, decade: it.decade, desc: it.desc, revealed: s.price.revealed, guesses: clone(s.price.guesses), number: s.price.used.indexOf(it.id) + 1, total: s.price.used.length };
       roundView(v.price, roundInfo(s, 'price'));
       if (s.price.revealed) { v.price.price = it.price; v.price.note = it.note; v.price.source = it.source; v.price.result = clone(s.price.result); }
@@ -1675,6 +1770,7 @@
     if (p.trivia && !(p.trivia.bonusPot >= 0)) p.trivia.bonusPot = 0;
     if (p.trivia && !Array.isArray(p.trivia.order)) p.trivia.order = [];
     if (p.price && !Array.isArray(p.price.order)) p.price.order = [];
+    if (p.price && !Array.isArray(p.price.custom)) p.price.custom = [];
     if (p.roundSnap === undefined) p.roundSnap = null;
     if (p.truths && !p.truths.spotted) p.truths.spotted = {};
     if (p.swap) { if (!p.swap.orderMode) p.swap.orderMode = 'seat'; if (!p.swap.noStealBack) p.swap.noStealBack = {}; } // older saves keep the order they started with
@@ -1682,6 +1778,10 @@
     if (p.lastcall && typeof p.lastcall.lookFrom !== 'number') p.lastcall.lookFrom = -1;
     if (p.lastcall && !Array.isArray(p.lastcall.near)) p.lastcall.near = [];
     if (p.rehearsal === undefined) p.rehearsal = null;
+    if (!p.prior || !Array.isArray(p.prior.trivia) || !Array.isArray(p.prior.price)) p.prior = { trivia: [], price: [], year: null };
+    if (p.settings.triviaMix !== 'night') p.settings.triviaMix = 'family';
+    if (['stocking', 'showcase', 'mixed'].indexOf(p.settings.priceLane) < 0) p.settings.priceLane = 'stocking';
+    if (typeof p.settings.skipLastYear !== 'boolean') p.settings.skipLastYear = true;
     ['lastLook', 'enforceMinRaise'].forEach(function (k) { if (typeof p.settings[k] !== 'boolean') p.settings[k] = false; });
     if (p.stats) ['spent', 'steals', 'shields', 'timesStolenFrom'].forEach(function (k) { if (!p.stats[k]) p.stats[k] = {}; });
     if (p.timer && typeof p.timer.dismissed !== 'boolean') p.timer.dismissed = false;
@@ -1826,6 +1926,9 @@
       setPhase: setPhase, showRules: showRules, setOverlay: setOverlay,
       lcrStartRound: lcrStartRound, lcrSetRoller: lcrSetRoller, lcrApplyRoll: lcrApplyRoll, lcrAddPot: lcrAddPot, lcrSetPot: lcrSetPot, lcrAwardPot: lcrAwardPot, lcrSetRound: lcrSetRound, lcrNextRoller: lcrAdvanceRoller, lcrRollStep: lcrRollStep, lcrRollBack: lcrRollBack, lcrSkipPlayer: lcrPassDice, chipPrompt: chipPrompt, saveChipTotals: saveChipTotals, lcrPotToBonus: lcrPotToBonus, triviaAwardBonus: triviaAwardBonus, auctionLock: auctionLock, swapSetOrder: swapSetOrder, truthsSpotted: truthsSpotted, resetRound: resetRound, resetGame: function (s) { resetGame(s); shuffleTrivia(s, d()); shufflePrice(s, d()); s.log.splice(0, 2); },
       shuffleTrivia: function (s) { return shuffleTrivia(s, d()); }, shufflePrice: function (s) { return shufflePrice(s, d()); },
+      addCustomPrice: addCustomPrice,
+      setTriviaMix: function (s, m) { return setTriviaMix(s, d(), m); }, setPriceLane: setPriceLane, setSkipLastYear: function (s, on) { return setSkipLastYear(s, d(), on); },
+      setPrior: function (s, data) { return setPrior(s, d(), data); }, forgetPrior: function (s) { return forgetPrior(s, d()); },
       scriptNext: function (s) { return scriptNext(s, d()); }, startTransition: startTransition, dismissTransition: dismissTransition,
       triviaMark: triviaMark, triviaApplyMarks: triviaApplyMarks, awardBonusToLeaders: awardBonusToLeaders, skipBonusPrompt: skipBonusPrompt,
       setDiceRolls: setDiceRolls, setBidStep: setBidStep, setLargeType: setLargeType, setTimesUpChime: setTimesUpChime, setLastLook: setLastLook, setEnforceMinRaise: setEnforceMinRaise,
@@ -1888,7 +1991,9 @@
     superlatives: superlatives, timerSet: timerSet, timerStart: timerStart, timerPause: timerPause, timerReset: timerReset, timerAdd: timerAdd, timerTick: timerTick, timerDismiss: timerDismiss, lcrNextInfo: lcrNextIndex, lcrProgress: lcrProgress, saveChipTotals: saveChipTotals, lcrPotToBonus: lcrPotToBonus, triviaAwardBonus: triviaAwardBonus, resetRound: resetRound, resetGame: resetGame, chipPrompt: chipPrompt, shuffleTrivia: shuffleTrivia, shufflePrice: shufflePrice, fisherYates: fisherYates, lcrRollStep: lcrRollStep, lcrRollBack: lcrRollBack, lcrPassDice: lcrPassDice, LCR_ROLLS: LCR_ROLLS, timerRemaining: timerRemaining, timerState: timerState,
     lcrRolls: lcrRolls, setDiceRolls: setDiceRolls, setBidStep: setBidStep, setLargeType: setLargeType, setTimesUpChime: setTimesUpChime, setLastLook: setLastLook, setEnforceMinRaise: setEnforceMinRaise,
     objective: objective, lastCallBubble: lastCallBubble, hostCoach: hostCoach, HOST_SCRIPT: HOST_SCRIPT, UNDO_LINE: UNDO_LINE, POT_RULE: POT_RULE, POT_ALT: POT_ALT, burstScore: burstScore,
-    publicView: publicView
+    publicView: publicView,
+    addCustomPrice: addCustomPrice, priceDeck: priceDeck, MIX_MODES: MIX_MODES, mixWeight: mixWeight, weightedOrder: weightedOrder, setTriviaMix: setTriviaMix, setPriceLane: setPriceLane, setSkipLastYear: setSkipLastYear,
+    setPrior: setPrior, forgetPrior: forgetPrior, usedSummary: usedSummary, priceLaneCounts: priceLaneCounts, priceLaneOf: priceLaneOf, shuffleTrivia: shuffleTrivia, shufflePrice: shufflePrice
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.HeistEngine = api;
