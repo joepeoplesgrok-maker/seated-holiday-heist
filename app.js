@@ -124,7 +124,10 @@
     var h = '<div class="rules-card' + (big ? ' big' : '') + '" data-card="' + key + '">';
     h += '<div class="rc-head"><span class="rc-icon">' + ICON[r.icon] + '</span><div><div class="rc-kicker">' + r.kicker + '</div><h2 class="rc-title">' + r.title + '</h2></div></div><ul class="rc-list">';
     var nr = diceRollsNow();
-    r.items.forEach(function (it) {
+    var items = r.items.slice(), hs = {}; try { hs = S().settings || {}; } catch (e) { hs = {}; }
+    if (key === 'swap' && hs.lastLook) items.push(['LL', '<b>LAST LOOK</b> <i>(house rule)</i>: players with <b>4–5 chips</b> who missed Last Call each get <b>one optional 4-chip steal</b> after it — paid to the victim, no Counter-Shield.']);
+    if (key === 'auction' && hs.enforceMinRaise) items.push(['+N', '<b>Minimum raise</b> <i>(house rule)</i>: each bid must beat the current bid by at least the <b>raise step</b>.']);
+    items.forEach(function (it) {
       var badge = it[0], txt = it[1];
       if (key === 'lcr' && nr !== 3) { if (badge === '×3') badge = '×' + nr; txt = txt.replace('<b>3 rolls</b>', '<b>' + nr + ' roll' + (nr === 1 ? '' : 's') + '</b>'); }
       h += '<li><span class="rc-badge">' + badge + '</span><span>' + txt + '</span></li>';
@@ -153,7 +156,8 @@
       chime: function () { [784, 988, 1175, 1568].forEach(function (f, i) { tone(f, 0.55, 'sine', 0.12, i * 0.09); }); },
       gavel: function () { tone(140, 0.12, 'square', 0.2); tone(110, 0.18, 'square', 0.16, 0.16); },
       steal: function () { [523, 659, 880].forEach(function (f, i) { tone(f, 0.18, 'triangle', 0.12, i * 0.06); }); },
-      shield: function () { [1568, 2093, 2637, 3136].forEach(function (f, i) { tone(f, 0.9, 'sine', 0.05, i * 0.07); }); }
+      shield: function () { [1568, 2093, 2637, 3136].forEach(function (f, i) { tone(f, 0.9, 'sine', 0.05, i * 0.07); }); },
+      err: function () { log.push('err'); [262, 196].forEach(function (f, i) { tone(f, 0.16, 'square', 0.07, i * 0.12); }); }
     };
     return api;
   })();
@@ -681,7 +685,7 @@
       mid += btn('Counter-Shield (5)', 'lastCallAction', ['counter', null, { override: ui.override }], 'ice big', ' id="dkCounter"');
       mid += btn('Let It Happen · All-In (' + s.lastcall.pending.cost + ')', 'lastCallAction', ['allow'], 'gold', ' id="dkAllow"');
     } else if (s.phase === 'lastcall' && E.lastCallActive(s)) {
-      mid += popBtn('ALL-IN STEAL (' + E.stealCost(s, E.lastCallActive(s)) + ')', 'steal', 'gold', 'dkSteal');
+      mid += popBtn((E.lastLookTurn(s) ? 'LAST LOOK STEAL (' : 'ALL-IN STEAL (') + E.stealCost(s, E.lastCallActive(s)) + ')', 'steal', 'gold', 'dkSteal');
       mid += btn('PASS', 'lastCallAction', ['pass'], '', ' id="dkPass"');
     }
     if (s.phase === 'auction') {
@@ -776,6 +780,8 @@
   };
   function footTip(v) {
     var tip = FOOT_TIP[v.phase] || '';
+    if (v.phase === 'lastcall' && v.settings && v.settings.lastLook) tip += ' · LAST LOOK: 4–5 chips get one optional 4-chip steal after';
+    if (v.phase === 'auction' && v.settings && v.settings.enforceMinRaise) tip += ' · bids must raise by the step';
     if (v.phase === 'lcr') { var n = (v.settings && v.settings.diceRolls) || 3; tip = tip.replace('{rolls}', n + ' roll' + (n === 1 ? '' : 's')); }
     return tip;
   }
@@ -972,6 +978,7 @@
     h += slideshowHTML(v);
     if (v.settings.scenes !== false) h += sceneHTML(sceneFor(v));
     h += '<div class="garland">' + lightsSVG(24) + '</div>';
+    if (v.rehearsal) h += rehearsalBadgeHTML(v, false);
     if (v.settings.snow && !reducedMotion()) h += snowLayer();
     h += '<header class="tv-head' + (obj ? ' has-obj' : '') + '"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + title + '</h1></div></div>' + obj + (C ? C.corner : '') + timerRing(v.timer, C) + '</header>';
     if (rib === 'top') h += ribbonHTML(v);
@@ -1141,6 +1148,8 @@
     h += '<li>Trivia &amp; Price: 6 each, default · wagers 1–5 · right = win your wager (+N), wrong = lose it (−N) · 0 chips = free 1-chip house wager (a miss costs nothing).</li>';
     h += '<li>Two Truths: fool the majority to win your wager · +1 if you spot the lie.</li>';
     h += '<li>Auction: highest bid · Lock at Auction = 3 chips. Steal = 4 to the victim · Shield = 5 to the bank. Last Call (6+, highest first): All-In, or Counter-Shield 5.</li>';
+    if (s.settings.lastLook) h += '<li><b>House rule · Last Look:</b> gift holders with 4–5 chips who missed Last Call each get one optional 4-chip steal after it (no Counter-Shield).</li>';
+    if (s.settings.enforceMinRaise) h += '<li><b>House rule · Minimum raise:</b> every auction bid must beat the current bid by at least the raise step (+' + (s.settings.bidStep || 1) + ').</li>';
     h += '<li><b>Wrong mark? Back / Undo</b> (← key, the Back button, or Ctrl+Z) puts it right.</li></ul>';
     h += '<h2>Length at a glance</h2><ul class="len">';
     h += '<li>' + n + ' players · ' + (n * rolls) + ' roll turns in Holiday Dice (' + n + ' × ' + rolls + '; a player with no chips in front skips) · ' + gCount + ' auction lot' + (gCount === 1 ? '' : 's') + ' · ' + tCount + ' Two Truths presenter' + (tCount === 1 ? '' : 's') + ' · one Steal &amp; Shield circle, then Last Call.</li>';
@@ -1361,7 +1370,7 @@
         var inp = L.inPlay[p.id] || 0;
         var now = p.id === L.rollerId && !L.done;
         var fin = (L.rolled || []).indexOf(p.id) >= 0;
-        h += '<div class="seat' + (now ? ' rolling-now' : '') + (fin && !now ? ' rolled' : '') + (inp === 0 ? ' out' : '') + '" style="left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%"' + (C && !L.done ? ' data-act="lcrSetRoller" data-args="' + args([p.id]) + '" role="button" tabindex="0" title="Make ' + esc(p.name) + ' the roller (Roll 1 of 3)"' : '') + '><b>' + (fin && !now ? '<i class="seat-done" aria-label="already rolled">✓</i>' : '') + esc(p.name) + '</b><span>' + inp + ' in front</span>' + (now && !L.circleDone ? '<em class="seat-roll" data-seat-roll>' + (L.rollInTurn || 1) + '/' + (L.rolls || 3) + rollPips(L.rollInTurn || 1, L.rolls || 3) + '</em>' : '') + '</div>';
+        h += '<div class="seat' + (now ? ' rolling-now' : '') + (fin && !now ? ' rolled' : '') + (inp === 0 ? ' out' : '') + '" data-ini="' + esc(initialsOf(p.name)) + '" style="left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%"' + (C && !L.done ? ' data-act="lcrSetRoller" data-args="' + args([p.id]) + '" role="button" tabindex="0" title="Make ' + esc(p.name) + ' the roller (Roll 1 of 3)"' : '') + '><b>' + (fin && !now ? '<i class="seat-done" aria-label="already rolled">✓</i>' : '') + esc(p.name) + '</b><span>' + inp + ' in front</span>' + (now && !L.circleDone ? '<em class="seat-roll" data-seat-roll>' + (L.rollInTurn || 1) + '/' + (L.rolls || 3) + rollPips(L.rollInTurn || 1, L.rolls || 3) + '</em>' : '') + '</div>';
       });
       if (L.winners.length) h += '<div class="circle-center">' + L.winners.map(function (w) { var p = byId(v.players, w.pid); return '<div>Pot · <b>' + esc(p ? p.name : '?') + '</b> +' + w.pot + '</div>'; }).join('') + '</div>';
       var bp = !L.done && beatActive() ? byId(v.players, beatState.pid) : null;
@@ -1421,7 +1430,7 @@
       } else if (g) {
         h += '<div class="lot"><div class="lot-gift">' + ICON.gift + '<div class="lot-num">Gift #' + g.num + '</div>' + (g.bundle === 'bundle' ? '<div class="tagb bundle">2 × $20 Bundle</div>' : '<div class="tagb">$40 Gift</div>') + '</div>';
         h += '<div class="lot-clue">' + g.clue.split('•').map(function (w) { return '<span>' + esc(w.trim()) + '</span>'; }).join('<i>•</i>') + '</div>';
-        h += '<div class="bid"><div class="bid-k">Current bid</div><div class="bid-n" data-bid>' + a.bid + '</div><div class="bid-who">' + (lead ? 'Leading: <b>' + esc(lead.name) + '</b>' : 'Who will open the bidding?') + '</div><div class="bid-step" data-bid-step>Raise by <b>+' + ((v.settings && v.settings.bidStep) || 1) + '</b> or more</div></div></div>';
+        h += '<div class="bid"><div class="bid-k">Current bid</div><div class="bid-n" data-bid>' + a.bid + '</div><div class="bid-who">' + (lead ? 'Leading: <b>' + esc(lead.name) + '</b>' : 'Who will open the bidding?') + '</div><div class="bid-step' + (v.settings && v.settings.enforceMinRaise ? ' enforced' : '') + '" data-bid-step>' + (v.settings && v.settings.enforceMinRaise ? 'Minimum raise <b>+' + ((v.settings && v.settings.bidStep) || 1) + '</b> · next bid at least <b data-min-bid>' + (a.bid + ((v.settings && v.settings.bidStep) || 1)) + '</b>' : 'Raise by <b>+' + ((v.settings && v.settings.bidStep) || 1) + '</b> or more') + '</div></div></div>';
       } else {
         h += '<div class="q-wait">' + ICON.gift + '<div>The Blind Auction</div><small>' + plural(wrapped.length, 'wrapped gift') + ' waiting · listen for the 3-word clue</small></div>';
       }
@@ -1431,7 +1440,7 @@
     swap: function (v, C) { return swapTV(v, false, C); },
     lastcall: function (v, C) { return swapTV(v, true, C); },
     recap: function (v) {
-      var h = '<section class="recap"><div class="sup">';
+      var h = '<section class="recap"><div class="sup' + ((v.superlatives || []).length > 5 ? ' dense' : '') + '">';
       (v.superlatives || []).forEach(function (s) { h += '<div class="sp sp-' + s.key + '"><small>' + esc(s.title) + '</small><b>' + esc(s.name) + '</b><span>' + esc(s.detail) + '</span></div>'; });
       h += '</div><div class="recap-grid">';
       v.players.forEach(function (p) {
@@ -1447,11 +1456,11 @@
     var h = '<section class="swap">';
     h += '<div class="turn">';
     if (ap) {
-      h += '<div class="turn-now"><small>' + (last ? 'Last Call' : 'Turn ' + (s.idx + 1) + ' of ' + s.order.length) + '</small><b>' + esc(ap.name) + '</b><span>' + plural(ap.chips, 'chip') + '</span>' + (C && !C.used ? '<div class="turn-opts tvc turn-ctl" data-ctl>' + C.strip + '</div>' : '') + '</div>';
+      h += '<div class="turn-now' + (last && lc.look ? ' look' : '') + '"' + (last && lc.look ? ' data-look' : '') + '><small>' + (last ? (lc.look ? 'Last Look' : 'Last Call') : 'Turn ' + (s.idx + 1) + ' of ' + s.order.length) + '</small><b>' + esc(ap.name) + '</b><span>' + plural(ap.chips, 'chip') + '</span>' + (C && !C.used ? '<div class="turn-opts tvc turn-ctl" data-ctl>' + C.strip + '</div>' : '') + '</div>';
       if (C) C.used = true;
       var queue = last ? lc.queue.slice(lc.idx + 1) : s.order.slice(s.idx + 1);
       h += '<div class="turn-next">Up next: ' + (queue.slice(0, 4).map(function (id) { var p = byId(v.players, id); return esc(p ? p.name : ''); }).join(' · ') || '—') + '</div>';
-      if (!C) h += '<div class="turn-opts"><span class="o steal">STEAL <b>' + E.STEAL_COST + '</b></span>' + (last ? '' : '<span class="o shield">SHIELD <b>5</b></span>') + '<span class="o pass">PASS</span></div>';
+      if (!C) h += '<div class="turn-opts"><span class="o steal">' + (last && !lc.look ? 'ALL-IN ' : '') + 'STEAL <b>' + (last && !lc.look ? 'ALL' : E.STEAL_COST) + '</b></span>' + (last ? '' : '<span class="o shield">SHIELD <b>5</b></span>') + '<span class="o pass">PASS</span></div>';
     } else if (last) {
       h += '<div class="turn-now"><small>Last Call</small><b>' + (lc.queue.length ? 'Complete!' : 'No one has 6+ chips') + '</b><span>On to the recap</span></div>';
     } else h += '<div class="turn-now"><small>Steal &amp; Shield</small><b>Circle complete</b></div>';
@@ -1461,7 +1470,8 @@
       var txt = la.type === 'steal' ? esc(lp ? lp.name : '') + ' stole from ' + esc(tp ? tp.name : '') : la.type === 'shield' ? esc(lp ? lp.name : '') + ' froze their gift' : esc(lp ? lp.name : '') + ' passed';
       h += '<div class="last-act ' + la.type + '">' + txt + '</div>';
     }
-    if (last && lc.queue.length) h += '<div class="lc-queue">' + lc.queue.map(function (id, i) { var p = byId(v.players, id); return '<span class="' + (i < lc.idx ? 'done' : i === lc.idx ? 'cur' : '') + '">' + esc(p ? p.name : '') + '</span>'; }).join('') + '</div>';
+    if (last && v.settings && v.settings.lastLook) h += '<div class="lk-banner" data-lastlook><b>LAST LOOK</b> house rule · players with 4–5 chips who missed Last Call get <b>one optional ' + E.STEAL_COST + '-chip steal</b> after it' + (lc.look ? ' — <b>happening now</b>' : '') + '</div>';
+    if (last && lc.queue.length) h += '<div class="lc-queue">' + lc.queue.map(function (id, i) { var p = byId(v.players, id); return '<span class="' + (i < lc.idx ? 'done' : i === lc.idx ? 'cur' : '') + (lc.lookFrom != null && i >= lc.lookFrom ? ' look' : '') + '">' + esc(p ? p.name : '') + '</span>'; }).join('') + '</div>';
     if (v.bubble && v.bubble.length) {
       h += '<div class="lc-bubble" data-bubble><span class="bb-k">On the bubble · Last Call needs ' + E.LAST_CALL_MIN + '+</span>' + v.bubble.slice(0, 3).map(function (b) {
         return '<span class="bb"><b>' + esc(b.name) + '</b> has ' + b.chips + ' — ' + (b.short === 1 ? 'one chip' : 'two chips') + ' short</span>';
@@ -1508,11 +1518,18 @@
   // step by step until no two seat boxes intersect (checked pairwise, with a small gap).
   // v1.3.2: true when the stage is turned 90deg (upright phone), so measured widths/heights are swapped
   function isRot(el) { try { var tf = getComputedStyle(el).transform; return tf !== 'none' && Math.abs(new DOMMatrix(tf).b) > 0.5; } catch (e) { return false; } }
+  // v1.4.0: two-letter badge for the crowded-table fallback (first + last word of the name; the full name stays in the title/aria text)
+  function initialsOf(name) {
+    var w = String(name || '').split(/[\s\-]+/).filter(Boolean);
+    if (!w.length) return '?';
+    var a = w[0].charAt(0), b = w.length > 1 ? w[w.length - 1].charAt(0) : '';
+    return (a + b).toUpperCase();
+  }
   function layoutSeats(root) {
     var circle = root && root.querySelector('.circle'); if (!circle) return;
     var rotd = isRot(root);
     var seats = Array.prototype.slice.call(circle.querySelectorAll('.seat')), n = seats.length; if (!n) return;
-    circle.classList.remove('seat-lite');
+    circle.classList.remove('seat-lite'); circle.classList.remove('seat-mini');
     var scales = [1, .94, .88, .82, .76, .7, .64, .58, .52, .46, .4, .34], best = null;
     for (var si = 0; si < scales.length; si++) {
       circle.style.setProperty('--seat-scale', String(scales[si]));
@@ -1522,9 +1539,22 @@
       var rx = Math.max(0, (W - mw) / 2 - 2), ry = Math.max(0, (H - mh) / 2 - 2);
       // equal arc-length positions on the ellipse, seat 1 at 12 o'clock, clockwise
       var K = 720, pts = [], cum = [0];
-      for (var k = 0; k <= K; k++) { var t = -Math.PI / 2 + (k / K) * Math.PI * 2; pts.push([W / 2 + rx * Math.cos(t), H / 2 + ry * Math.sin(t)]); if (k) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])); }
+      for (var k = 0; k <= K; k++) { var t = -Math.PI / 2 + (k / K) * Math.PI * 2, ct = Math.cos(t), st = Math.sin(t); pts.push([W / 2 + rx * ct, H / 2 + ry * st]); if (k) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])); }
       var total = cum[K], pos = [], j = 0;
       for (var i = 0; i < n; i++) { var target = total * i / n; while (j < K && cum[j + 1] < target) j++; pos.push(pts[j]); }
+      if (circle.classList.contains('seat-mini')) {
+        // v1.4.0: last-resort tier. A ring of 16 tiles that are each held to 36 screen px does not physically fit around a 320px phone's table, so the tiles
+        // line up along the table's two long edges (seat 1 at the top-left, going clockwise), leaving the middle free for the centre pot text.
+        var gp = Math.max(2, W * 0.004), tw = mw + gp * 2, topN = Math.ceil(n / 2), botN = n - topN, cols = Math.floor((W - 4) / tw);
+        if (topN <= cols && 2 * mh + gp * 4 <= H) {
+          var span = W - mw - 4, ym = mh / 2 + 2;
+          pos = [];
+          for (var u = 0; u < n; u++) {
+            var inTop = u < topN, cnt = inTop ? topN : botN, ix = inTop ? u : u - topN, fx = cnt > 1 ? ix / (cnt - 1) : 0.5;
+            pos.push([W / 2 - span / 2 + (inTop ? fx : 1 - fx) * span, inTop ? ym : H - ym]);
+          }
+        }
+      }
       var gap = Math.max(2, W * 0.004), ok = true;
       for (var a = 0; a < n && ok; a++) for (var b = a + 1; b < n; b++) {
         if (Math.abs(pos[a][0] - pos[b][0]) * 2 < dims[a][0] + dims[b][0] + gap * 2 && Math.abs(pos[a][1] - pos[b][1]) * 2 < dims[a][1] + dims[b][1] + gap * 2) { ok = false; break; }
@@ -1533,6 +1563,8 @@
       if (ok) break;
       // v1.3.4: even the smallest scale collides (16+ players on a phone, or a browser with a minimum font size): drop each seat to its name only and try again
       if (si === scales.length - 1 && !circle.classList.contains('seat-lite')) { circle.classList.add('seat-lite'); si = -1; }
+      // v1.4.0: still colliding with every seat held to the 36 screen-px floor (16 on a 320px phone): two-letter initial tiles, full name kept in the label
+      else if (si === scales.length - 1 && !circle.classList.contains('seat-mini')) { circle.classList.add('seat-mini'); si = -1; }
     }
     seats.forEach(function (el, i) { el.style.left = (best.pos[i][0] / best.W * 100).toFixed(2) + '%'; el.style.top = (best.pos[i][1] / best.H * 100).toFixed(2) + '%'; });
   }
@@ -1567,7 +1599,8 @@
       return Math.max(bot(b) - top(t), top(mr) - top(b));
     }
     var zmin = stg && stg.clientHeight < 400 ? 0.4 : stg && stg.clientHeight < 520 ? 0.5 : 0.6; // short phone screens may shrink a little more before anything is clipped
-    function shrink(z0) { for (var z = z0, n = 0; n < 24 && (over() > 1 || over2() > 1); n++) { z = Math.max(zmin, z - 0.04); kid.style.zoom = String(z); kid.style.setProperty('--fz', String(z)); if (z <= zmin) break; } return z; }
+    var hasCircle = !!root.querySelector('.circle');
+    function shrink(z0) { for (var z = z0, n = 0; n < 24 && (over() > 1 || over2() > 1); n++) { z = Math.max(zmin, z - 0.04); kid.style.zoom = String(z); kid.style.setProperty('--fz', String(z)); if (hasCircle) layoutSeats(root); /* v1.4.0: seat floors are measured in screen px (36px / --fz), so re-place the seats at every zoom step */ if (z <= zmin) break; } return z; }
     shrink(1);
     // v1.3.3: the TV price keypad must have real 44px keys on touch + short screens (CSS keeps keys 44px/zoom). If it cannot fit even at the zoom floor, swap it for a note.
     if (stg) {
@@ -1705,7 +1738,11 @@
       try { Music.sync(); } catch (e2) {}
       return r === undefined ? true : r;
     }
-    catch (e) { showToast(e.heist ? e.message : 'Oops: ' + e.message, true); if (!e.heist) console.warn(e); return undefined; }
+    catch (e) {
+      showToast(e.heist ? e.message : 'Oops: ' + e.message, true); if (!e.heist) console.warn(e);
+      if (e.heist && /^Bid too low/.test(e.message)) { try { document.querySelectorAll('[data-bid],[data-dk-bid],.bid-big,[data-bid-step]').forEach(function (n) { n.classList.remove('bid-reject'); void n.offsetWidth; n.classList.add('bid-reject'); }); try { SFX.err && SFX.err(); } catch (e3) {} } catch (e2) {} }
+      return undefined;
+    }
   }
   function showToast(msg, bad) {
     var el = document.getElementById('hostToast'); if (!el) return;
@@ -1738,7 +1775,7 @@
   var ROSTER_KEY = 'holiday_heist_last_roster';
   function rememberRoster() { // v1.3.0: when the night ends, keep the roster so next year starts from it
     try {
-      var s = S(); if (s.phase !== 'recap' || s.players.length < 2) return;
+      var s = S(); if (s.phase !== 'recap' || s.players.length < 2 || E.isRehearsal(s)) return; // a rehearsal's sample roster is never saved as next year's roster
       var txt = s.players.map(function (p) { return p.name + (p.gen ? ' (' + p.gen.toLowerCase() + ')' : ''); }).join(', ');
       var prev = localStorage.getItem(ROSTER_KEY);
       if (!prev || JSON.parse(prev).text !== txt) localStorage.setItem(ROSTER_KEY, JSON.stringify({ text: txt, n: s.players.length, savedAt: Date.now() }));
@@ -1801,7 +1838,7 @@
   function roundCount(s, kind) { var ri = E.roundInfo(s, kind); return ri.number ? '<span class="dk-k dk-count" id="dkCount" title="Round progress">' + (ri.bonus ? 'Bonus ' : '') + ri.number + (ri.limit ? '/' + ri.limit : '') + '</span>' : ''; }
   var DOCK = {
     welcome: function (s) {
-      return btn('Start Game →', 'setPhase', ['lobby'], 'gold', ' id="dkStartGame"') + (s.players.length ? '' : btn('Load sample family', 'loadSample')) + uiBtn('Setup Drawer', 'tvDrawer', '', ' id="dkSetup2"');
+      return btn('Start Game →', 'setPhase', ['lobby'], 'gold', ' id="dkStartGame"') + (s.players.length ? '' : btn('Load sample family', 'loadSample')) + uiBtn('Setup Drawer', 'tvDrawer', '', ' id="dkSetup2"') + (E.isRehearsal(s) ? '' : uiBtn('Rehearsal', 'rehearsalStart', '', ' id="dkRehearseDock" title="5-minute dry run on sample data — your real game is kept safe"'));
     },
     lobby: function (s) {
       return '<span class="dk-k">' + s.players.length + ' players · ' + s.teams.length + ' teams · ' + s.gifts.length + ' gifts</span>' + (s.players.length ? '' : btn('Load sample 12-player family', 'loadSample')) +
@@ -1874,7 +1911,7 @@
     if (pend) { var vp = E.player(s, pend.victim);
       return h + '<span class="dk-k allin-k" data-allin>ALL-IN STEAL on ' + esc(vp ? vp.name : '') + '</span>' + btn('Counter-Shield (5)', 'lastCallAction', ['counter', null, { override: ui.override }], 'ice big', ' id="dkCounter"') + btn('Let It Happen · All-In (' + pend.cost + ')', 'lastCallAction', ['allow'], 'gold', ' id="dkAllow"'); }
     if (!last && idx === 0 && !s.swap.lastAction) h += '<span class="dk-seg" role="group" aria-label="Turn order">' + btn('Lowest First', 'swapSetOrder', ['low'], 'seg-b' + ((s.swap.orderMode || 'low') === 'low' ? ' on' : ''), ' id="dkOrderLow"') + btn('Seat Order', 'swapSetOrder', ['seat'], 'seg-b' + (s.swap.orderMode === 'seat' ? ' on' : ''), ' id="dkOrderSeat"') + '</span>';
-    h += popBtn(last ? 'ALL-IN STEAL (' + E.stealCost(s, active) + ')' : 'STEAL (' + E.STEAL_COST + ')', 'steal', 'gold', 'dkSteal');
+    h += popBtn(last ? (E.lastLookTurn(s) ? 'LAST LOOK STEAL (' : 'ALL-IN STEAL (') + E.stealCost(s, active) + ')' : 'STEAL (' + E.STEAL_COST + ')', 'steal', 'gold', 'dkSteal');
     if (!last) h += btn('SHIELD (5)', 'swapAction', ['shield', null, { override: ui.override }], 'ice', ' id="dkShield"');
     h += btn('PASS', last ? 'lastCallAction' : 'swapAction', ['pass'], '', ' id="dkPass"');
     return h + '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next turn = pass (→)">Next →</button>';
@@ -1939,7 +1976,7 @@
     var nav = PHASE_NAV.filter(function (p) { return p[0] === s.phase; })[0];
     var C = { used: false };
     C.round = '<button class="tvc-pill round-pill" data-ui="tvPop" data-pop="rounds" id="dkRound" aria-expanded="' + (tvui.pop === 'rounds') + '" title="Jump to another round">' + esc(PILL_LABEL[s.phase] || (nav ? nav[1] : s.phase)) + ' ▾</button>';
-    C.corner = '<div class="tv-corner tvc" data-ctl><div class="tc-row">' + uiBtn('? Rules', 'tvRules', 'subtle', ' id="dkRules" title="Rules Card (R)"') +
+    C.corner = '<div class="tv-corner tvc" data-ctl><div class="tc-row">' + (E.isRehearsal(s) ? uiBtn('Exit Rehearsal', 'rehearsalExit', 'rehearsal-exit', ' id="dkRehExit2" title="Leave the practice run — your real game comes back exactly as it was"') : '') + uiBtn('? Rules', 'tvRules', 'subtle', ' id="dkRules" title="Rules Card (R)"') +
       '<button class="gear' + (tvui.pop === 'gear' ? ' on' : '') + '" data-ui="tvPop" data-pop="gear" id="dkGear" title="Settings &amp; more" aria-label="Settings" aria-expanded="' + (tvui.pop === 'gear') + '">⚙</button></div>' +
       '<div class="tc-row">' + (s.timer.running ? btn('❚❚ Pause', 'timerPause', null, '', ' id="dkPause" title="Space"') : btn('▶ Start', 'timerStart', null, 'go', ' id="dkStart" title="Space"')) +
       btn('+15s', 'timerAdd', [15], '', ' id="dkPlus"') + btn('Reset', 'timerReset', null, 'subtle', ' id="dkReset"') +
@@ -1968,6 +2005,28 @@
       '<div class="row tp-row">' + [30, 45, 60, 90].map(function (p) { return '<button data-ui="tvPreset" data-secs="' + p + '" class="preset" id="dkPre' + p + '">' + p + 's</button>'; }).join('') + btn('−10s', 'timerAdd', [-10], '', ' id="dkMinus"') + btn('+15s', 'timerAdd', [15], '') + '</div>' +
       '<p class="muted">Type <b>75</b>, <b>1:15</b> or <b>2m</b> and press Enter. Click the timer ring (or Space) to start / pause.</p>';
   }
+  // v1.4.0 optional house rules (OFF by default) and Rehearsal mode controls
+  function houseRulesHTML(s) {
+    var ll = !!s.settings.lastLook, mr = !!s.settings.enforceMinRaise;
+    return '<div class="house-rules" id="houseRules"><div class="gear-h">House rules <span class="muted">· optional · off by default</span></div><div class="pop-list">' +
+      btn(ll ? 'Last Look: On' : 'Last Look: Off', 'setLastLook', [!ll], ll ? 'on' : '', ' id="dkLastLook" aria-pressed="' + ll + '" title="4–5 chip players who missed Last Call get one optional 4-chip steal after it"') +
+      btn(mr ? 'Enforce min raise: On' : 'Enforce min raise: Off', 'setEnforceMinRaise', [!mr], mr ? 'on' : '', ' id="dkMinRaise" aria-pressed="' + mr + '" title="Reject auction bids below current bid + the raise step"') +
+      '</div><div class="gear-note"><b>Last Look</b> — gift holders on 4–5 chips who missed Last Call each get one optional ' + E.STEAL_COST + '-chip steal right after it (paid to the victim, no Counter-Shield). <b>Min raise</b> — an auction bid below current bid + the raise step is rejected with a message.</div></div>';
+  }
+  function rehearsalBtnHTML(s, gold) {
+    return E.isRehearsal(s) ? uiBtn('Exit Rehearsal', 'rehearsalExit', 'gold', ' id="dkRehExit"')
+      : uiBtn('Rehearsal mode · 5-min dry run', 'rehearsalStart', gold ? 'gold-o' : '', ' id="dkRehearse" title="Practice on sample family data — your real roster, gifts and progress are saved untouched and come back when you exit"');
+  }
+  function rehearsalNote(s) { return E.isRehearsal(s) ? '' : '<p class="muted reh-note">Rehearsal runs a 5-minute practice on a sample family. Your real roster, gifts and progress are saved first and restored exactly when you press <b>Exit Rehearsal</b>.</p>'; }
+  function rehearsalLeftText(s) {
+    var ms = E.rehearsalLeftMs(s, Date.now()); if (!E.isRehearsal(s)) return '';
+    if (ms <= 0) return 'time is up';
+    var sec = Math.ceil(ms / 1000); return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2) + ' left';
+  }
+  function rehearsalBadgeHTML(v, withExit) {
+    var left = ''; if (v.rehearsal && v.rehearsal.endsAt != null) { var ms = Math.max(0, v.rehearsal.endsAt - Date.now()), sec = Math.ceil(ms / 1000); left = ms <= 0 ? 'time is up' : Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2) + ' left'; }
+    return '<div class="rehearsal-badge" data-rehearsal role="status" aria-label="Rehearsal mode — practice data, not your real game"><b>REHEARSAL</b><span data-rehearsal-left>' + left + '</span>' + (withExit ? '<button type="button" data-ui="rehearsalExit" id="dkRehExit2">Exit Rehearsal</button>' : '') + '</div>';
+  }
   function paceGearHTML(s) {
     var rolls = E.lcrRolls(s), step = s.settings.bidStep || 1;
     var g = '<div class="gear-sec" id="gearPace"><div class="gear-h">Pace &amp; display</div>';
@@ -1976,7 +2035,7 @@
     g += '<div class="pop-list">' + btn(s.settings.largeType ? 'Large TV type On' : 'Large TV type Off', 'setLargeType', [!s.settings.largeType], s.settings.largeType ? 'on' : '', ' id="dkLargeType"') +
       btn(s.settings.timesUpChime !== false ? 'Time\'s-up chime On' : 'Time\'s-up chime Off', 'setTimesUpChime', [s.settings.timesUpChime === false], s.settings.timesUpChime !== false ? 'on' : '', ' id="dkChime"') +
       uiBtn('Re-count Chips', 'chipOpen', '', ' id="dkRecount" title="Check the real chips at the table any time — the table is the truth"') + '</div>';
-    return g + '<div class="gear-note">Short dice: fewer rolls each for big groups (players with no chips in front always skip). The raise is the suggested bid step shown on the TV.</div></div>';
+    return g + '<div class="gear-note">Short dice: fewer rolls each for big groups (players with no chips in front always skip). The raise is the suggested bid step shown on the TV.</div>' + houseRulesHTML(s) + '</div>';
   }
   function gearHTML(s, mode) {
     var g = popHead('⚙ Settings &amp; Controls');
@@ -1985,7 +2044,7 @@
     g += '<div class="rl-row"><span class="rl-k">Trivia era</span><span class="rl-seg">' + [['all', 'All'], ['classics', 'Classics'], ['movies', 'Movies'], ['modern', 'Modern']].map(function (e) { return btn(e[1], 'setEraFilter', [e[0]], 'seg-b' + ((s.trivia.eraFilter || 'all') === e[0] ? ' on' : ''), ' id="era-' + e[0] + '"'); }).join('') + '</span></div>';
     g += '<div class="rl-row"><span class="rl-k">Price decade</span><span class="rl-seg">' + [['all', 'All'], ['1950s', '50s'], ['1960s', '60s'], ['1970s', '70s'], ['1980s', '80s']].map(function (d) { return segBtn(d[1], (ui.priceDecade || 'all') === d[0], 'data-ui="tvDecade" data-v="' + d[0] + '" id="dec-' + d[0] + '"'); }).join('') + '</span></div></div>';
     g += '<div class="gear-sec"><div class="gear-h">Rounds</div><div class="pop-list rounds-list">' + PHASE_NAV.map(function (p) { return btn(p[1], 'setPhase', [p[0]], p[0] === s.phase ? 'on' : '', ' id="gp-' + p[0] + '"'); }).join('') + '</div></div>';
-    g += '<div class="gear-sec"><div class="gear-h">Setup</div><div class="pop-list">' + uiBtn('Players · Teams · Gifts…', 'tvDrawer', 'gold-o', ' id="dkSetup"') + uiBtn('Rules Cards', 'tvRules') + '</div></div>';
+    g += '<div class="gear-sec"><div class="gear-h">Setup</div><div class="pop-list">' + uiBtn('Players · Teams · Gifts…', 'tvDrawer', 'gold-o', ' id="dkSetup"') + uiBtn('Rules Cards', 'tvRules') + rehearsalBtnHTML(s) + '</div></div>';
     g += '<div class="gear-sec"><div class="gear-h">Display, audio &amp; backup</div><div class="pop-list">' +
       btn(s.settings.muted ? 'Sound Off' : 'Sound On', 'setMuted', [!s.settings.muted], s.settings.muted ? '' : 'on', ' id="dkSound"') +
       btn(s.settings.snow ? 'Snow On' : 'Snow Off', 'setSnow', [!s.settings.snow], s.settings.snow ? 'on' : '', ' id="dkSnow"') +
@@ -2211,6 +2270,7 @@
   }
   function hostHeader(s) {
     return '<header class="host-head"><div class="hh-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><b>The Peoples Seated Holiday Heist</b><small>Game Master Controls</small></div></div>' +
+      (E.isRehearsal(s) ? '<div class="rehearsal-badge host" data-rehearsal role="status"><b>REHEARSAL</b><span data-rehearsal-left>' + rehearsalLeftText(s) + '</span><button type="button" data-ui="rehearsalExit" id="hostRehExit">Exit Rehearsal</button></div>' : '') +
       '<div class="hh-tools">' +
       '<button class="gold" data-ui="launchTV" title="Open the TV display window">' + ICON.tv + '<span>Launch TV Display</span></button>' +
       '<button data-ui="tvMode" id="tvModeBtn" title="Run everything from one TV screen (controls on the TV)"><span>TV Mode (Single Screen)</span></button>' +
@@ -2322,14 +2382,14 @@
   var PANELS = {
     welcome: function (s) {
       return '<h2>Welcome Screen</h2><p>The TV shows the big welcome + level overview while everyone takes their seats. Pop up any <b>Rules Card</b> with the button up top or press <kbd>R</kbd>.</p>' +
-        '<div class="row">' + uiBtn('Run of Show setup wizard', 'wizardOpen', 'gold', ' id="welcomeWizard"') + btn('Go to Lobby / Roster →', 'setPhase', ['lobby'], 'gold') + btn('Show Overview Rules on TV', 'showRules', ['overview']) + (s.players.length ? '' : btn('Load sample 12-player family', 'loadSample')) + '</div>' +
+        '<div class="row">' + uiBtn('Run of Show setup wizard', 'wizardOpen', 'gold', ' id="welcomeWizard"') + btn('Go to Lobby / Roster →', 'setPhase', ['lobby'], 'gold') + btn('Show Overview Rules on TV', 'showRules', ['overview']) + (s.players.length ? '' : btn('Load sample 12-player family', 'loadSample')) + rehearsalBtnHTML(s, true) + '</div>' + rehearsalNote(s) +
         '<ol class="howto"><li>Click <b>Launch TV Display</b> and drag that window onto the TV (double-click it for fullscreen).</li><li>Or use <b>Presentation Mode</b> if you are mirroring one screen — spoilers hide, a small GM bar floats at the bottom.</li><li>Want a Next/Back clicker? Open <b>Clicker (this computer)</b> in a second tab — it only works on this same computer, not from a different phone.</li><li>Everything saves automatically on this device and works offline.</li></ol>';
     },
     lobby: function (s) {
       var h = '<h2>Lobby · Roster, Teams &amp; Gifts</h2>' + roundLengthsHTML(s);
       h += '<div class="sub-h">Players around the circle (' + s.players.length + ') <span class="muted">· seat order = turn order · Left = next seat</span></div>';
       h += '<div class="row"><textarea id="quickAdd" rows="2" placeholder="Quick add: Grandma Rose (grand), Uncle Mike (adult), Emma (kid)…"></textarea><button data-ui="quickAdd" class="gold">Add players</button></div>';
-      h += '<div class="row">' + btn('Load sample 12-player family', 'loadSample') + btn('Reset all chips to 5', 'resetAllChips', [5]) + '</div>';
+      h += '<div class="row">' + btn('Load sample 12-player family', 'loadSample') + btn('Reset all chips to 5', 'resetAllChips', [5]) + rehearsalBtnHTML(s) + '</div>' + rehearsalNote(s) + houseRulesHTML(s);
       h += '<div class="roster">';
       s.players.forEach(function (p, i) {
         h += '<div class="rr"><span class="seatn">' + (i + 1) + '</span><input value="' + esc(p.name) + '" data-change="renamePlayer" data-id="' + p.id + '" aria-label="Name">' +
@@ -2479,13 +2539,13 @@
   };
   function swapPanel(s, last) {
     var active = last ? E.lastCallActive(s) : E.swapActive(s), ap = E.player(s, active), myGift = active ? E.giftOf(s, active) : null;
-    var h = '<h2>' + (last ? 'Last Call <small>6+ chips · highest first · All-In Steal or Counter-Shield</small>' : 'Level 3B · Steal &amp; Shield <small>turn ' + Math.min(s.swap.idx + 1, s.swap.order.length) + ' of ' + s.swap.order.length + '</small>') + '</h2>';
+    var h = '<h2>' + (last ? (E.lastLookTurn(s) ? 'Last Look <small>house rule · 4–5 chips · one optional ' + E.STEAL_COST + '-chip steal, or pass</small>' : 'Last Call <small>6+ chips · highest first · All-In Steal or Counter-Shield' + (s.settings.lastLook ? ' · then Last Look for 4–5 chips' : '') + '</small>') : 'Level 3B · Steal &amp; Shield <small>turn ' + Math.min(s.swap.idx + 1, s.swap.order.length) + ' of ' + s.swap.order.length + '</small>') + '</h2>';
     if (!last && !s.swap.order.length) h += '<p class="warn">Nobody owns a gift yet — finish the auction first.</p>' + btn('Build turn order', 'swapStart');
     if (ap) {
-      h += '<div class="active-card"><small>' + (last ? 'Last Call' : 'Now') + '</small><b>' + esc(ap.name) + '</b><span>' + plural(ap.chips, 'chip') + ' · holds #' + (myGift ? myGift.num + ' ' + esc(myGift.contents || '') + (myGift.frozen ? ' (Frozen)' : '') : '—') + '</span></div>';
+      h += '<div class="active-card"><small>' + (last ? (E.lastLookTurn(s) ? 'Last Look' : 'Last Call') : 'Now') + '</small><b>' + esc(ap.name) + '</b><span>' + plural(ap.chips, 'chip') + ' · holds #' + (myGift ? myGift.num + ' ' + esc(myGift.contents || '') + (myGift.frozen ? ' (Frozen)' : '') : '—') + '</span></div>';
       var pend = last && s.lastcall.pending;
       if (pend) { var pv = E.player(s, pend.victim); h += '<div class="allin-row" data-allin><b>' + esc(ap.name) + '</b> goes <b>ALL-IN (' + pend.cost + ' chips)</b> for ' + esc(pv.name) + '\'s gift. ' + esc(pv.name) + ' chooses:</div><div class="row">' + btn('Counter-Shield — ' + esc(pv.name) + ' pays 5, gift locked, steal cancelled', 'lastCallAction', ['counter', null, { override: ui.override }], 'ice big', ' id="counterBtn"') + btn('Let it happen — All-In Steal', 'lastCallAction', ['allow'], 'gold big', ' id="allowBtn"') + '</div>'; }
-      h += pend ? '<div class="targets" hidden>' : '<div class="sub-h">' + (last ? 'ALL-IN STEAL (all ' + E.stealCost(s, active) + ' chips → victim; victim may Counter-Shield for 5)' : 'STEAL (' + E.STEAL_COST + ' chips → victim)') + ' — pick a target</div><div class="targets">';
+      h += pend ? '<div class="targets" hidden>' : '<div class="sub-h">' + (last ? (E.lastLookTurn(s) ? 'LAST LOOK STEAL (' + E.STEAL_COST + ' chips → victim; no Counter-Shield)' : 'ALL-IN STEAL (all ' + E.stealCost(s, active) + ' chips → victim; victim may Counter-Shield for 5)') : 'STEAL (' + E.STEAL_COST + ' chips → victim)') + ' — pick a target</div><div class="targets">';
       s.players.forEach(function (p) {
         if (p.id === active) return;
         var g = E.giftOf(s, p.id); if (!g) return;
@@ -2500,7 +2560,7 @@
       if (!last && s.swap.idx === 0 && !s.swap.lastAction) h += '<div class="row order-row"><span class="pill">Turn order</span>' + btn('Lowest chips first', 'swapSetOrder', ['low'], (s.swap.orderMode || 'low') === 'low' ? 'on' : '', ' id="hostOrderLow"') + btn('Seat order', 'swapSetOrder', ['seat'], s.swap.orderMode === 'seat' ? 'on' : '', ' id="hostOrderSeat"') + '</div>';
     }
     var order = last ? s.lastcall.queue : s.swap.order, idx = last ? s.lastcall.idx : s.swap.idx;
-    h += '<div class="sub-h">' + (last ? 'Last Call queue (6+ chips, highest first)' : 'Circle order (' + ((s.swap.orderMode || 'low') === 'seat' ? 'seat order' : 'lowest chips first') + ')') + '</div><div class="order">' + (order.length ? order.map(function (id, i) { var p = E.player(s, id); return '<span class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '">' + esc(p ? p.name : '?') + '</span>'; }).join('') : '<span class="muted">Nobody qualifies.</span>') + '</div>';
+    h += '<div class="sub-h">' + (last ? 'Last Call queue (6+ chips, highest first)' + (s.lastcall.lookFrom >= 0 ? ' · then Last Look (4–5 chips)' : '') : 'Circle order (' + ((s.swap.orderMode || 'low') === 'seat' ? 'seat order' : 'lowest chips first') + ')') + '</div><div class="order">' + (order.length ? order.map(function (id, i) { var p = E.player(s, id); return '<span class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + (last && s.lastcall.lookFrom >= 0 && i >= s.lastcall.lookFrom ? ' look' : '') + '">' + esc(p ? p.name : '?') + '</span>'; }).join('') : '<span class="muted">Nobody qualifies.</span>') + '</div>';
     if (last || s.swap.done) h += '<div class="row end">' + (last ? '' : btn('Go to Last Call →', 'setPhase', ['lastcall'], 'gold')) + btn('Heist Recap →', 'setPhase', ['recap'], 'gold', ' id="toRecap"') + '</div>';
     if (!last) h += '<div class="row">' + btn('Restart the circle', 'swapStart') + '</div>';
     return h;
@@ -2537,6 +2597,15 @@
 
     setLedgerOnTv: function (id, v, el) { act('setLedgerOnTv', el.checked); }
   };
+  // v1.4.0: keep the REHEARSAL countdown fresh without re-rendering the whole screen
+  setInterval(function () {
+    try {
+      if (typeof store === 'undefined' || !store) return;
+      var s = S(); if (!E.isRehearsal(s)) return;
+      var txt = rehearsalLeftText(s);
+      document.querySelectorAll('[data-rehearsal-left]').forEach(function (n) { if (n.textContent !== txt) n.textContent = txt; });
+    } catch (e) {}
+  }, 1000);
   function openTV() {
     var w = window.open(location.pathname + '?view=tv', 'heist-tv', 'popup=yes,width=1280,height=720');
     if (!w) showToast('Pop-up blocked — allow pop-ups, or open ' + location.pathname + '?view=tv in a new window.', true);
@@ -2548,7 +2617,18 @@
     act('showRules', ui.rulesCard);
   }
   function closeRules() { ui.rulesOpen = false; if (S().tv.overlay === 'rules') act('setOverlay', null); else render(); }
+  function rehearsalStart() {
+    try { store.startRehearsal(); ui.menu = false; tvui.pop = null; tvui.drawer = false; ui.rulesOpen = false; ui.wizard = false; showToast('Rehearsal started — your real game is saved safely'); }
+    catch (e) { showToast(e.heist ? e.message : 'Oops: ' + e.message, true); }
+    render();
+  }
+  function rehearsalExit() {
+    try { var r = store.exitRehearsal(); tvui.pop = null; tvui.drawer = false; ui.rulesOpen = false; showToast(r.restored ? 'Rehearsal over — your real game is back (' + r.players + ' players, ' + r.gifts + ' gifts)' : 'Rehearsal over — no saved game was found, starting fresh', !r.restored); }
+    catch (e) { showToast(e.heist ? e.message : 'Oops: ' + e.message, true); }
+    render();
+  }
   var UI = {
+    rehearsalStart: rehearsalStart, rehearsalExit: rehearsalExit,
     launchTV: openTV,
     rules: function () { if (ui.rulesOpen) closeRules(); else openRules(); },
     closeRules: closeRules,

@@ -1318,5 +1318,50 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* v1.3.5: in-stage pot -1/+1/+3 duplicate the 44px rail buttons; on touch + compact stages they would be 27-35px, so they are hidden there */
 @media (pointer: coarse) and (max-height: 520px), (pointer: coarse) and (max-width: 600px) and (orientation: portrait) { .tv-mode .pot-ctl .pot-btns { display: none; } }
 .tv-mode .circle.seat-ro .seat { pointer-events: none; cursor: default; }
-.tv-mode .tv-main .seat[role=button] { min-height: 36px; min-width: 36px; } /* legibility floor; seats are display-only on touch when they cannot reach 44px (seat-ro) */
-.tv-mode .circle.seat-lite .seat { min-width: 0; min-height: 0; }
+/* v1.4.0: the legibility floor is measured ON SCREEN. The stage content is CSS-zoomed by --fz, so a raw 36px shrank to 36 × fz (24.5px at 320×568, 32px at 390×664). Dividing by --fz makes the floor 36 screen px at every zoom. */
+.tv-mode .tv-main .seat[role=button] { min-height: calc(36px / var(--fz, 1)); min-width: calc(36px / var(--fz, 1)); display: inline-flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; }
+.tv-mode .tv-main .circle .seat b { font-size: max(calc(calc(1.2 * var(--u)) * var(--seat-scale, 1)), calc(11px / var(--fz, 1))); }
+.tv-mode .tv-main .circle .seat span { font-size: max(calc(calc(.95 * var(--u)) * var(--seat-scale, 1)), calc(10px / var(--fz, 1))); }
+.tv-mode .circle.seat-lite .seat:not([role=button]) { min-width: 0; min-height: 0; }
+/* v1.4.0: crowded table (16 seats on a phone): name-only seats are held to a 36–46 screen-px tile (ellipsis) so 16 fit around the table with no overlap */
+.tv-mode .circle.seat-lite .seat { max-width: calc(64px / var(--fz, 1)); padding: 0 calc(2px / var(--fz, 1)); display: flex; align-items: center; justify-content: center; }
+.tv-mode .circle.seat-lite .seat b { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.1; }
+
+/* v1.4.0: last-resort tier — a 36 screen-px tile with the person's initials (names are in each seat's title; the ribbon and rail still list everyone in full) */
+.tv-mode .circle.seat-mini .seat { max-width: none; width: calc(36px / var(--fz, 1)); min-width: calc(36px / var(--fz, 1)); height: calc(36px / var(--fz, 1)); min-height: calc(36px / var(--fz, 1)); padding: 0; border-radius: 50%; }
+.tv-mode .circle.seat-mini .seat b { display: none; }
+.tv-mode .circle.seat-mini .seat::before { content: attr(data-ini); font: 800 calc(13px / var(--fz, 1))/1 var(--sans); letter-spacing: .02em; }
+.tv-mode .circle.seat-mini .seat.rolling-now::before { color: var(--ever-900); }
+.tv-mode .circle.seat-mini .seat.out { opacity: .5; }
+
+/* ---------- v1.4.0: Rehearsal badge, house rules, Last Look, min-raise cue, denser recap ---------- */
+.rehearsal-badge { position: absolute; z-index: 30; top: calc(.9 * var(--u)); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: calc(.8 * var(--u)); padding: calc(.35 * var(--u)) calc(1.3 * var(--u)); border-radius: 99px; background: repeating-linear-gradient(135deg, #f4b73a 0 calc(1.2 * var(--u)), #1a1408 calc(1.2 * var(--u)) calc(2.4 * var(--u))); border: calc(.18 * var(--u)) solid #f4b73a; box-shadow: 0 0 calc(2 * var(--u)) rgba(244,183,58,.55); pointer-events: none; white-space: nowrap; }
+.rehearsal-badge b, .rehearsal-badge span { background: #1a1408; color: #ffd36b; padding: 0 calc(.7 * var(--u)); border-radius: 99px; font: 900 calc(1.35 * var(--u))/1.5 var(--sans); letter-spacing: .18em; }
+.rehearsal-badge span { letter-spacing: .04em; font-weight: 700; font-size: calc(1.15 * var(--u)); color: var(--champ); }
+.rehearsal-badge span:empty { display: none; }
+.rehearsal-badge.host { position: static; transform: none; pointer-events: auto; padding: 3px 8px; gap: 6px; border-width: 2px; }
+.rehearsal-badge.host b, .rehearsal-badge.host span { font-size: 12px; padding: 0 6px; }
+.rehearsal-badge.host button { min-height: 28px; padding: 0 10px; border-radius: 99px; background: #f4b73a; color: #1a1408; font-weight: 800; border: 0; }
+.rehearsal-exit { background: #f4b73a !important; color: #1a1408 !important; font-weight: 800; border-color: #ffd36b !important; }
+.reh-note { font-size: 12px; margin: 4px 0 0; }
+.house-rules { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.house-rules .gear-h { font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: 11px; color: var(--gold); margin-bottom: 4px; }
+.house-rules .gear-note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.tv-mode .house-rules .gear-note { font-size: clamp(10px, calc(.95 * var(--u)), 22px); }
+.lk-banner { margin-top: calc(.8 * var(--u)); padding: calc(.5 * var(--u)) calc(1.1 * var(--u)); border: calc(.18 * var(--u)) solid var(--gold); border-radius: calc(1 * var(--u)); background: rgba(232,194,122,.12); font-size: calc(1.2 * var(--u)); text-align: center; }
+.lk-banner b { color: var(--gold-2); letter-spacing: .12em; }
+.turn-now.look { box-shadow: 0 0 0 calc(.25 * var(--u)) var(--gold-2); }
+.turn-now.look small { color: var(--gold-2); letter-spacing: .2em; }
+.lc-queue .look { border-style: dashed; border-color: var(--gold); } .lc-queue .look::before { content: "👀 "; }
+.order .look { border-style: dashed; border-color: var(--gold); } .order .look::before { content: "LOOK · "; font-size: 10px; font-weight: 800; color: var(--gold); }
+.bid-step.enforced b { color: var(--gold-2); }
+@keyframes bidShake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
+.bid-reject { animation: bidShake .45s ease-in-out; color: var(--cran-2) !important; }
+@media (prefers-reduced-motion: reduce) { .bid-reject { animation: none; outline: 3px solid var(--cran-2); } }
+/* recap: with up to 11 awards the TV cards tighten up so the roster grid keeps its room */
+.sup.dense { grid-template-columns: repeat(5, 1fr); }
+.sup.dense .sp { padding: calc(.55 * var(--u)) calc(.5 * var(--u)); } .sup.dense .sp small { font-size: calc(.95 * var(--u)); letter-spacing: .1em; } .sup.dense .sp b { font-size: calc(1.8 * var(--u)); margin: calc(.2 * var(--u)) 0; overflow-wrap: anywhere; } .sup.dense .sp span { font-size: calc(1.05 * var(--u)); display: block; }
+.sp-targeted { background: linear-gradient(180deg, rgba(224,56,79,.22), rgba(127,16,34,.12)); border-color: var(--cran-2); }
+.sp-lastcall { background: linear-gradient(180deg, rgba(246,220,156,.28), rgba(232,194,122,.08)); }
+.sp-triviaTeam, .sp-triviaStreak { background: linear-gradient(180deg, rgba(79,182,230,.25), rgba(79,182,230,.06)); border-color: var(--ice); }
+.sp-price { background: linear-gradient(180deg, rgba(47,158,111,.3), rgba(47,158,111,.08)); border-color: #2f9e6f; }

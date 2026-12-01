@@ -2615,3 +2615,200 @@ test('v1.3.1 Host phone portrait 393x852: Chip Totals… is reachable too, and t
   await expect(host.locator('.chip-modal')).toContainText(/Re-count Chips/);
   await host.screenshot({ path: path.join(SCREENS_130, 'host-phone-recount-393x852.png') });
 });
+
+/* ======================= v1.4.0 ======================= */
+const S140 = path.resolve(__dirname, '../../screens/v1_4_0');
+fs.mkdirSync(S140, { recursive: true });
+const objTxt = (tv) => tv.locator('#tvWrap .tv-objective').innerText();
+
+test('v1.4.0 house rules live in ⚙, are OFF by default, persist, and appear on the Rules Card', async ({ context }) => {
+  const tv = await soloTV(context); await soloSetup(tv);
+  let s = await state(tv); expect(s.settings.lastLook).toBe(false); expect(s.settings.enforceMinRaise).toBe(false);
+  await openGear(tv);
+  await expect(tv.locator('#tvWrap #houseRules')).toBeVisible();
+  await expect(tv.locator('#dkLastLook')).toHaveText(/Last Look: Off/); await expect(tv.locator('#dkMinRaise')).toHaveText(/min raise: Off/);
+  await tv.locator('#dkLastLook').click(); await openGear(tv); await tv.locator('#dkMinRaise').click();
+  s = await state(tv); expect(s.settings.lastLook).toBe(true); expect(s.settings.enforceMinRaise).toBe(true);
+  await tv.reload(); await expect(tv.locator('#tvWrap .tv-corner')).toBeVisible();
+  s = await state(tv); expect(s.settings.lastLook).toBe(true); expect(s.settings.enforceMinRaise).toBe(true);
+  // Rules Card (3B) names Last Look; the auction card names the minimum raise
+  await tv.evaluate(() => window.__heist.store.dispatch('showRules', 'swap'));
+  await expect(tv.locator('.rules-card[data-card="swap"]')).toContainText(/LAST LOOK.*house rule.*4–5 chips.*one optional 4-chip steal/i);
+  await tv.evaluate(() => window.__heist.store.dispatch('showRules', 'auction'));
+  await expect(tv.locator('.rules-card[data-card="auction"]')).toContainText(/Minimum raise.*house rule/i);
+  await tv.screenshot({ path: path.join(S140, 'tv-rules-card-house-rule-1280x720.png') });
+  await tv.evaluate(() => window.__heist.store.dispatch('setOverlay', null));
+  await openGear(tv); await tv.locator('#dkLastLook').click(); await openGear(tv); await tv.locator('#dkMinRaise').click();
+  s = await state(tv); expect(s.settings.lastLook).toBe(false); expect(s.settings.enforceMinRaise).toBe(false);
+});
+
+test('v1.4.0 Last Look on TV: 4–5 chip players who missed Last Call get one optional 4-chip steal, shown on TV, Host and the cheat sheet', async ({ context }) => {
+  const host = await openHost(context); const tv = await openTV(context, { width: 1920, height: 1080 });
+  await setupSample(host);
+  await dispatch(host, 'setLastLook', true);
+  await host.evaluate(() => {
+    const st = window.__heist.store.getState();
+    st.gifts.forEach((g, i) => { g.status = 'owned'; g.ownerId = st.players[i].id; g.contents = 'Gift ' + (i + 1); });
+    st.players.forEach((p, i) => { p.chips = [7, 5, 4, 3, 2, 1, 1, 1, 1, 1, 1, 1][i]; });
+    window.__heist.store.persist();
+  });
+  await dispatch(host, 'setPhase', 'lastcall');
+  const s0 = await state(host); const [p1, p2, p3, p4] = s0.players;
+  await expect(tv.locator('[data-lastlook]')).toContainText(/LAST LOOK.*4–5 chips.*one optional 4-chip steal/i);
+  await expect(tv.locator('.turn-now small')).toHaveText('Last Call');
+  await expect(tv.locator('#tvWrap .lc-queue span.look')).toHaveCount(2);
+  await expect(host.locator('.phase-panel h2')).toContainText(/Last Call.*then Last Look for 4–5 chips/);
+  await host.locator('#passBtn').click();                                // p1 passes regular Last Call
+  await expect(tv.locator('.turn-now small')).toHaveText('Last Look');
+  await expect(tv.locator('[data-lastlook]')).toContainText(/happening now/);
+  await expect(tv.locator('.turn-now b')).toHaveText(p2.name);
+  expect(await objTxt(tv)).toMatch(/optional 4-chip steal or pass/i);
+  await expect(host.locator('.phase-panel h2')).toContainText(/Last Look.*house rule.*4–5 chips.*one optional 4-chip steal/);
+  await expect(host.locator('.sub-h').filter({ hasText: /LAST LOOK STEAL/ })).toContainText(/no Counter-Shield/);
+  await expect(host.locator('#hostCoach .hc-say')).toContainText(/LAST LOOK/i);
+  await tv.screenshot({ path: path.join(S140, 'tv-last-look-1920x1080.png') });
+  await host.screenshot({ path: path.join(S140, 'host-last-look-1440x900.png') });
+  // p2 steals p3's gift for 4 chips, no Counter-Shield prompt
+  await host.locator('.targets .tgt').filter({ hasText: p3.name }).click();
+  const s1 = await state(host);
+  expect(s1.lastcall.pending).toBeNull();
+  expect(s1.players[1].chips).toBe(1); expect(s1.players[2].chips).toBe(8);
+  await expect(tv.locator('.turn-now small')).toHaveText('Last Look'); // p3 (4 chips) is next
+  await expect(tv.locator('.turn-now b')).toHaveText(p3.name);
+  // the cheat sheet carries the house rule
+  await expect(host.locator('#cheatSheet')).toBeAttached();
+  expect(await host.locator('#cheatSheet').innerHTML()).toMatch(/House rule · Last Look/);
+});
+
+test('v1.4.0 Enforce minimum raise: a low bid is rejected with a message and a cue; the TV shows the minimum next bid', async ({ context }) => {
+  const tv = await soloTV(context); await soloSetup(tv);
+  await tv.evaluate(() => { const d = window.__heist.store.dispatch; d('setBidStep', 2); d('setEnforceMinRaise', true); });
+  await goPhase(tv, 'auction');
+  await tv.evaluate(() => window.__heist.store.dispatch('auctionNext'));
+  await expect(tv.locator('[data-bid-step]')).toContainText(/Minimum raise.*\+2.*next bid at least 2/i);
+  await tv.locator('#dkBid2').click();
+  expect((await state(tv)).auction.bid).toBe(2);
+  await expect(tv.locator('[data-bid-step]')).toContainText(/at least 4/);
+  await tv.locator('#dkBid1').click();
+  expect((await state(tv)).auction.bid, 'rejected, unchanged').toBe(2);
+  await expect(tv.locator('#hostToast.show.bad')).toContainText(/Bid too low.*minimum raise is \+2.*at least 4.*current bid 2/i);
+  await expect(tv.locator('[data-bid].bid-reject')).toHaveCount(1);
+  await tv.screenshot({ path: path.join(S140, 'tv-min-raise-rejected-1280x720.png') });
+  await tv.locator('#dkBid2').click(); expect((await state(tv)).auction.bid).toBe(4);
+  await tv.evaluate(() => window.__heist.store.dispatch('setEnforceMinRaise', false));
+  await tv.locator('#dkBid1').click(); expect((await state(tv)).auction.bid).toBe(5);
+  await noOverflow(tv, 'auction min raise');
+});
+
+async function recapSetup(tv) {
+  await tv.evaluate((D_) => {
+    const st = window.__heist.store.getState(), d = window.__heist.store.dispatch;
+    st.gifts.forEach((g, i) => { g.status = 'owned'; g.ownerId = st.players[i].id; g.contents = 'Gift ' + (i + 1); g.stolenCount = i === 2 ? 2 : 0; });
+    st.players.forEach((p, i) => { p.chips = [8, 5, 5, 4, 3, 2, 1, 1, 1, 1, 1, 1][i]; });
+    st.stats = { spent: { [st.players[0].id]: 9, [st.players[1].id]: 4 }, steals: { [st.players[2].id]: 3, [st.players[0].id]: 1 }, shields: { [st.players[3].id]: 1 }, timesStolenFrom: { [st.players[4].id]: 2 } };
+    const [t1, t2] = st.teams;
+    ['c01', 'c02', 'c03', 'c04'].forEach((q, i) => { st.l2.results['trivia:' + q] = { [t1.id]: { wager: 1, win: i !== 3, delta: 1, applied: {}, house: false }, [t2.id]: { wager: 1, win: i === 1, delta: 1, applied: {}, house: false } }; });
+    const it = D_.PRICE.find((p) => p.price >= 10);
+    st.l2.results['price:' + it.id] = { [t2.id]: { wager: 1, win: true, delta: 1, applied: {}, house: false, diff: -1.5, item: it.name } };
+    st.lastcall.near = [{ id: st.players[1].id, chips: 5 }, { id: st.players[2].id, chips: 5 }, { id: st.players[3].id, chips: 4 }];
+    window.__heist.store.persist();
+  }, { PRICE: D.PRICE });
+}
+
+test('v1.4.0 Recap shows data-backed awards on the TV and Host, only the ones that happened, with no overflow', async ({ context }) => {
+  const host = await openHost(context); const tv = await openTV(context, { width: 1280, height: 720 });
+  await setupSample(host);
+  await recapSetup(host); await dispatch(host, 'setPhase', 'recap');
+  const titles = await tv.locator('.sup .sp small').allTextContents();
+  for (const t of ['Biggest Thief', 'Most Targeted', 'Most Shielded', 'Closest to Last Call', 'Best Trivia Team', 'Best Trivia Streak', 'Sharpest Price Guesser']) expect(titles, t).toContain(t);
+  await expect(tv.locator('.sp-thief b')).toHaveText('Aunt Linda'); await expect(tv.locator('.sp-targeted span')).toContainText('2×');
+  await expect(tv.locator('.sp-lastcall b')).toHaveText('Grandpa Joe & Aunt Linda'); await expect(tv.locator('.sp-lastcall span')).toContainText('5 chips');
+  await expect(tv.locator('.sp-triviaTeam span')).toContainText('3 of 4 right'); await expect(tv.locator('.sp-triviaStreak span')).toContainText('3 right in a row');
+  await expect(tv.locator('.sp-price span')).toContainText('$1.50 under the price on');
+  await expect(host.locator('.sup-host')).toContainText('Closest to Last Call'); await expect(host.locator('.sup-host')).toContainText('Sharpest Price Guesser');
+  await tv.waitForTimeout(500);
+  await noOverflow(tv, 'recap with awards');
+  await tv.screenshot({ path: path.join(S140, 'tv-recap-awards-1280x720.png') });
+  await tv.setViewportSize({ width: 1920, height: 1080 }); await tv.waitForTimeout(400);
+  await tv.screenshot({ path: path.join(S140, 'tv-recap-awards-1920x1080.png') });
+  await host.screenshot({ path: path.join(S140, 'host-recap-awards-1440x900.png') });
+  // nothing happened → none of the new awards
+  await host.evaluate(() => { const st = window.__heist.store.getState(); st.l2.results = {}; st.lastcall.near = []; st.players.forEach((p) => { p.chips = 8; }); st.stats = { spent: {}, steals: {}, shields: {}, timesStolenFrom: {} }; window.__heist.store.persist(); });
+  await dispatch(host, 'setPhase', 'lastcall'); await dispatch(host, 'setPhase', 'recap');
+  const t2 = await tv.locator('.sup .sp small').allTextContents();
+  for (const t of ['Most Targeted', 'Closest to Last Call', 'Best Trivia Team', 'Best Trivia Streak', 'Sharpest Price Guesser']) expect(t2, t + ' hidden when it did not happen').not.toContain(t);
+});
+
+test('v1.4.0 a v1.3.5 save (no new fields) loads and reaches the Recap without errors', async ({ context }) => {
+  const tv = await soloTV(context); await soloSetup(tv);
+  await tv.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem('holiday_heist_v1'));
+    delete raw.rehearsal; delete raw.lastcall.near; delete raw.lastcall.lookFrom; delete raw.settings.lastLook; delete raw.settings.enforceMinRaise;
+    raw.phase = 'recap'; localStorage.setItem('holiday_heist_v1', JSON.stringify(raw));
+  });
+  await tv.reload(); await expect(tv.locator('#tvWrap .phase-recap')).toBeVisible();
+  const s = await state(tv); expect(s.settings.lastLook).toBe(false); expect(s.rehearsal).toBeNull();
+  await expect(tv.locator('.sup .sp-targeted')).toHaveCount(0);
+});
+
+test('v1.4.0 Rehearsal (TV): start from ⚙, REHEARSAL badge + Exit Rehearsal, real roster / gifts / progress come back untouched', async ({ context }) => {
+  const tv = await soloTV(context);
+  await tv.evaluate(() => { const d = window.__heist.store.dispatch; d('addPlayers', 'Mom, Dad, Gran'); d('addGift', 'warm cozy socks', 'single'); d('setPhase', 'lobby'); d('setChips', window.__heist.store.getState().players[0].id, 9); });
+  const real = await tv.evaluate(() => localStorage.getItem('holiday_heist_v1'));
+  await openGear(tv);
+  await expect(tv.locator('#dkRehearse')).toBeVisible();
+  await tv.locator('#dkRehearse').click();
+  await expect(tv.locator('#tvWrap [data-rehearsal] b')).toHaveText('REHEARSAL');
+  await expect(tv.locator('#tvWrap [data-rehearsal-left]')).toContainText(/[45]:\d\d left/);
+  await expect(tv.locator('#dkRehExit2')).toBeVisible();
+  let s = await state(tv);
+  expect(s.players.length).toBe(12); expect(s.gifts.length).toBe(12); expect(s.rehearsal.on).toBe(true);
+  expect(await tv.evaluate(() => !!localStorage.getItem('holiday_heist_real_backup_v1'))).toBe(true);
+  await tv.screenshot({ path: path.join(S140, 'tv-rehearsal-badge-1280x720.png') });
+  await noOverflow(tv, 'rehearsal lobby');
+  // a reload mid-rehearsal keeps the badge; roster is the sample one
+  await tv.reload(); await expect(tv.locator('#tvWrap [data-rehearsal]')).toBeVisible();
+  // play: the rehearsal edits do not leak into the real backup, and next-year's roster is not remembered from a rehearsal
+  await tv.evaluate(() => { const d = window.__heist.store.dispatch; d('setPhase', 'recap'); });
+  expect(await tv.evaluate(() => localStorage.getItem('holiday_heist_last_roster'))).toBeNull();
+  await tv.locator('#dkRehExit2').click();
+  await expect(tv.locator('#tvWrap [data-rehearsal]')).toHaveCount(0);
+  s = await state(tv);
+  expect(s.players.map((p) => p.name)).toEqual(['Mom', 'Dad', 'Gran']); expect(s.gifts.length).toBe(1); expect(s.phase).toBe('lobby'); expect(s.players[0].chips).toBe(9); expect(s.rehearsal).toBeNull();
+  expect(await tv.evaluate(() => localStorage.getItem('holiday_heist_real_backup_v1'))).toBeNull();
+  const after = JSON.parse(await tv.evaluate(() => localStorage.getItem('holiday_heist_v1')));
+  expect(after.players.map((p) => p.name)).toEqual(['Mom', 'Dad', 'Gran']);
+  expect(JSON.parse(real).gifts[0].clue).toBe(after.gifts[0].clue);
+});
+
+test('v1.4.0 Rehearsal (Host + TV windows): start from Welcome, badge on both, Exit from the Host header restores the real game', async ({ context }) => {
+  const host = await openHost(context); const tv = await openTV(context, { width: 1280, height: 720 });
+  await dispatch(host, 'addPlayers', 'Mom, Dad'); await dispatch(host, 'addGift', 'warm cozy socks', 'single');
+  await host.getByRole('tab', { name: 'Welcome' }).click();
+  await expect(host.locator('.reh-note')).toContainText(/real roster, gifts and progress are saved first/i);
+  await host.locator('#dkRehearse').click();
+  await expect(host.locator('.host-head [data-rehearsal] b')).toHaveText('REHEARSAL');
+  await expect(host.locator('#hostRehExit')).toHaveText('Exit Rehearsal');
+  await expect(tv.locator('#tvWrap [data-rehearsal] b')).toHaveText('REHEARSAL');
+  expect((await state(host)).players.length).toBe(12);
+  await host.screenshot({ path: path.join(S140, 'host-rehearsal-1440x900.png') });
+  await host.locator('#hostRehExit').click();
+  await expect(host.locator('.host-head [data-rehearsal]')).toHaveCount(0);
+  await expect(tv.locator('#tvWrap [data-rehearsal]')).toHaveCount(0);
+  const s = await state(host); expect(s.players.map((p) => p.name)).toEqual(['Mom', 'Dad']); expect(s.gifts.length).toBe(1);
+  // Setup (Lobby) has the entry too
+  await host.getByRole('tab', { name: 'Lobby' }).click();
+  await expect(host.locator('#dkRehearse')).toBeVisible();
+});
+
+test('v1.4.0 Rehearsal on a phone: Exit Rehearsal is a real 44px target and the badge never overflows', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  const tv = await ctx.newPage(); watch(tv, 'phone');
+  await tv.goto('/?view=tv&nosw=1'); await tv.evaluate(() => localStorage.clear()); await tv.reload();
+  await tv.evaluate(() => { const d = window.__heist.store.dispatch; d('addPlayers', 'Mom, Dad, Gran'); window.__heist.store.startRehearsal(); });
+  await expect(tv.locator('#dkRehExit2')).toBeVisible();
+  const r = await tv.evaluate(() => { const b = document.querySelector('#dkRehExit2').getBoundingClientRect(); return { s: Math.min(b.width, b.height), sw: document.documentElement.scrollWidth - innerWidth }; });
+  expect(r.s).toBeGreaterThanOrEqual(43.5); expect(r.sw).toBeLessThanOrEqual(1);
+  await tv.screenshot({ path: path.join(S140, 'phone-rehearsal-390x844.png') });
+  await ctx.close();
+});

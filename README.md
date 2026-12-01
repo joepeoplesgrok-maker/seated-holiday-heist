@@ -1,6 +1,6 @@
 # The Peoples Seated Holiday Heist 🎄
 
-**Version 1.3.5**
+**Version 1.4.0**
 
 An offline-first PWA for running a family Christmas gift exchange. The game master runs it from a laptop or phone, and a TV shows the big screen. Dice, chips, whiteboards and gifts all stay physical. The app keeps the round, a huge timer, the questions and clues, an optional chip ledger, the gift board and the rules.
 
@@ -45,7 +45,7 @@ Shortcuts are ignored while you're typing in a field.
 Timer: click **⏱ Set**, type `75`, `1:15` or `2m`, and press Enter or Set. Use Start/Pause, Reset, +15s and −10s, or the 30/45/60/90 presets.
 
 ## Round lengths (v1.1.1)
-Set how many **trivia questions** (default 6) and **Price Is Right items** (default 6) make up a round. You can set them in the host **Lobby**, the TV **Setup** drawer, or the **⚙** menu: pick a preset (5 / 6 / 10 / 15 / 20 or 5 / 6 / 8 / 10 / 15, or All (150)), type any number from 1 to 150, or choose **No limit**.
+Set how many **trivia questions** (default 6) and **Price Is Right items** (default 6) make up a round. You can set them in the host **Lobby**, the TV **Setup** drawer, or the **⚙** menu: pick a preset (5 / 6 / 10 / 15 / 20 or 5 / 6 / 8 / 10 / 15, or All (300)), type any number from 1 to 300, or choose **No limit**.
 - The TV shows **"Question 3 of 6"** / **"Item 2 of 6"**, and flags the last one in the round.
 - Once the final one is revealed, the TV shows **"Round Complete! → Next Round"**. The main button moves on to the next round, and **Play 1 More** adds a bonus question or item.
 - Next → at the limit shows a toast; it is never silently ignored. Prev still walks back through the round.
@@ -57,12 +57,13 @@ Welcome → Lobby (roster, 5 chips each, cross-generational teams, gifts with 3-
 ## Spoiler safety
 The TV renders **only** `publicView(state)`, which is synced via BroadcastChannel `holiday_heist_sync` with a localStorage fallback. Answers, prices, sources, the lie and gift contents are stripped from it until the host clicks Reveal. The Playwright suite checks the TV DOM for leaks.
 
-## Decks (150 + 150 + 16, every fact and price sourced)
-- **Christmas Trivia: 150 questions**, 50 in each category: **1950s–70s Classics**, **Holiday Movies** and **Modern Hits**. Every question has a `source` and an `https://` `sourceUrl`. The host sees the source and its link; the TV shows the source only on Reveal. Each answer was checked against its cited page.
-- **Vintage Price Is Right: 150 items** from 1950–1989. The decades are 1950s 37, 1960s 38, 1970s 38 and 1980s 37. Each item lists its original US price (`price`), a clue that doesn't give the price away, and a `source` and `sourceUrl`. The sources are:
+## Decks (300 + 300 + 16, every fact and price sourced)
+- **Christmas Trivia: 300 questions**, 100 in each category: **1950s–70s Classics**, **Holiday Movies** and **Modern Hits**. Every question has a `source` and an `https://` `sourceUrl`. The host sees the source and its link; the TV shows the source only on Reveal. Each answer was checked against its cited page.
+- **Vintage Price Is Right: 300 items** from 1950–1989. The decades are 1950s 58, 1960s 87, 1970s 84 and 1980s 71 (the 1950s are the thinnest because the archived catalogs run out). Each item lists its original US price (`price`), a clue that doesn't give the price away, and a `source` and `sourceUrl`. The sources are:
   - Launch prices quoted on Wikipedia, plus maker press releases and news archives.
   - Sears, Penney's, Wards, Woolworth's and Kmart Christmas catalog pages and newspaper ads from 1950–79, as transcribed by Storefront Memories.
   - 1985 Sears Wish Book pages (archived copies).
+  - Every one of the 600 items has a primary source URL that was fetched and checked this release: the key phrases (trivia) or the exact price (Price Is Right) appear on the page. The full table is in `tests/sources_v1_4_0.json` (and `SOURCES_v1_4_0.md` in the QA folder). A unit test keeps the manifest and the decks in sync. Secondary sources are listed there as an empty field for a second reviewer to fill in.
   Catalog and sale prices are labeled as such in `note`. A few approximate or estimated prices are flagged in `note` so the host can be lenient (e.g. the aluminum tree, Cabbage Patch Kids, Teddy Ruxpin, Jenga).
 - **Two Truths & a Holiday Lie:** 16 prompt cards.
 - **Picking from big decks (host):**
@@ -86,12 +87,18 @@ tests/engine.test.js  tests/ui.spec.js  playwright.config.js
 
 ## Tests
 ```bash
-node --test tests/engine.test.js           # engine + deck-integrity unit tests (150/150 checks)
+node --test tests/engine.test.js           # engine + deck-integrity unit tests (300/300 catalog checks, superlatives, house rules, rehearsal)
 npm i -D @playwright/test && npx playwright install chromium
-npx playwright test                        # UI: sync/no-leak, timer, rules cards, full playthrough, viewports, 150-item pickers, offline, v1.0.1 regressions (seat ring, live labels, chip conservation, phone layout), v1.1.0 single-screen TV dock, Jeopardy stages, scenes
+npx playwright test                        # UI: sync/no-leak, timer, rules cards, full playthrough, viewports, 300-item pickers, offline, v1.0.1 regressions (seat ring, live labels, chip conservation, phone layout), v1.1.0 single-screen TV dock, Jeopardy stages, scenes
 ```
 
 ## Changelog
+- **v1.4.0**: Recap awards, optional house rules, Rehearsal mode, tiny-phone seats and 300-item decks.
+  - **Recap awards (data-backed, shown only if they happened):** Biggest Thief (most steals), Most Targeted (stolen from most), Most Shielded, Closest to Last Call (most chips under 6 when Last Call began), Best Trivia Team and Best Trivia Streak (3+ right in a row counts from 2), and Sharpest Price Guesser (closest winning under-bid; an exact price beats everything). Ties list every name. Awards are derived from saved results, so a v1.3.5 save simply shows the old awards.
+  - **House rules (⚙, Lobby and the Setup drawer; OFF by default):** *Last Look*: gift holders on 4–5 chips who missed Last Call each get one optional 4-chip steal after regular Last Call (paid to the victim, no Counter-Shield, frozen gifts stay safe). It shows on the TV (banner, queue marks, "Last Look" kicker), the Host panel, the Rules Card, the footer tip and the printed cheat sheet. *Enforce minimum raise*: an auction bid below current bid + the raise step is rejected with a message, a shake cue and a short error tone; the TV shows the minimum next bid. The −1 correction and clearing to 0 are always allowed.
+  - **Rehearsal mode (Welcome, Lobby/Setup, ⚙):** a 5-minute dry run on the 12-player sample family with short rounds. Your real game is copied to its own storage key first and read back to prove it saved; the app refuses to start if it cannot. A `REHEARSAL` badge with a countdown shows on the TV and Host, and **Exit Rehearsal** restores the roster, gifts, chips, phase and undo history exactly. Reset and Import are blocked during a rehearsal, and a rehearsal's roster is never saved as next year's roster.
+  - **Seats:** the `.seat[role=button]` 36px floor was a raw px that the stage zoom shrank (24.5px at 320x568, 32px at 390x664). It is now `calc(36px / var(--fz, 1))`, so it is 36px on screen. Crowded 16-seat tables fall back to name-only tiles and then to two-letter initial tiles lined up along the table's long edges, with no overlap and no sideways scroll.
+  - **Catalogs:** 300 trivia (100 per category) and 300 price items, each with a fetched, verified source URL (`tests/sources_v1_4_0.json`). Round-length max is now 300. Service-worker cache is `holiday-heist-v1-4-0`.
 - **v1.3.5**: Real 44px touch targets in the TV stage on upright phones (CSS-rotated stage). The phone team-strip scale (.86) was making scoreable team cards 37.8px (320x568) / 42.7px (360x800) on screen; the 44px minimum is now divided by both the fit zoom and the strip scale. TV header/timer buttons, the music button and every control in the zoomed main area are 44px on touch; the in-stage pot -1/+1/+3 (duplicated by the rail) are hidden on compact touch stages; crowded-table seats become display-only on touch when they cannot reach 44px. Tests: every visible TV control measured on screen in 14 phases/overlays at 320x568, 360x800, 390x844, 412x915 on Chromium, WebKit and Firefox.
 - **v1.3.4**: Tiny screens (320x568 upright, 568x320, 640x360, 667x375). Ribbon chips are `flex: 0 0 auto`, so the one-row player ribbon scrolls sideways and chips never overlap or crush each other. Stages under 400px tall (`data-tiny`) get a one-row scrolling action rail, a wider objective line and smaller timer buttons, so the team strip and main content are no longer squeezed out. The TV Re-count Chips grid reflows to as many 232px columns as fit. A crowded table (16+ players on a phone) falls back to name-only seats so seats never overlap. The sticky host timer dock now sits exactly under the sticky header at any header height. Music button is a 44px icon above the rail, host timer dock is no longer sticky on phones, team scoring cards are 44px. Tests: chip non-overlap, controls-overlap and clip checks on Chromium, WebKit and Firefox across the full matrix plus the four tiny sizes.
 - **v1.3.3**: TV price keypad on touch + short screens (upright phone's rotated stage, short landscape phones): every key, team picker, Clear and Next Team is a real 44px target (sizes are 44px divided by the stage zoom, so `fitTV`'s shrinking never reduces them), laid out as a team row over a 7x2 key block beside the item. If 44px keys cannot fit (very small screens, e.g. 320x568), the keypad is replaced by "Enter prices on the Host keypad". Desktop and TV layouts are unchanged. Tests run on Chromium, WebKit and Firefox.
@@ -129,7 +136,7 @@ npx playwright test                        # UI: sync/no-leak, timer, rules card
   - The service worker cache is `holiday-heist-v1-1-2`.
 - **v1.1.1**: Integrated single-screen controls and round lengths.
   - The bottom control bar is gone. Controls are now part of the presentation: a round pill, Rules + ⚙ + timer pills beside a clickable timer ring, a centered action strip for each round, pot buttons on the dice Center Pot, and STEAL/SHIELD/PASS inside the active player's card. Everything else is in a ⚙ slide-over. `H` gives a pure display.
-  - Configurable round lengths (`settings.triviaTotal` / `settings.priceTotal`, 1–150 or no limit), with "Question X of N" / "Item X of N", a last-in-round flag, a Round Complete banner, and Play 1 More.
+  - Configurable round lengths (`settings.triviaTotal` / `settings.priceTotal`, 1–300 or no limit), with "Question X of N" / "Item X of N", a last-in-round flag, a Round Complete banner, and Play 1 More.
   - Re-renders no longer swallow clicks or keystrokes on stage controls.
   - The service worker cache is `holiday-heist-v1-1-1`.
 - **v1.1.0**: One screen does everything.
@@ -158,4 +165,4 @@ npx playwright test                        # UI: sync/no-leak, timer, rules card
   - On phones, all phase tabs wrap into a visible pill grid, and each roster row fits on two tidy lines.
   - Timer labels wrap to two lines.
   - The service worker cache is `holiday-heist-v1-0-1`.
-- **v1.0.0**: First release, with 150 trivia questions and 150 vintage prices, all sourced.
+- **v1.0.0**: First release, with 150 trivia questions and 150 vintage prices, all sourced. (v1.4.0 grew both decks to 300.)

@@ -374,3 +374,47 @@ for (const eng of ['chromium', 'webkit', 'firefox']) {
   });
 }
 test.afterAll(() => { if (TAP_REPORT.length) fs.writeFileSync(path.join(SHOTS, 'suite', 'rotated-stage-touch-target-sizes.txt'), TAP_REPORT.sort().join('\n') + '\n'); });
+
+// ---- v1.4.0: seat polish — the 36px legibility floor is an ON-SCREEN floor (36px / --fz), so rotated 16-seat dice tables stay legible, never overlap, never overflow ----
+const SEAT_SIZES = [[320, 568], [390, 664], [360, 800], [412, 915], [390, 844]];
+const SEAT_REPORT = [];
+function SEAT_MEASURE() {
+  const circle = document.querySelector('.tv-main .circle'); if (!circle) return { err: 'no circle' };
+  const seats = [...circle.querySelectorAll('.seat')].map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, role: e.getAttribute('role'), txt: e.textContent.trim().slice(0, 12) }; });
+  let overlap = 0; for (let i = 0; i < seats.length; i++) for (let j = i + 1; j < seats.length; j++) { const a = seats[i], b = seats[j]; if (a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5) overlap++; }
+  const cr = circle.getBoundingClientRect(), outside = seats.filter((s) => s.x < cr.x - 1 || s.y < cr.y - 1 || s.x + s.w > cr.right + 1 || s.y + s.h > cr.bottom + 1).length;
+  // text height: the first seat's visible label (name <b>, or the initials tile)
+  const first = circle.querySelector('.seat'); const b = first.querySelector('b'); let textH = null;
+  if (b && getComputedStyle(b).display !== 'none') { const rg = document.createRange(); rg.selectNodeContents(b); textH = rg.getBoundingClientRect().height; }
+  const fzEl = document.querySelector('.tv-main > *'); const fz = parseFloat(getComputedStyle(fzEl).getPropertyValue('--fz')) || 1;
+  const de = document.documentElement;
+  return { n: seats.length, minShort: Math.min(...seats.map((s) => Math.min(s.w, s.h))), overlap, outside, cls: circle.className, textH, fz, hOverflow: de.scrollWidth - de.clientWidth, names: seats.map((s) => s.txt) };
+}
+for (const eng of ['chromium', 'webkit', 'firefox']) {
+  test.describe(`v1.4.0 seat polish (${eng})`, () => {
+    let br; test.beforeAll(async () => { br = await ENGINES[eng].launch(); }); test.afterAll(async () => { if (br) await br.close(); });
+    for (const [w, h] of SEAT_SIZES) {
+      test(`${w}x${h}: 16 dice seats are >= 36px on screen, legible, no overlap, no overflow`, async () => {
+        const ctx = await padCtx(br, eng, w, h); const page = await ctx.newPage();
+        page.on('pageerror', (e) => problems.push('pageerror: ' + e.message));
+        page.on('console', (m) => { if (m.type() === 'error') problems.push('console.error: ' + m.text()); });
+        await page.goto('/?view=tv&nosw=1'); await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForSelector('.tv-stage');
+        await D(page, 'loadSample'); for (const n of LONG16) await D(page, 'addPlayer', n);
+        await D(page, 'setPhase', 'lcr'); await page.waitForTimeout(1100);
+        const m = await page.evaluate(SEAT_MEASURE);
+        expect(m.err).toBeUndefined();
+        expect(m.n).toBe(16);
+        expect(m.minShort, `${eng} ${w}x${h} smallest seat (${m.cls}, fz ${m.fz.toFixed(2)})`).toBeGreaterThanOrEqual(35.5);
+        expect(m.overlap, `${eng} ${w}x${h} seats overlapping (${m.cls})`).toBe(0);
+        expect(m.outside, 'seats stay inside the table').toBe(0);
+        expect(m.hOverflow, 'no sideways scroll').toBeLessThanOrEqual(1);
+        if (m.textH != null) expect(m.textH * 1, 'seat name is readable (>= 11px line on screen)').toBeGreaterThanOrEqual(10.5);
+        await check(page, `${eng} ${w}x${h} 16 seats`, { tv: true, touch: true, next: true });
+        SEAT_REPORT.push(`${eng} ${w}x${h}: seats ${m.cls.replace('circle ', '')}; smallest seat ${m.minShort.toFixed(1)}px; overlaps ${m.overlap}; zoom ${m.fz.toFixed(2)}`);
+        if (eng === 'chromium') await page.screenshot({ path: path.join(SHOTS, `seats-16-${w}x${h}.png`) });
+        await ctx.close();
+      });
+    }
+  });
+}
+test.afterAll(() => { if (SEAT_REPORT.length) fs.writeFileSync(path.join(SHOTS, 'suite', 'seat-polish-measured.txt'), SEAT_REPORT.sort().join('\n') + '\n'); });
