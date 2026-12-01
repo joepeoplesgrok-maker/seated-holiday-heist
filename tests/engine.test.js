@@ -1908,3 +1908,18 @@ test('v1.4.1 timer visibility: Pause for Pie hides it on the TV but keeps the pa
   assert.equal(Math.round(st.getState().timer.remaining / 1000), 35, 'the paused clock is kept');
   st.dispatch('pieEnd'); assert.equal(st.publicView().timerVisible, true); assert.equal(st.getState().timer.running, true);
 });
+
+test('v1.4.1 source-audit fixes: Yugo $3,990, Hayes $279, Hot Wheels + MicroTAC notes show the range, m22 quotes.net primary, h95 Arbuckle family farm; secondary sources kept', () => {
+  const fs = require('fs'), path = require('path');
+  const P = id => D.PRICE_DECK.find(x => x.id === id), T = id => D.TRIVIA_DECK.find(x => x.id === id);
+  assert.equal(P('p290').price, 3990); assert.match(P('p290').note, /\$3,990/);
+  assert.equal(P('p269').price, 279); assert.match(P('p269').url, /interfacemuseum\.com/);
+  assert.equal(P('p13').price, 0.59); assert.match(P('p13').note, /59¢.*69–89¢|69–89¢/); assert.match(P('p13').note, /no official record/i);
+  assert.equal(P('p299').price, 2495); assert.match(P('p299').note, /\$2,495.*\$3,495/);
+  assert.equal(T('m22').url, 'https://www.quotes.net/mquote/1272793');
+  assert.match(T('h95').a, /Arbuckle family farm/); assert.match(T('h95').a, /Grandma's farm/);
+  const man = JSON.parse(fs.readFileSync(path.join(__dirname, 'sources_v1_4_0.json'), 'utf8')), by = new Map(man.items.map(x => [x.id, x]));
+  assert.equal(by.get('p290').price, 3990); assert.equal(by.get('p269').price, 279); assert.equal(by.get('m22').primary_source_url, 'https://www.quotes.net/mquote/1272793');
+  assert.ok(man.items.filter(x => (x.secondary_sources || []).length).length >= 410, "Jerry's secondary_sources are kept in the bundled manifest");
+  assert.ok(by.get('h95').secondary_sources.some(x => /syfy\.com/.test(x.url)));
+});
