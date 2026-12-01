@@ -1,5 +1,5 @@
 /* The Peoples Seated Holiday Heist — offline service worker */
-const CACHE = 'holiday-heist-v1-3-5';
+const CACHE = 'holiday-heist-v1-4-0';
 const ASSETS = ['./', './index.html', './styles.css', './app.js', './engine.js', './decks.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (e) => {

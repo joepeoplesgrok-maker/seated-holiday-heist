@@ -2198,13 +2198,13 @@
     function rowFor(kind, label, presets, unit) {
       var cur = E.roundLimit(s, kind), act = kind === 'price' ? 'setPriceTotal' : 'setTriviaTotal', id = kind === 'price' ? 'priceTotal' : 'triviaTotal';
       var h = '<div class="rl-row" id="rl-' + kind + '"><span class="rl-k">' + label + '</span><span class="rl-seg" role="group" aria-label="' + label + '">';
-      presets.forEach(function (n) { h += btn(n === 150 ? 'All (150)' : String(n), act, [n], 'seg-b' + (cur === n ? ' on' : ''), ' data-rl="' + n + '" aria-pressed="' + (cur === n) + '"'); });
+      presets.forEach(function (n) { h += btn(n === 300 ? 'All (300)' : String(n), act, [n], 'seg-b' + (cur === n ? ' on' : ''), ' data-rl="' + n + '" aria-pressed="' + (cur === n) + '"'); });
       h += btn('No limit', act, [0], 'seg-b' + (cur === 0 ? ' on' : ''), ' data-rl="0" aria-pressed="' + (cur === 0) + '"') + '</span>';
-      h += '<label class="rl-num">or type <input type="number" min="1" max="150" step="1" inputmode="numeric" id="' + id + 'Input" class="num" value="' + (cur || '') + '" placeholder="∞" data-change="' + act + '" aria-label="' + label + ' (1–150)"> ' + unit + '</label></div>';
+      h += '<label class="rl-num">or type <input type="number" min="1" max="300" step="1" inputmode="numeric" id="' + id + 'Input" class="num" value="' + (cur || '') + '" placeholder="∞" data-change="' + act + '" aria-label="' + label + ' (1–300)"> ' + unit + '</label></div>';
       return h;
     }
-    return '<div class="round-lengths" id="roundLengths"><div class="sub-h">Round lengths <span class="muted">· how many play in each round (1–150) · default 6 + 6 keeps stacks balanced</span></div>' +
-      rowFor('trivia', 'Trivia questions', [5, 6, 10, 15, 20, 150], 'questions') + rowFor('price', 'Price Is Right items', [5, 6, 8, 10, 15, 150], 'items') + '</div>';
+    return '<div class="round-lengths" id="roundLengths"><div class="sub-h">Round lengths <span class="muted">· how many play in each round (1–300) · default 6 + 6 keeps stacks balanced</span></div>' +
+      rowFor('trivia', 'Trivia questions', [5, 6, 10, 15, 20, 300], 'questions') + rowFor('price', 'Price Is Right items', [5, 6, 8, 10, 15, 300], 'items') + '</div>';
   }
   function btn(label, actName, a, cls, extra) {
     return '<button class="' + (cls || '') + '" data-act="' + actName + '"' + (a ? ' data-args="' + args(a) + '"' : '') + (extra || '') + '>' + label + '</button>';

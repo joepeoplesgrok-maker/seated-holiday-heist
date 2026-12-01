@@ -2,8 +2,8 @@
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const fs = require('fs');
-// Archived release folders (v1_0_1/ … v1_3_4/) are NEVER written by the suite. Legacy regression shots land under screens/v1_3_5/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
-const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_3_5'); // v1.3.5: older screens/v1_3_4 and earlier are never written
+// Archived release folders (v1_0_1/ … v1_3_4/) are NEVER written by the suite. Legacy regression shots land under screens/v1_4_0/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
+const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_4_0'); // v1.3.5: older screens/v1_3_4 and earlier are never written
 const SCREENS_ROOT = path.join(SCREENS_130, 'suite');
 const SCREENS = path.join(SCREENS_ROOT, 'v1_1_4', 'regression');
 fs.mkdirSync(SCREENS, { recursive: true });
@@ -422,23 +422,23 @@ for (const vp of [{ name: 'TV 1920x1080', w: 1920, h: 1080 }, { name: 'TV 1280x7
 }
 
 for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 1440x900', w: 1440, h: 900 }]) {
-  test(`150-item pickers (${vp.name}): grouped, searchable, decade filter, fast, no horizontal overflow`, async ({ context }) => {
+  test(`300-item pickers (${vp.name}): grouped, searchable, decade filter, fast, no horizontal overflow`, async ({ context }) => {
     const host = await openHost(context, { size: { width: vp.w, height: vp.h } });
     const tv = await openTV(context, { width: 1280, height: 720 });
     await dispatch(host, 'loadSample');
-    // ---- Trivia: 150 questions in 3 groups of 50
+    // ---- Trivia: 300 questions in 3 groups of 100
     let t0 = Date.now();
     await dispatch(host, 'setPhase', 'trivia');
     await expect(host.locator('#trivPick')).toBeVisible();
     expect(Date.now() - t0, 'trivia panel renders quickly').toBeLessThan(1500);
-    await expect(host.locator('#trivPick option[value]:not([value=""])')).toHaveCount(150);
+    await expect(host.locator('#trivPick option[value]:not([value=""])')).toHaveCount(300);
     await expect(host.locator('#trivPick optgroup')).toHaveCount(3);
-    for (const g of await host.locator('#trivPick optgroup').all()) await expect(g.locator('option')).toHaveCount(50);
-    await expect(host.locator('.left-counts')).toContainText('Classics 50 left');
+    for (const g of await host.locator('#trivPick optgroup').all()) await expect(g.locator('option')).toHaveCount(100);
+    await expect(host.locator('.left-counts')).toContainText('Classics 100 left');
     const search = host.locator('input[data-search="trivPick"]');
     await search.fill('grinch');
     const visible = await host.locator('#trivPick option[value]:not([value=""]):not([hidden])').count();
-    expect(visible).toBeGreaterThan(2); expect(visible).toBeLessThan(150);
+    expect(visible).toBeGreaterThan(2); expect(visible).toBeLessThan(300);
     const firstHit = await host.locator('#trivPick option[value]:not([value=""]):not([hidden])').first().getAttribute('value');
     await host.locator('#trivPick').selectOption(firstHit);
     await expect(tv.locator('.jp-board')).toBeVisible();
@@ -450,12 +450,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
     await expect(search).toHaveClass(/no-hit/);
     await search.fill('');
     expect(await host.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 'trivia: no horizontal scroll').toBeLessThanOrEqual(1);
-    // ---- Price: 150 items in 4 decade groups, decade-only Next
+    // ---- Price: 300 items in 4 decade groups, decade-only Next
     t0 = Date.now();
     await dispatch(host, 'setPhase', 'price');
     await expect(host.locator('#pricePick')).toBeVisible();
     expect(Date.now() - t0, 'price panel renders quickly').toBeLessThan(1500);
-    await expect(host.locator('#pricePick option[value]:not([value=""])')).toHaveCount(150);
+    await expect(host.locator('#pricePick option[value]:not([value=""])')).toHaveCount(300);
     await expect(host.locator('#pricePick optgroup')).toHaveCount(4);
     await host.locator('select[data-ui-change="priceDecade"]').selectOption('1960s');
     for (let i = 0; i < 3; i++) {
@@ -474,16 +474,16 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
     const money = '$' + cur.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     expect(await tvHTML(tv)).not.toContain(money);
     expect(await tvHTML(tv)).not.toContain(cur.source);
-    if (vp.w === 393) await host.screenshot({ path: path.join(SCREENS, '08-mobile-price-picker-150.png') });
+    if (vp.w === 393) await host.screenshot({ path: path.join(SCREENS, '08-mobile-price-picker-300.png') });
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-3-5) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-4-0) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-3-5'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-3-5')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-4-0'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-4-0')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -1089,8 +1089,8 @@ test('v1.1.1 round lengths from the Host Lobby: presets + typed number, synced l
   await host.locator('#priceTotalInput').fill('3'); await host.locator('#priceTotalInput').press('Tab');
   await expect.poll(async () => (await state(host)).settings.priceTotal).toBe(3);
   await host.locator('#triviaTotalInput').fill('999'); await host.locator('#triviaTotalInput').press('Tab');
-  await expect.poll(async () => (await state(host)).settings.triviaTotal).toBe(150);
-  await expect(host.locator('#triviaTotalInput')).toHaveValue('150');
+  await expect.poll(async () => (await state(host)).settings.triviaTotal).toBe(300);
+  await expect(host.locator('#triviaTotalInput')).toHaveValue('300');
   await rl.locator('#rl-trivia').getByRole('button', { name: '5', exact: true }).click();
   await expect.poll(async () => (await state(tv)).settings.triviaTotal).toBe(5); // live Host → TV
   await host.getByRole('tab', { name: '2A Trivia' }).click();
@@ -1123,8 +1123,8 @@ test('v1.1.1 TV-only: round lengths from the ⚙ menu + Setup drawer, "Question 
   await tv.locator('#dkDrawerClose').click();
   // ⚙ menu: presets + typed number for Price
   await openGear(tv);
-  await tv.locator('#tvWrap .pop-gear #rl-price').getByRole('button', { name: 'All (150)' }).click();
-  await expect.poll(async () => (await state(tv)).settings.priceTotal).toBe(150);
+  await tv.locator('#tvWrap .pop-gear #rl-price').getByRole('button', { name: 'All (300)' }).click();
+  await expect.poll(async () => (await state(tv)).settings.priceTotal).toBe(300);
   await tv.locator('#tvWrap .pop-gear #priceTotalInput').fill('2'); await tv.locator('#tvWrap .pop-gear #priceTotalInput').press('Enter');
   await expect.poll(async () => (await state(tv)).settings.priceTotal).toBe(2);
   await closePop(tv);

@@ -322,14 +322,14 @@ test('Price deck: every item 1950–1989 with a verified price, note and source'
 const HTTPS = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && !!x.hostname; } catch (e) { return false; } };
 const norm = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-test('Integrity: TRIVIA_DECK has exactly 150 unique, sourced questions, 50/50/50 by category', () => {
+test('Integrity: TRIVIA_DECK has exactly 300 unique, sourced questions, 100/100/100 by category', () => {
   const T = D.TRIVIA_DECK;
   assert.equal(T, D.TRIVIA, 'TRIVIA_DECK is the deck the app uses');
-  assert.equal(T.length, 150);
-  assert.equal(new Set(T.map(q => q.id)).size, 150, 'unique ids');
-  assert.equal(new Set(T.map(q => norm(q.question))).size, 150, 'unique questions');
+  assert.equal(T.length, 300);
+  assert.equal(new Set(T.map(q => q.id)).size, 300, 'unique ids');
+  assert.equal(new Set(T.map(q => norm(q.question))).size, 300, 'unique questions');
   const by = {}; for (const q of T) by[q.category] = (by[q.category] || 0) + 1;
-  assert.deepEqual(by, { classics: 50, movies: 50, modern: 50 });
+  assert.deepEqual(by, { classics: 100, movies: 100, modern: 100 });
   for (const q of T) {
     assert.ok(Object.keys(D.ERAS).includes(q.category), q.id + ' category');
     for (const f of ['question', 'answer', 'source']) assert.ok(typeof q[f] === 'string' && q[f].trim().length > 0, q.id + ' ' + f);
@@ -338,14 +338,42 @@ test('Integrity: TRIVIA_DECK has exactly 150 unique, sourced questions, 50/50/50
   }
 });
 
-test('Integrity: PRICE_DECK has exactly 150 unique 1950–1989 items with real prices and sources', () => {
+test('v1.4.0 catalog integrity: 300 + 300 items, unique ids, every one of the 600 in sources_v1_4_0.json with a verified source', () => {
+  const fs = require('fs'), path = require('path');
+  const T = D.TRIVIA_DECK, P = D.PRICE_DECK;
+  assert.equal(T.length, 300); assert.equal(P.length, 300);
+  const ids = T.map(q => q.id).concat(P.map(p => p.id));
+  assert.equal(ids.length, 600); assert.equal(new Set(ids).size, 600, 'all 600 ids unique');
+  assert.equal(new Set(T.map(q => norm(q.question))).size, 300, 'no duplicate questions');
+  assert.equal(new Set(T.map(q => norm(q.answer + '|' + q.question.slice(0, 40)))).size, 300);
+  assert.equal(new Set(P.map(p => norm(p.name))).size, 300, 'no duplicate price items');
+  for (let i = 1; i <= 100; i++) for (const k of ['c', 'm', 'h']) assert.ok(ids.includes(k + String(i).padStart(2, '0')), 'trivia id ' + k + i);
+  for (let i = 1; i <= 300; i++) assert.ok(ids.includes('p' + String(i).padStart(2, '0')), 'price id p' + i);
+  const man = JSON.parse(fs.readFileSync(path.join(__dirname, 'sources_v1_4_0.json'), 'utf8'));
+  const byId = new Map(man.items.map(x => [x.id, x]));
+  assert.equal(man.items.length, 600); assert.equal(byId.size, 600);
+  for (const q of T) {
+    const m = byId.get(q.id); assert.ok(m, q.id + ' in manifest'); assert.equal(m.deck, 'trivia');
+    assert.equal(m.primary_source_url, q.url, q.id + ' manifest url matches deck'); assert.equal(m.prompt, q.q); assert.equal(m.answer, q.a);
+    assert.equal(m.http_status, 200, q.id); assert.ok(m.primary_source_title && m.verified_note && !/NOT VERIFIED/.test(m.verified_note), q.id);
+  }
+  for (const p of P) {
+    const m = byId.get(p.id); assert.ok(m, p.id + ' in manifest'); assert.equal(m.deck, 'price');
+    assert.equal(m.primary_source_url, p.url, p.id + ' manifest url matches deck'); assert.equal(m.item, p.name); assert.equal(m.price, p.price);
+    assert.equal(m.http_status, 200, p.id); assert.ok(m.primary_source_title && m.verified_note && !/NOT VERIFIED/.test(m.verified_note), p.id);
+  }
+  const qa = '/workspace/qa/seated-holiday-heist/sources_v1_4_0.json';
+  if (fs.existsSync(qa)) assert.deepEqual(JSON.parse(fs.readFileSync(qa, 'utf8')).items.map(x => x.id), man.items.map(x => x.id), 'QA manifest matches the bundled copy');
+});
+
+test('Integrity: PRICE_DECK has exactly 300 unique 1950–1989 items with real prices and sources', () => {
   const P = D.PRICE_DECK;
   assert.equal(P, D.PRICE, 'PRICE_DECK is the deck the app uses');
-  assert.equal(P.length, 150);
-  assert.equal(new Set(P.map(p => p.id)).size, 150, 'unique ids');
-  assert.equal(new Set(P.map(p => norm(p.name))).size, 150, 'unique item names');
+  assert.equal(P.length, 300);
+  assert.equal(new Set(P.map(p => p.id)).size, 300, 'unique ids');
+  assert.equal(new Set(P.map(p => norm(p.name))).size, 300, 'unique item names');
   const by = {}; for (const p of P) by[p.decade] = (by[p.decade] || 0) + 1;
-  for (const d of ['1950s', '1960s', '1970s', '1980s']) assert.ok(by[d] >= 35 && by[d] <= 40, d + ' has ' + by[d]);
+  for (const d of ['1950s', '1960s', '1970s', '1980s']) assert.ok(by[d] >= 50 && by[d] <= 95, d + ' has ' + by[d]);
   assert.equal(Object.keys(by).length, 4);
   for (const p of P) {
     assert.ok(Number.isInteger(p.year) && p.year >= 1950 && p.year <= 1989, p.id + ' year ' + p.year);
@@ -523,18 +551,18 @@ test('v1.1.0 Store.adopt: a second window picks up saved changes without echoing
 });
 
 /* ---------------- v1.1.1 round lengths ---------------- */
-test('v1.1.1 round lengths: defaults (v1.1.4: 6 trivia / 6 price) and clamping 1..150 (0 = no limit)', () => {
+test('v1.1.1 round lengths: defaults (v1.1.4: 6 trivia / 6 price) and clamping 1..300 (0 = no limit)', () => {
   const s = E.createInitialState();
   assert.equal(s.settings.triviaTotal, 6); assert.equal(s.settings.priceTotal, 6);
-  assert.equal(E.DEFAULT_TRIVIA_TOTAL, 6); assert.equal(E.DEFAULT_PRICE_TOTAL, 6); assert.equal(E.ROUND_MAX, 150);
+  assert.equal(E.DEFAULT_TRIVIA_TOTAL, 6); assert.equal(E.DEFAULT_PRICE_TOTAL, 6); assert.equal(E.ROUND_MAX, 300);
   assert.equal(E.clampTotal(12), 12); assert.equal(E.clampTotal('15'), 15); assert.equal(E.clampTotal(' 7 '), 7);
-  assert.equal(E.clampTotal(999), 150); assert.equal(E.clampTotal(151), 150); assert.equal(E.clampTotal(-4), 1); assert.equal(E.clampTotal(2.6), 3);
-  assert.equal(E.clampTotal(0), 0); assert.equal(E.clampTotal('Unlimited'), 0); assert.equal(E.clampTotal('All (150)'), 150);
-  assert.throws(() => E.clampTotal('lots'), /1 to 150/); assert.throws(() => E.clampTotal(''), /1 to 150/);
+  assert.equal(E.clampTotal(999), 300); assert.equal(E.clampTotal(301), 300); assert.equal(E.clampTotal(-4), 1); assert.equal(E.clampTotal(2.6), 3);
+  assert.equal(E.clampTotal(0), 0); assert.equal(E.clampTotal('Unlimited'), 0); assert.equal(E.clampTotal('All (300)'), 300);
+  assert.throws(() => E.clampTotal('lots'), /1 to 300/); assert.throws(() => E.clampTotal(''), /1 to 300/);
   const st = E.createStore({ decks: D });
-  assert.equal(st.dispatch('setTriviaTotal', 5), 5); assert.equal(st.dispatch('setPriceTotal', '300'), 150);
-  assert.equal(st.getState().settings.triviaTotal, 5); assert.equal(st.getState().settings.priceTotal, 150);
-  assert.throws(() => st.dispatch('setPriceTotal', 'abc'), /1 to 150/); assert.equal(st.getState().settings.priceTotal, 150, 'bad input leaves the setting alone');
+  assert.equal(st.dispatch('setTriviaTotal', 5), 5); assert.equal(st.dispatch('setPriceTotal', '999'), 300);
+  assert.equal(st.getState().settings.triviaTotal, 5); assert.equal(st.getState().settings.priceTotal, 300);
+  assert.throws(() => st.dispatch('setPriceTotal', 'abc'), /1 to 300/); assert.equal(st.getState().settings.priceTotal, 300, 'bad input leaves the setting alone');
   st.undo(); assert.equal(st.getState().settings.priceTotal, 6, 'round lengths are on the Undo stack');
   const v = E.publicView(st.getState(), D); assert.equal(v.settings.triviaTotal, 5); assert.equal(v.settings.priceTotal, 6);
 });
@@ -596,8 +624,8 @@ test('v1.1.1 migration: v1.0 / v1.1 saves without round lengths get sensible def
   // JSON import of an old backup (and of a hand-edited one with junk values)
   const junk = E.createInitialState(); junk.settings.triviaTotal = 'lots'; junk.settings.priceTotal = 9999;
   st.importJSON(JSON.stringify({ app: 'holiday-heist', v: 1, state: junk }));
-  assert.equal(st.getState().settings.triviaTotal, 6); assert.equal(st.getState().settings.priceTotal, 150);
-  const back = JSON.parse(st.exportJSON()).state; assert.equal(back.settings.priceTotal, 150, 'round lengths travel in the JSON backup');
+  assert.equal(st.getState().settings.triviaTotal, 6); assert.equal(st.getState().settings.priceTotal, 300);
+  const back = JSON.parse(st.exportJSON()).state; assert.equal(back.settings.priceTotal, 300, 'round lengths travel in the JSON backup');
   // persisted + reloaded by a second window (Host ↔ TV)
   st.dispatch('setTriviaTotal', 12);
   const st2 = E.createStore({ storage: mem, decks: D }); assert.equal(st2.getState().settings.triviaTotal, 12);

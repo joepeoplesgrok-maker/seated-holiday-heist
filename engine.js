@@ -7,7 +7,7 @@
   'use strict';
 
   var STORAGE_KEY = 'holiday_heist_v1';
-  var ROUND_MAX = 150, DEFAULT_TRIVIA_TOTAL = 6, DEFAULT_PRICE_TOTAL = 6; // v1.1.4: 6 + 6 keeps chip stacks balanced (still 1–150 / no limit)
+  var ROUND_MAX = 300, DEFAULT_TRIVIA_TOTAL = 6, DEFAULT_PRICE_TOTAL = 6; // v1.1.4: 6 + 6 keeps chip stacks balanced (still 1–300 / no limit)
   var TV_KEY = 'holiday_heist_v1_tv';
   var UNDO_KEY = 'holiday_heist_v1_undo';
   var START_CHIPS = 5;
