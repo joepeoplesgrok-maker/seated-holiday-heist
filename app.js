@@ -1556,14 +1556,23 @@
       if (circle.classList.contains('seat-mini')) {
         // v1.4.0: last-resort tier. A ring of 16 tiles that are each held to 36 screen px does not physically fit around a 320px phone's table, so the tiles
         // line up along the table's two long edges (seat 1 at the top-left, going clockwise), leaving the middle free for the centre pot text.
-        var gp = Math.max(2, W * 0.004), tw = mw + gp * 2, topN = Math.ceil(n / 2), botN = n - topN, cols = Math.floor((W - 4) / tw);
-        if (topN <= cols && 2 * mh + gp * 4 <= H) {
-          var span = W - mw - 4, ym = mh / 2 + 2;
+        // v1.4.1: when one row per edge is too long for the table (a taller stage now leaves a narrower table), each edge wraps to 2 rows
+        var gp = Math.max(2, W * 0.004), tw = mw + gp * 2, topN = Math.ceil(n / 2), botN = n - topN, cols = Math.max(1, Math.floor((W - 4) / tw));
+        var rowsE = Math.ceil(topN / cols), rh = mh + gp * 2;
+        if (2 * rowsE * rh + gp * 2 <= H) {
+          var span = W - mw - 4, ym = mh / 2 + 2, perRow = Math.ceil(topN / rowsE);
           pos = [];
           for (var u = 0; u < n; u++) {
-            var inTop = u < topN, cnt = inTop ? topN : botN, ix = inTop ? u : u - topN, fx = cnt > 1 ? ix / (cnt - 1) : 0.5;
-            pos.push([W / 2 - span / 2 + (inTop ? fx : 1 - fx) * span, inTop ? ym : H - ym]);
+            var inTop = u < topN, ix = inTop ? u : u - topN, cnt = inTop ? topN : botN;
+            var row = Math.floor(ix / perRow), inRow = Math.min(perRow, cnt - row * perRow), cx = ix - row * perRow, fx = inRow > 1 ? cx / (inRow - 1) : 0.5;
+            var y = inTop ? ym + row * rh : H - ym - row * rh;
+            pos.push([W / 2 - span / 2 + (inTop ? fx : 1 - fx) * span, y]);
           }
+        } else if (Math.ceil(n / cols) * rh <= H) {
+          // still too narrow: a plain tile grid across the whole table (seat 1 top-left, row by row)
+          var gr = Math.ceil(n / cols), gc = Math.ceil(n / gr), gspan = W - mw - 4, gx0 = W / 2 - gspan / 2, gy0 = (H - gr * rh) / 2 + rh / 2;
+          pos = [];
+          for (var g2 = 0; g2 < n; g2++) { var gri = Math.floor(g2 / gc), gci = g2 - gri * gc; pos.push([gx0 + (gc > 1 ? gci / (gc - 1) : .5) * gspan, gy0 + gri * rh]); }
         }
       }
       var gap = Math.max(2, W * 0.004), ok = true;

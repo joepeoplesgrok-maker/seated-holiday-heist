@@ -2,8 +2,8 @@
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const fs = require('fs');
-// Archived release folders (v1_0_1/ … v1_3_4/) are NEVER written by the suite. Legacy regression shots land under screens/v1_4_0/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
-const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_4_0'); // v1.3.5: older screens/v1_3_4 and earlier are never written
+// Archived release folders (v1_0_1/ … v1_3_4/) are NEVER written by the suite. Legacy regression shots land under screens/v1_4_1/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
+const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_4_1'); // v1.3.5: older screens/v1_3_4 and earlier are never written
 const SCREENS_ROOT = path.join(SCREENS_130, 'suite');
 const SCREENS = path.join(SCREENS_ROOT, 'v1_1_4', 'regression');
 fs.mkdirSync(SCREENS, { recursive: true });
@@ -2633,7 +2633,7 @@ test('v1.3.1 Host phone portrait 393x852: Chip Totals… is reachable too, and t
 });
 
 /* ======================= v1.4.0 ======================= */
-const S140 = path.resolve(__dirname, '../../screens/v1_4_0');
+const S140 = path.resolve(__dirname, '../../screens/v1_4_1');
 fs.mkdirSync(S140, { recursive: true });
 const objTxt = (tv) => tv.locator('#tvWrap .tv-objective').innerText();
 

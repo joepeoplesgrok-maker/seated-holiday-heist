@@ -5,7 +5,7 @@ const { test, expect, chromium, webkit, firefox } = require('@playwright/test');
 const ENGINES = { chromium, webkit, firefox };
 const path = require('path');
 const fs = require('fs');
-const SHOTS = path.resolve(__dirname, '../../screens/v1_4_0'); // older screens/ folders are never written
+const SHOTS = path.resolve(__dirname, '../../screens/v1_4_1'); // older screens/ folders are never written
 fs.mkdirSync(path.join(SHOTS, 'suite'), { recursive: true });
 
 const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
