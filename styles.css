@@ -1457,7 +1457,7 @@ button:focus-visible, .tvc button:focus-visible { outline: 3px solid var(--gold-
 .fs-btn.on { background: rgba(232,194,122,.22); border-color: var(--gold, #e8c27a); }
 .tvc .fs-btn { min-height: calc(2.9 * var(--u)); border-radius: calc(2 * var(--u)); }
 .tv-corner-min { margin-left: auto; }
-.fs-over { position: absolute; top: calc(1.2 * var(--u)); right: calc(1.4 * var(--u)); z-index: 60; }
+.fs-over { position: absolute; bottom: calc(1.4 * var(--u)); right: calc(1.6 * var(--u)); z-index: 60; }
 .fs-over .fs-btn { background: rgba(10,34,24,.92); border: calc(.1 * var(--u)) solid rgba(232,194,122,.6); color: var(--cream); font: 700 clamp(12px, calc(1.1 * var(--u)), 26px)/1 var(--sans); padding: calc(.6 * var(--u)) calc(1.1 * var(--u)); border-radius: calc(2 * var(--u)); min-height: 44px; min-width: 44px; }
 .fs-over.fs-fixed { position: fixed; top: 10px; right: 64px; z-index: 400; }
 .fs-over.fs-fixed .fs-btn { font: 700 14px/1 var(--sans); padding: 8px 14px; border-radius: 10px; }
@@ -1518,3 +1518,6 @@ button:focus-visible, .tvc button:focus-visible { outline: 3px solid var(--gold-
 }
 @media (max-height: 520px) and (min-width: 701px) { .host-head { padding-top: 6px; padding-bottom: 8px; } .hh-brand svg { width: 28px; height: 28px; } }
 .tv-mode .tv-stage .music-hint { bottom: calc(var(--rail-top, calc(10.2 * var(--u))) + 6px + 6 * var(--u)); }
+.tv-dock .fs-handle { margin-left: 8px; }
+.tv-dock.collapsed .fs-handle { background: rgba(16, 44, 31, .9); opacity: .35; font-size: 13px; padding: 6px 12px; color: var(--gold-2); font-weight: 800; }
+.tv-dock.collapsed .fs-handle:hover, .tv-dock.collapsed .fs-handle:focus-visible { opacity: 1; }

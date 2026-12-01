@@ -986,7 +986,7 @@
     h += '<div class="garland">' + lightsSVG(24) + '</div>';
     if (v.rehearsal) h += rehearsalBadgeHTML(v, false);
     if (v.settings.snow && !reducedMotion()) h += snowLayer();
-    h += '<header class="tv-head' + (obj ? ' has-obj' : '') + '"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + title + '</h1></div></div>' + obj + (C ? C.corner : ((IS_TV || ui.present) ? '<div class="tv-corner tv-corner-min" data-ctl>' + fsBtn('subtle', 'dkFullscreen') + '</div>' : '')) + timerRing(v.timer, C) + '</header>';
+    h += '<header class="tv-head' + (obj ? ' has-obj' : '') + '"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + title + '</h1></div></div>' + obj + (C ? C.corner : '') + timerRing(v.timer, C) + '</header>';
     if (rib === 'top') h += ribbonHTML(v);
     if (C) C.used = true; // v1.2.0 action rail owns the control IDs — skip mid-stage strip
     var body = (TV[v.phase] || TV.welcome)(v, C);
@@ -2380,7 +2380,7 @@
     return g;
   }
   // Pure display mode (H): only a faint ⚙ handle in the corner, outside the 16:9 stage
-  function restoreHTML() { return ui.dockHidden ? '<button data-ui="dockToggle" class="gm-handle dock-toggle" id="dkToggle" title="Show on-screen controls (H)" aria-expanded="false">⚙ Controls</button>' : ''; }
+  function restoreHTML() { return ui.dockHidden ? '<button data-ui="dockToggle" class="gm-handle dock-toggle" id="dkToggle" title="Show on-screen controls (H)" aria-expanded="false">⚙ Controls</button>' + fsBtn('fs-handle', 'dkFullscreen') : ''; }
 
   function drawerHTML(s) {
     return '<div class="drawer-head"><b>Setup · Players, Teams &amp; Gifts</b><button data-ui="tvDrawer" id="dkDrawerClose" class="drawer-x" aria-label="Close setup" title="Close (Esc)">Close ✕</button></div><div class="drawer-body panel">' + PANELS.lobby(s) + '</div>';
