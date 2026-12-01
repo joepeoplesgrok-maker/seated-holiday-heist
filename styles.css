@@ -1403,3 +1403,21 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .gb-chain { font-size: calc(var(--u, 10px) * 1.25); opacity: .92; margin-top: 3px; line-height: 1.2; overflow-wrap: anywhere; }
 .seat.watching { opacity: .55; outline: 2px dashed rgba(255,255,255,.55); }
 .seat.watching::after { content: '👀'; position: absolute; right: -6px; top: -10px; font-size: 18px; }
+
+/* ---- v1.4.0 part 2C: spare chip, log filter, high contrast + team icons, larger host text ---- */
+.spare-chip { font-size: .78rem; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.3); color: inherit; white-space: nowrap; }
+.log-f { margin-left: auto; display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.log-f .xs.on { background: var(--gold, #f4c95d); color: #1b1b1b; }
+.pv-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+body.hc .team-dot { width: 1.5em; height: 1.1em; border-radius: 4px; border: 2px solid #fff; box-shadow: 0 0 0 2px #000; display: inline-flex; align-items: center; justify-content: center; font-size: .8em; line-height: 1; vertical-align: -.15em; overflow: hidden; background-image: repeating-linear-gradient(45deg, rgba(0,0,0,.28) 0 4px, transparent 4px 9px); background-color: var(--tc, var(--gold)); }
+body.hc .team-dot::after { content: attr(data-ti); text-shadow: 0 0 2px #000, 0 0 2px #000; }
+body.hc .tv-stage { --hc-bg: #000; }
+body.hc .tv-stage .tv-objective { background: rgba(0,0,0,.78); border-left-width: 8px; }
+body.hc .tv-stage .tv-objective .ob-t { font-size: calc(3.1 * var(--u)); color: #fff; }
+body.hc .tv-stage .tv-objective .ob-k { color: #ffe27a; font-size: calc(1.4 * var(--u)); }
+body.hc .tv-stage, body.hc .tv-stage * { text-shadow: none; }
+body.hc .tv-stage .tv-main, body.hc .panel { color: #fff; }
+body.hc .panel, body.hc .active-card { border-color: #fff !important; }
+body.hc button:focus-visible, body.hc input:focus-visible, body.hc select:focus-visible { outline: 4px solid #ffe27a; outline-offset: 2px; }
+body.host-big.host-mode { font-size: 120%; }
+body.host-big.host-mode button, body.host-big.host-mode input, body.host-big.host-mode select { font-size: 1em; min-height: 44px; }

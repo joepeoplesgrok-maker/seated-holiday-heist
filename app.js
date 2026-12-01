@@ -146,9 +146,14 @@
       g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain || 0.18, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + dur + 0.05);
     }
-    var log = [];
+    var log = [], stingsOn = true;
+    function sting(name, fn) { if (muted || !stingsOn || reducedMotion()) return false; log.push(name); fn(); return true; }
     var api = {
       log: log,
+      setStings: function (on) { stingsOn = on !== false; },
+      fanfare: function () { return sting('fanfare', function () { [523, 659, 784, 1047, 1319].forEach(function (f, i) { tone(f, i === 4 ? 0.9 : 0.28, 'triangle', 0.1, i * 0.11); }); }); },
+      whoosh: function () { return sting('whoosh', function () { [330, 392, 494].forEach(function (f, i) { tone(f, 0.22, 'sine', 0.06, i * 0.05); }); }); },
+      diceTick: function () { return sting('diceTick', function () { tone(900, 0.035, 'square', 0.04); tone(700, 0.035, 'square', 0.035, 0.07); }); },
       timesUp: function (withChime) { log.push(withChime ? 'timesUp+chime' : 'timesUp'); api.buzzer(); if (withChime) [659, 784, 988].forEach(function (f, i) { tone(f, 0.5, 'sine', 0.1, 0.95 + i * 0.12); }); },
       unlock: unlock, setMuted: function (m) { muted = !!m; }, ready: function () { return !!ctx; },
       tick: function () { tone(1250, 0.07, 'triangle', 0.09); },
@@ -791,7 +796,7 @@
     return '<div class="tv-timer' + (C ? ' tvc-ring' : '') + '" data-timer' + (C ? ' data-ui="tvTimerToggle" role="button" tabindex="0" id="dkRing" title="Click to start / pause the timer" aria-label="Timer — click to start or pause"' : '') + '><svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/></svg>' +
       '<div class="t-num" data-tnum>' + fmtTime(t.duration) + '</div><div class="t-label" data-tlabel>' + esc(t.label || 'Timer') + '</div></div>';
   }
-  function teamChip(t, extra) { return '<span class="team-dot" style="--tc:' + esc(t.color) + '"></span>' + esc(t.name) + (extra || ''); }
+  function teamChip(t, extra) { return '' + tdot(t) + '' + esc(t.name) + (extra || ''); }
 
   function tvLedger(v) {
     if (!v.settings.showLedgerOnTv || !v.players.length) return '';
@@ -1679,9 +1684,10 @@
     SFX.setMuted(S().settings.muted);
     ui.dockHidden = params.get('dock') === '0';
     applyPriorFromStorage();
+    spareLastPhase = S().phase; applyDisplayPrefs(S()); SFX.setStings(S().settings.stings !== false); writeSpare('opened'); startSpareTimer();
     lastRaw = rawState();
     store.subscribe(function (st, meta) {
-      if (meta.action === 'external') { SFX.setMuted(S().settings.muted); render(); return; }
+      if (meta.action === 'external') { SFX.setMuted(S().settings.muted); SFX.setStings(S().settings.stings !== false); applyDisplayPrefs(S()); render(); return; }
       lastRaw = rawState();
       broadcast();
       sfxFor(meta.action, meta);
@@ -1760,9 +1766,10 @@
     store = E.createStore({ storage: window.localStorage, decks: D });
     SFX.setMuted(S().settings.muted);
     applyPriorFromStorage();
+    spareLastPhase = S().phase; applyDisplayPrefs(S()); SFX.setStings(S().settings.stings !== false); writeSpare('opened'); startSpareTimer();
     lastRaw = rawState();
     store.subscribe(function (st, meta) {
-      if (meta.action === 'external') { SFX.setMuted(S().settings.muted); render(); return; } // a change made on the TV
+      if (meta.action === 'external') { SFX.setMuted(S().settings.muted); SFX.setStings(S().settings.stings !== false); applyDisplayPrefs(S()); render(); return; } // a change made on the TV
       lastRaw = rawState();
       broadcast();
       sfxFor(meta.action, meta);
@@ -1790,6 +1797,13 @@
   function lastRoster() { try { var r = JSON.parse(localStorage.getItem(ROSTER_KEY) || 'null'); return r && r.text ? r : null; } catch (e) { return null; } }
   function sfxFor(action) {
     rememberRoster(); rememberUsed(); if (action === 'resetGame') applyPriorFromStorage(true);
+    try { var st = S(); applyDisplayPrefs(st); SFX.setStings(st.settings.stings !== false);
+      if (st.phase !== spareLastPhase) {
+        var from = spareLastPhase; spareLastPhase = st.phase;
+        if (from != null) { writeSpare('phase change'); if (st.phase === 'recap') SFX.fanfare(); else if (action && !/^(undo|reload|external)/.test(action)) SFX.whoosh(); }
+      }
+      if (action === 'lcrApplyRoll' && st.settings.diceTick) SFX.diceTick();
+    } catch (e0) {}
     if (!action) return;
     if (/triviaReveal|priceReveal|truthsReveal|triviaApplyMarks|priceAutoScore|awardBonusToLeaders/.test(action)) SFX.chime();
     else if (action === 'auctionSell' || action === 'claimLeftover' || action === 'lcrAwardPot' || action === 'awardBonusToLeaders') SFX.gavel();
@@ -1940,14 +1954,14 @@
       if (!s.teams.length) return h + '<p class="muted">No teams yet — open Setup.</p>';
       h += '<div class="pop-grid">' + s.teams.map(function (t) {
         var r = E.teamResult(s, t.id, key), w = E.houseWager(s, t.id) ? 1 : s.l2.wagers[t.id] || 1;
-        return '<div class="pw" style="--tc:' + esc(t.color) + '"><span class="pw-n"><span class="team-dot"></span>' + esc(t.name) + (E.houseWager(s, t.id) ? ' <em class="house" title="0 chips — a free 1-chip house wager">House 1</em>' : '') + '</span><span class="dk-seg">' + [1, 2, 3, 4, 5].map(function (i) { return btn(String(i), 'setWager', [t.id, i], 'seg-b' + (w === i ? ' on' : ''), r ? ' disabled' : ''); }).join('') + '</span>' +
+        return '<div class="pw" style="--tc:' + esc(t.color) + '"><span class="pw-n">' + tdot(t) + '' + esc(t.name) + (E.houseWager(s, t.id) ? ' <em class="house" title="0 chips — a free 1-chip house wager">House 1</em>' : '') + '</span><span class="dk-seg">' + [1, 2, 3, 4, 5].map(function (i) { return btn(String(i), 'setWager', [t.id, i], 'seg-b' + (w === i ? ' on' : ''), r ? ' disabled' : ''); }).join('') + '</span>' +
           (r ? '<span class="pill ' + (r.win ? 'gold' : 'bad') + '">' + (r.house && !r.win ? 'MISS · free house chip' : (r.win ? 'WIN +' : 'MISS −') + r.wager) + '</span>' : scoring ? btn('Win', 'resolveTeam', [t.id, true], 'win xs') + btn('Miss', 'resolveTeam', [t.id, false], 'lose xs') : '') + '</div>';
       }).join('') + '</div>';
     } else if (pop === 'guesses') {
       if (!s.price.currentId) return h + '<p class="muted">Deal an item first.</p>';
       h += '<div class="pop-grid">' + s.teams.map(function (t) {
         var g = s.price.guesses[t.id];
-        return '<label class="pw" style="--tc:' + esc(t.color) + '"><span class="pw-n"><span class="team-dot"></span>' + esc(t.name) + '</span><span class="dollar">$<input class="dk-guess" inputmode="decimal" value="' + (g != null ? g : '') + '" data-change="priceSetGuess" data-id="' + t.id + '" placeholder="0.00" aria-label="' + esc(t.name) + ' guess"' + (s.price.revealed ? ' disabled' : '') + '></span></label>';
+        return '<label class="pw" style="--tc:' + esc(t.color) + '"><span class="pw-n">' + tdot(t) + '' + esc(t.name) + '</span><span class="dollar">$<input class="dk-guess" inputmode="decimal" value="' + (g != null ? g : '') + '" data-change="priceSetGuess" data-id="' + t.id + '" placeholder="0.00" aria-label="' + esc(t.name) + ' guess"' + (s.price.revealed ? ' disabled' : '') + '></span></label>';
       }).join('') + '</div><p class="muted">Type each team\'s whiteboard number, then press Reveal Price. Closest without going over lights up — over is BUST.</p>';
     } else if (pop === 'labels') {
       h += '<div class="pop-grid">' + [0, 1, 2].map(function (i) { return '<input class="dk-text" placeholder="#' + (i + 1) + ' e.g. The 1978 blizzard" value="' + esc(s.truths.labels[i]) + '" maxlength="40" data-live="truthsSetLabel" data-id="' + i + '" aria-label="Memory ' + (i + 1) + ' label">'; }).join('') + '</div>';
@@ -2011,6 +2025,66 @@
       '<div class="row tp-row">' + [30, 45, 60, 90].map(function (p) { return '<button data-ui="tvPreset" data-secs="' + p + '" class="preset" id="dkPre' + p + '">' + p + 's</button>'; }).join('') + btn('−10s', 'timerAdd', [-10], '', ' id="dkMinus"') + btn('+15s', 'timerAdd', [15], '') + '</div>' +
       '<p class="muted">Type <b>75</b>, <b>1:15</b> or <b>2m</b> and press Enter. Click the timer ring (or Space) to start / pause.</p>';
   }
+  /* v1.4.0 part 2C: spare backup, display preferences (high contrast, larger host text), team icons, log filter */
+  var SPARE_KEY = 'holiday_heist_spare_backup_v1', spareLastPhase = null, spareTimer = null;
+  function spareInfo() { try { var r = JSON.parse(localStorage.getItem(SPARE_KEY) || 'null'); return r && r.json ? r : null; } catch (e) { return null; } }
+  function spareTime(at) { try { return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
+  function writeSpare(reason, force) {
+    try {
+      if (typeof store === 'undefined' || !store) return false; var s = S();
+      if ((s.settings.spareBackup === false && !force) || (s.rehearsal && s.rehearsal.on)) return false;
+      if (!s.players.length && !force) return false;
+      localStorage.setItem(SPARE_KEY, JSON.stringify({ at: Date.now(), reason: reason || 'manual', phase: s.phase, players: s.players.length, json: store.exportJSON() }));
+      var chip = document.getElementById('spareChip'); if (chip) chip.textContent = spareChipText();
+      return true;
+    } catch (e) { return false; }
+  }
+  function spareChipText() {
+    var s = S(), r = spareInfo(); if (s.settings.spareBackup === false) return 'Spare backup is off';
+    return r ? 'Spare backup is current as of ' + spareTime(r.at) : 'No spare backup yet';
+  }
+  function spareChipHTML(s) { return '<button class="spare-chip" id="spareChip" data-ui="spareOpen" title="An automatic spare copy of scores, gifts and your questions, saved at every round change">' + esc(spareChipText()) + '</button>'; }
+  function startSpareTimer() {
+    if (spareTimer) return;
+    spareTimer = setInterval(function () { try { var s = S(), m = s.settings.spareMinutes || 0; if (!m || s.settings.spareBackup === false) return; var r = spareInfo(); if (!r || Date.now() - r.at >= m * 60000) writeSpare('timer'); } catch (e) {} }, 30000);
+  }
+  function spareSheetHTML() {
+    var s = S(), r = spareInfo();
+    return '<div class="rc-kicker">Spare backup</div><h2>Your game is saved twice</h2>' +
+      '<p id="spareStatus"><b>' + esc(spareChipText()) + '</b>' + (r ? ' · ' + esc(r.reason) + ' · ' + esc(r.phase) + ' · ' + r.players + ' players' : '') + '</p>' +
+      '<p class="muted">A spare copy of the scores, gifts and your custom questions is saved on this computer at every round change' + (s.settings.spareMinutes ? ' and every ' + s.settings.spareMinutes + ' minutes' : '') + '. <b>Photos and music stay on this one laptop</b> — a JSON backup restores scores, gifts and questions only, so keep the photos folder and music files handy.</p>' +
+      '<div class="rl-row"><span class="rl-k">Also every</span><span class="rl-seg">' + [[0, 'Rounds only'], [5, '5 min'], [10, '10 min']].map(function (o) { return btn(o[1], 'setSpareBackup', [s.settings.spareBackup !== false, o[0]], (s.settings.spareMinutes || 0) === o[0] ? 'on' : '', ' id="spareEvery' + o[0] + '"'); }).join('') + btn(s.settings.spareBackup === false ? 'Turn spare backup On' : 'Turn spare backup Off', 'setSpareBackup', [s.settings.spareBackup === false, s.settings.spareMinutes || 0], '', ' id="spareToggle"') + '</span></div>' +
+      '<div class="row end"><button data-ui="sheetClose">Close</button>' + (r ? '<button data-ui="spareRestore" id="spareRestore" class="danger">Restore the spare…</button>' : '') + '<button data-ui="spareNow" id="spareNow">Save a fresh spare now</button><button data-ui="spareDownload" id="spareDownload" class="gold">Download spare file</button></div>';
+  }
+  function applyDisplayPrefs(s) {
+    if (!s || !s.settings || !document.body) return;
+    document.body.classList.toggle('hc', !!s.settings.highContrast);
+    document.body.classList.toggle('host-big', !!s.settings.hostBig && !IS_TV);
+  }
+  var TEAM_ICON_FALLBACK = ['🎄', '⭐', '🔔', '🍪', '🧦', '❄️', '🦌', '🎁'];
+  function ticon(t) {
+    if (t && t.icon) return t.icon;
+    try { return E.teamIcon(S(), t.id); } catch (e) { return TEAM_ICON_FALLBACK[0]; }
+  }
+  function tdot(t) { return '<span class="team-dot" data-ti="' + esc(ticon(t)) + '" style="--tc:' + esc(t.color) + '"></span>'; }
+  function displayPrefsHTML(s) {
+    return '<div class="gear-sec" id="displayPrefs"><div class="gear-h">Display &amp; sound</div><div class="pop-list">' +
+      btn(s.settings.highContrast ? 'High contrast + team icons On' : 'High contrast + team icons Off', 'setHighContrast', [!s.settings.highContrast], s.settings.highContrast ? 'on' : '', ' id="dkContrast" title="Bolder colors, a bigger objective line, and an icon + stripe pattern beside every team color"') +
+      btn(s.settings.hostBig ? 'Larger host text On' : 'Larger host text Off', 'setHostBig', [!s.settings.hostBig], s.settings.hostBig ? 'on' : '', ' id="dkHostBig"') +
+      btn(s.settings.stings !== false ? 'Transition sounds On' : 'Transition sounds Off', 'setStings', [s.settings.stings === false], s.settings.stings !== false ? 'on' : '', ' id="dkStings" title="A short whoosh between rounds and a fanfare at the Recap — silent when Sound is off or the device asks for reduced motion"') +
+      btn(s.settings.diceTick ? 'Soft dice tick On' : 'Soft dice tick Off', 'setDiceTick', [!s.settings.diceTick], s.settings.diceTick ? 'on' : '', ' id="dkDiceTick"') +
+      uiBtn('Backup &amp; spare…', 'spareOpen', '', ' id="dkSpare"') + uiBtn('Download backup now', 'export', '', ' id="dkExport"') + '</div>' +
+      '<div class="gear-note">' + esc(spareChipText()) + '. Photos and music stay on this laptop.</div></div>';
+  }
+  function logHTML(s) {
+    var f = ui.logFilter || 'all', rows = s.log.slice();
+    function kindOf(l) { return l.k || (/STEALS|ALL-IN/.test(l.msg) ? 'steal' : /^SOLD|LOCKS|SHIELDS|COUNTER-SHIELDS|gets leftover/.test(l.msg) ? 'sold' : 'info'); }
+    if (f === 'gifts') rows = rows.filter(function (l) { return /^(sold|steal|shield)$/.test(kindOf(l)); }).slice(0, 20);
+    else if (f === 'steals') rows = rows.filter(function (l) { return kindOf(l) === 'steal'; }).slice(0, 20);
+    else rows = rows.slice(0, 12);
+    return '<section class="panel log"><div class="pv-head"><b>Game Log</b><span class="log-f">' + [['all', 'All'], ['gifts', 'Gifts only'], ['steals', 'Last 20 steals']].map(function (o) { return '<button class="xs' + (f === o[0] ? ' on' : '') + '" data-ui="logFilter" data-v="' + o[0] + '" id="logF-' + o[0] + '" aria-pressed="' + (f === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</span></div><ol>' + (rows.length ? rows.map(function (l) { return '<li>' + esc(l.msg) + '</li>'; }).join('') : '<li class="muted">Nothing here yet</li>') + '</ol></section>';
+  }
+
   /* v1.4.0 part 2B: sheets, Pause for Pie, late arrivals, sit-outs, safe removal, recap poster */
   function openSheet(html, cls) {
     closeSheet();
@@ -2229,7 +2303,7 @@
     g += '<div class="pop-list">' + btn(s.settings.largeType ? 'Large TV type On' : 'Large TV type Off', 'setLargeType', [!s.settings.largeType], s.settings.largeType ? 'on' : '', ' id="dkLargeType"') +
       btn(s.settings.timesUpChime !== false ? 'Time\'s-up chime On' : 'Time\'s-up chime Off', 'setTimesUpChime', [s.settings.timesUpChime === false], s.settings.timesUpChime !== false ? 'on' : '', ' id="dkChime"') +
       uiBtn('Re-count Chips', 'chipOpen', '', ' id="dkRecount" title="Check the real chips at the table any time — the table is the truth"') + '</div>';
-    return g + '<div class="gear-note">Short dice: fewer rolls each for big groups (players with no chips in front always skip). The raise is the suggested bid step shown on the TV.</div>' + houseRulesHTML(s) + '</div>';
+    return g + '<div class="gear-note">Short dice: fewer rolls each for big groups (players with no chips in front always skip). The raise is the suggested bid step shown on the TV.</div>' + houseRulesHTML(s) + '</div>' + displayPrefsHTML(s);
   }
   function gearHTML(s, mode) {
     var g = popHead('⚙ Settings &amp; Controls');
@@ -2377,6 +2451,20 @@
     photoClear: function () { Media.clearPhotos().then(function () { ui.photoSkip = 0; render(); showToast('Photos cleared'); }); },
     musicClear: function () { Media.clearTracks().then(function () { ui.musicSkip = 0; render(); showToast('Music files cleared'); }); },
     sheetClose: function () { closeSheet(); },
+    logFilter: function (el) { ui.logFilter = el.getAttribute('data-v') || 'all'; render(); },
+    spareOpen: function () { openSheet(spareSheetHTML(), 'spare-sheet'); },
+    spareNow: function () { var ok = writeSpare('manual', true); showToast(ok ? 'Spare saved' : 'Could not save the spare', !ok); if (document.getElementById('sheetBack')) openSheet(spareSheetHTML(), 'spare-sheet'); },
+    spareDownload: function () {
+      var r = spareInfo(); if (!r) { writeSpare('manual', true); r = spareInfo(); } if (!r) { showToast('No spare to download', true); return; }
+      var blob = new Blob([r.json], { type: 'application/json' }), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'holiday-heist-spare-' + new Date(r.at).toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.json';
+      document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500); showToast('Spare file downloaded');
+    },
+    spareRestore: function (el) {
+      var r = spareInfo(); if (!r) return;
+      if (!el.getAttribute('data-sure')) { el.setAttribute('data-sure', '1'); el.textContent = 'Really restore? This replaces the current game'; return; }
+      try { store.importJSON(r.json); closeSheet(); showToast('Spare restored — scores, gifts and questions only; photos and music are unchanged'); } catch (e) { showToast(e.message, true); }
+    },
     joinOpen: function () { openSheet(joinSheetHTML(S()), 'join-sheet'); },
     joinSubmit: function () {
       var mode = (document.querySelector('#sheetBack [data-f="mode"]:checked') || {}).value || 'sit';
@@ -2492,14 +2580,14 @@
       '<button data-ui="tvMode" id="tvModeBtn" title="Run everything from one TV screen (controls on the TV)"><span>TV Mode (Single Screen)</span></button>' +
       '<button data-ui="rules" title="Rules Cards (R)" id="rulesBtn">' + ICON.book + '<span>Rules Cards</span><kbd>R</kbd></button>' +
       '<button data-ui="present" class="' + (ui.present ? 'on' : '') + '" title="Single-screen presentation mode (P)"><span>' + (ui.present ? 'Exit Presentation' : 'Presentation Mode') + '</span></button>' +
-      hostQuickHTML(s) +
+      hostQuickHTML(s) + spareChipHTML(s) +
       '<button data-ui="undo" ' + (store.canUndo() ? '' : 'disabled') + ' title="Undo (Ctrl+Z)"><span>Undo</span></button>' +
       '<button data-ui="chipOpen" id="hostChipsBtn" title="Count the real chips at the table and fix the totals — works in every round (C)"><span>Chip Totals…</span></button>' +
       '<button data-act="setMuted" data-args="' + args([!s.settings.muted]) + '" title="Sound effects" aria-pressed="' + !s.settings.muted + '"><span>' + (s.settings.muted ? 'Sound Off' : 'Sound On') + '</span></button>' +
       '<button data-act="setSnow" data-args="' + args([!s.settings.snow]) + '" title="Falling snow on TV"><span>' + (s.settings.snow ? 'Snow On' : 'Snow Off') + '</span></button>' +
       '<button data-act="setScenes" data-args="' + args([s.settings.scenes === false]) + '" id="scenesBtn" title="Festive backdrop scenes on TV"><span>' + (s.settings.scenes !== false ? 'Scenes On' : 'Scenes Off') + '</span></button>' +
       '<button data-ui="openClicker" id="clickerBtn" title="A Next / Back clicker for another tab on THIS computer — it will not work from a different phone"><span>Clicker (this computer)</span></button>' +
-      '<div class="menu-wrap"><button data-ui="menu" aria-expanded="' + ui.menu + '"><span>Backup ▾</span></button>' + (ui.menu ? '<div class="menu"><button data-ui="export">Export JSON backup</button><label class="filebtn">Import JSON backup<input type="file" accept="application/json,.json" data-ui-change="import"></label><button data-ui="reset" class="danger">Reset Game…</button></div>' : '') + '</div>' +
+      '<div class="menu-wrap"><button data-ui="menu" aria-expanded="' + ui.menu + '"><span>Backup ▾</span></button>' + (ui.menu ? '<div class="menu"><button data-ui="spareOpen" id="menuSpare">Spare backup…</button><button data-ui="openQuestions" id="menuQuestions">Family questions &amp; items…</button><button data-act="setHighContrast" data-args="' + args([!s.settings.highContrast]) + '" id="menuContrast">High contrast ' + (s.settings.highContrast ? 'On' : 'Off') + '</button><button data-act="setHostBig" data-args="' + args([!s.settings.hostBig]) + '" id="menuHostBig">Larger host text ' + (s.settings.hostBig ? 'On' : 'Off') + '</button><button data-ui="export">Export JSON backup</button><label class="filebtn">Import JSON backup<input type="file" accept="application/json,.json" data-ui-change="import"></label><button data-ui="reset" class="danger">Reset Game…</button></div>' : '') + '</div>' +
       '</div></header>';
   }
   function hostCoachHTML(s) {
@@ -2527,14 +2615,11 @@
     h += '<div class="ledger-list">';
     s.players.forEach(function (p, i) {
       var g = E.giftOf(s, p.id), t = E.team(s, p.teamId);
-      h += '<div class="lr"><span class="seatn">' + (i + 1) + '</span><span class="lr-name">' + (t ? '<span class="team-dot" style="--tc:' + esc(t.color) + '"></span>' : '') + esc(p.name) + (g ? ' <small>#' + g.num + (g.frozen ? ' ❄' : '') + '</small>' : '') + '</span>' +
+      h += '<div class="lr"><span class="seatn">' + (i + 1) + '</span><span class="lr-name">' + (t ? '' + tdot(t) + '' : '') + esc(p.name) + (g ? ' <small>#' + g.num + (g.frozen ? ' ❄' : '') + '</small>' : '') + '</span>' +
         btn('−5', 'adjustChips', [p.id, -5], 'xs') + btn('−1', 'adjustChips', [p.id, -1], 'xs') + '<b class="lr-chips" data-chips="' + p.id + '">' + p.chips + '</b>' + btn('+1', 'adjustChips', [p.id, 1], 'xs') + btn('+5', 'adjustChips', [p.id, 5], 'xs') + '</div>';
     });
     h += '</div><label class="chk"><input type="checkbox" data-change="setLedgerOnTv" ' + (s.settings.showLedgerOnTv ? 'checked' : '') + '> Show chip ledger on TV footer</label>';
     return h + '</section>';
-  }
-  function logHTML(s) {
-    return '<section class="panel log"><div class="pv-head"><b>Game Log</b></div><ol>' + s.log.slice(0, 12).map(function (l) { return '<li>' + esc(l.msg) + '</li>'; }).join('') + '</ol></section>';
   }
   function rulesModal(s) {
     var key = ui.rulesCard;
@@ -2560,7 +2645,7 @@
   }
   function wagerRow(s, t, key) {
     var w = s.l2.wagers[t.id] || 1, r = E.teamResult(s, t.id, key);
-    var h = '<div class="wr" style="--tc:' + esc(t.color) + '"><span class="wr-name"><span class="team-dot"></span>' + esc(t.name) + ' <small>' + E.teamChips(s, t.id) + ' chips</small>' + (E.houseWager(s, t.id) ? ' <em class="house" title="0 chips — a free 1-chip house wager">House 1</em>' : '') + '</span><span class="seg">';
+    var h = '<div class="wr" style="--tc:' + esc(t.color) + '"><span class="wr-name">' + tdot(t) + '' + esc(t.name) + ' <small>' + E.teamChips(s, t.id) + ' chips</small>' + (E.houseWager(s, t.id) ? ' <em class="house" title="0 chips — a free 1-chip house wager">House 1</em>' : '') + '</span><span class="seg">';
     for (var i = 1; i <= 5; i++) h += btn(String(i), 'setWager', [t.id, i], i === w ? 'on' : '', r ? ' disabled' : '');
     h += '</span>';
     if (r) h += '<span class="wr-res ' + (r.win ? 'win' : 'lose') + '">' + (r.house && !r.win ? 'MISS · free house chip' : (r.win ? 'WIN +' : 'MISS −') + r.wager) + '</span>';
@@ -2697,7 +2782,7 @@
         s.teams.forEach(function (t) {
           var g = s.price.guesses[t.id], tag = '';
           if (g != null) tag = live.bust.indexOf(t.id) >= 0 ? '<span class="pill bad">BUST</span>' : live.winners.indexOf(t.id) >= 0 ? '<span class="pill gold">' + (live.exact.indexOf(t.id) >= 0 ? 'EXACT!' : 'Closest') + '</span>' : '';
-          h += '<div class="gu" style="--tc:' + esc(t.color) + '"><span class="wr-name"><span class="team-dot"></span>' + esc(t.name) + '</span><span class="dollar">$<input type="number" step="0.01" min="0" value="' + (g != null ? g : '') + '" data-change="priceSetGuess" data-id="' + t.id + '" aria-label="' + esc(t.name) + ' guess"></span>' + tag + '</div>';
+          h += '<div class="gu" style="--tc:' + esc(t.color) + '"><span class="wr-name">' + tdot(t) + '' + esc(t.name) + '</span><span class="dollar">$<input type="number" step="0.01" min="0" value="' + (g != null ? g : '') + '" data-change="priceSetGuess" data-id="' + t.id + '" aria-label="' + esc(t.name) + ' guess"></span>' + tag + '</div>';
         });
         h += '</div><div class="row">' + (s.price.revealed ? '<span class="pill gold">Price revealed</span>' : btn('Reveal Price on TV', 'priceReveal', null, 'gold', ' id="revealPrice"')) + btn('Auto-score: winner(s) +wager, others −wager', 'priceAutoScore', null, '', ' id="autoScore"') + '</div>';
       } else h += '<p class="muted">Pick an item. The TV shows name, year and description — the price stays hidden until Reveal.</p>';

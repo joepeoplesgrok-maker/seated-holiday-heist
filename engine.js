@@ -64,7 +64,7 @@
 
   function nextId(s, prefix) { return prefix + (s.seq++); }
   function log(s, msg, kind) {
-    s.log.unshift({ t: Date.now(), msg: msg });
+    s.log.unshift({ t: Date.now(), msg: msg, k: kind || 'info' });
     if (s.log.length > 60) s.log.length = 60;
     s.flash = { id: s.seq++, text: msg, kind: kind || 'info' };
   }
@@ -1293,6 +1293,7 @@
       triviaTotal: DEFAULT_TRIVIA_TOTAL, priceTotal: DEFAULT_PRICE_TOTAL,
       autoTimers: true, autoAdvanceOnZero: false,
       diceRolls: 3, bidStep: 1, largeType: false, timesUpChime: true, // v1.3.0
+      highContrast: false, hostBig: false, stings: true, diceTick: false, spareBackup: true, spareMinutes: 0, // v1.4.0 accessibility, audio stings, spare backup
       lastLook: false, enforceMinRaise: false, // v1.4.0 optional house rules (OFF by default)
       triviaMix: 'family', priceLane: 'stocking', skipLastYear: true, // v1.4.0 shuffle modes, price lanes, last-year memory
       timers: { wager: 20, trivia: 45, price: 30, truths: 30, l3: 20 },
@@ -1708,6 +1709,13 @@
   }
   function setBidStep(s, n) { n = Math.round(Number(n)); if ([1, 2, 5].indexOf(n) < 0) throw HeistError('Bid step: 1, 2 or 5'); s.settings.bidStep = n; return n; }
   function setLargeType(s, on) { s.settings.largeType = !!on; }
+  var TEAM_ICONS = ['🎄', '⭐', '🔔', '🍪', '🧦', '❄️', '🦌', '🎁'];
+  function teamIcon(s, id) { var i = -1; (s.teams || []).forEach(function (t, k) { if (t.id === id) i = k; }); return TEAM_ICONS[(i < 0 ? 0 : i) % TEAM_ICONS.length]; }
+  function setHighContrast(s, on) { s.settings.highContrast = !!on; }
+  function setHostBig(s, on) { s.settings.hostBig = !!on; }
+  function setStings(s, on) { s.settings.stings = !!on; }
+  function setDiceTick(s, on) { s.settings.diceTick = !!on; }
+  function setSpareBackup(s, on, minutes) { s.settings.spareBackup = !!on; if (minutes != null) { var m = Math.floor(Number(minutes)); s.settings.spareMinutes = m >= 1 && m <= 60 ? m : 0; } }
   function setEnforceMinRaise(s, on) { s.settings.enforceMinRaise = !!on; return s.settings.enforceMinRaise; }
   // Turning Last Look on/off while Last Call is still in its regular turns re-builds the Last Look queue from the current chips.
   function setLastLook(s, on) {
@@ -1838,10 +1846,10 @@
   function publicView(s, decks) {
     var v = {
       phase: s.phase, timer: clone(s.timer), tv: clone(s.tv), title: GAME_TITLE, shortTitle: GAME_SHORT,
-      settings: { diceRolls: lcrRolls(s), bidStep: s.settings.bidStep || 1, lastLook: !!s.settings.lastLook, enforceMinRaise: !!s.settings.enforceMinRaise, largeType: !!s.settings.largeType, timesUpChime: s.settings.timesUpChime !== false, muted: s.settings.muted, snow: s.settings.snow, scenes: s.settings.scenes !== false, payoutMode: s.settings.payoutMode, showLedgerOnTv: s.settings.showLedgerOnTv, triviaTotal: roundLimit(s, 'trivia'), priceTotal: roundLimit(s, 'price'), autoTimers: s.settings.autoTimers !== false, autoAdvanceOnZero: !!s.settings.autoAdvanceOnZero, timers: clone(s.settings.timers || DEFAULT_TIMERS), ribbon: s.settings.ribbon || 'top', photos: clone(s.settings.photos || defaultSettings().photos), music: clone(s.settings.music || defaultSettings().music) },
+      settings: { diceRolls: lcrRolls(s), bidStep: s.settings.bidStep || 1, lastLook: !!s.settings.lastLook, enforceMinRaise: !!s.settings.enforceMinRaise, largeType: !!s.settings.largeType, highContrast: !!s.settings.highContrast, stings: s.settings.stings !== false, diceTick: !!s.settings.diceTick, timesUpChime: s.settings.timesUpChime !== false, muted: s.settings.muted, snow: s.settings.snow, scenes: s.settings.scenes !== false, payoutMode: s.settings.payoutMode, showLedgerOnTv: s.settings.showLedgerOnTv, triviaTotal: roundLimit(s, 'trivia'), priceTotal: roundLimit(s, 'price'), autoTimers: s.settings.autoTimers !== false, autoAdvanceOnZero: !!s.settings.autoAdvanceOnZero, timers: clone(s.settings.timers || DEFAULT_TIMERS), ribbon: s.settings.ribbon || 'top', photos: clone(s.settings.photos || defaultSettings().photos), music: clone(s.settings.music || defaultSettings().music) },
       flash: s.flash ? clone(s.flash) : null, bank: s.bank,
       players: s.players.map(function (p) { var g = giftOf(s, p.id); return { id: p.id, name: p.name, chips: p.chips, teamId: p.teamId, gen: p.gen, giftNum: g ? g.num : null, sitOut: p.sitOut ? p.sitOut.kind : null }; }),
-      teams: s.teams.map(function (t) { return { id: t.id, name: t.name, color: t.color, memberIds: t.memberIds.slice(), wager: s.l2.wagers[t.id] || 1, chips: teamChips(s, t.id) }; }),
+      teams: s.teams.map(function (t) { return { id: t.id, name: t.name, color: t.color, icon: teamIcon(s, t.id), memberIds: t.memberIds.slice(), wager: s.l2.wagers[t.id] || 1, chips: teamChips(s, t.id) }; }),
       gifts: s.gifts.map(function (g) { return { id: g.id, num: g.num, clue: g.clue, bundle: g.bundle, status: g.status, ownerId: g.ownerId, frozen: g.frozen, contents: g.status === 'owned' ? g.contents : '', soldFor: g.soldFor, leftover: g.leftover, stolenCount: g.stolenCount, chain: chainNames(g) }; }),
       giftCount: s.gifts.length,
       results: {}
@@ -2070,7 +2078,7 @@
       setPrior: function (s, data) { return setPrior(s, d(), data); }, forgetPrior: function (s) { return forgetPrior(s, d()); },
       scriptNext: function (s) { return scriptNext(s, d()); }, startTransition: startTransition, dismissTransition: dismissTransition,
       triviaMark: triviaMark, triviaApplyMarks: triviaApplyMarks, awardBonusToLeaders: awardBonusToLeaders, skipBonusPrompt: skipBonusPrompt,
-      setDiceRolls: setDiceRolls, setBidStep: setBidStep, setLargeType: setLargeType, setTimesUpChime: setTimesUpChime, setLastLook: setLastLook, setEnforceMinRaise: setEnforceMinRaise,
+      setDiceRolls: setDiceRolls, setBidStep: setBidStep, setLargeType: setLargeType, setTimesUpChime: setTimesUpChime, setLastLook: setLastLook, setEnforceMinRaise: setEnforceMinRaise, setHighContrast: setHighContrast, setHostBig: setHostBig, setStings: setStings, setDiceTick: setDiceTick, setSpareBackup: setSpareBackup,
       setAutoTimers: setAutoTimers, setAutoAdvanceOnZero: setAutoAdvanceOnZero, setTimerDefault: setTimerDefault, setRibbon: setRibbon,
       setPhotoSettings: setPhotoSettings, setPhotoUrlList: setPhotoUrlList, setMusicSettings: setMusicSettings,
       armStageTimer: armStageTimer, armAutoTimer: armAutoTimer, clearScoreFlash: clearScoreFlash,
@@ -2128,7 +2136,7 @@
     teamBalance: teamBalance, runOfShow: runOfShow, musicPlayable: musicPlayable,
     setAutoTimers: setAutoTimers, setAutoAdvanceOnZero: setAutoAdvanceOnZero, setTimerDefault: setTimerDefault, setRibbon: setRibbon, setPhotoSettings: setPhotoSettings, setPhotoUrlList: setPhotoUrlList, setMusicSettings: setMusicSettings,
     superlatives: superlatives, timerSet: timerSet, timerStart: timerStart, timerPause: timerPause, timerReset: timerReset, timerAdd: timerAdd, timerTick: timerTick, timerDismiss: timerDismiss, lcrNextInfo: lcrNextIndex, lcrProgress: lcrProgress, saveChipTotals: saveChipTotals, lcrPotToBonus: lcrPotToBonus, triviaAwardBonus: triviaAwardBonus, resetRound: resetRound, resetGame: resetGame, chipPrompt: chipPrompt, shuffleTrivia: shuffleTrivia, shufflePrice: shufflePrice, fisherYates: fisherYates, lcrRollStep: lcrRollStep, lcrRollBack: lcrRollBack, lcrPassDice: lcrPassDice, LCR_ROLLS: LCR_ROLLS, timerRemaining: timerRemaining, timerState: timerState,
-    lcrRolls: lcrRolls, setDiceRolls: setDiceRolls, setBidStep: setBidStep, setLargeType: setLargeType, setTimesUpChime: setTimesUpChime, setLastLook: setLastLook, setEnforceMinRaise: setEnforceMinRaise,
+    TEAM_ICONS: TEAM_ICONS, teamIcon: teamIcon, lcrRolls: lcrRolls, setDiceRolls: setDiceRolls, setBidStep: setBidStep, setLargeType: setLargeType, setTimesUpChime: setTimesUpChime, setLastLook: setLastLook, setEnforceMinRaise: setEnforceMinRaise, setHighContrast: setHighContrast, setHostBig: setHostBig, setStings: setStings, setDiceTick: setDiceTick, setSpareBackup: setSpareBackup,
     objective: objective, lastCallBubble: lastCallBubble, hostCoach: hostCoach, HOST_SCRIPT: HOST_SCRIPT, UNDO_LINE: UNDO_LINE, POT_RULE: POT_RULE, POT_ALT: POT_ALT, burstScore: burstScore,
     publicView: publicView,
     pieStart: pieStart, pieEnd: pieEnd, pieSetBack: pieSetBack, pieNudge: pieNudge, chainNames: chainNames, removeInfo: removeInfo, joinMidGame: joinMidGame, sitOutTurn: sitOutTurn, seatNow: seatNow,

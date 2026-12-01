@@ -2931,3 +2931,117 @@ test('v1.4.0 Recap poster: previews in a sheet, wide and square, and downloads a
   dims = await host.locator('#posterCanvas').evaluate((c) => [c.width, c.height]); expect(dims).toEqual([1080, 1080]);
   await host.keyboard.press('Escape'); await expect(host.locator('#sheetBack')).toHaveCount(0);
 });
+
+/* ---- v1.4.0 part 2C: spare backup, stings, accessibility, log filter, one-click tools ---- */
+test('v1.4.0 spare backup: saved at each phase change, chip shows the time, sheet says photos/music stay on this laptop, download + restore work', async ({ context }) => {
+  const host = await openHost(context); await setupSample(host);
+  await dispatch(host, 'setPhase', 'trivia');
+  await expect(host.locator('#spareChip')).toContainText(/Spare backup is current as of \d{1,2}:\d{2}/);
+  const r1 = await host.evaluate(() => JSON.parse(localStorage.getItem('holiday_heist_spare_backup_v1')));
+  expect(r1.phase).toBe('trivia'); expect(r1.reason).toBe('phase change'); expect(JSON.parse(r1.json).state.players.length).toBe(12);
+  await dispatch(host, 'setPhase', 'price');
+  expect((await host.evaluate(() => JSON.parse(localStorage.getItem('holiday_heist_spare_backup_v1')))).phase).toBe('price');
+  await dispatch(host, 'addCustomQuestion', { q: 'Spare test question?', a: 'Yes', fact: 'Because.' }).catch(() => {});
+  await host.locator('#spareChip').click();
+  await expect(host.locator('#sheetBack')).toContainText(/Photos and music stay on this one laptop/);
+  await expect(host.locator('#sheetBack')).toContainText(/scores, gifts and questions only/);
+  await host.screenshot({ path: path.join(S140, 'host-spare-backup-1440x900.png') });
+  const [dl] = await Promise.all([host.waitForEvent('download'), host.locator('#spareDownload').click()]);
+  expect(dl.suggestedFilename()).toMatch(/^holiday-heist-spare-.*\.json$/);
+  const j = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')); expect(j.app).toBe('holiday-heist'); expect(j.state.players.length).toBe(12);
+  // restore: wipe players, restore from the spare
+  await dispatch(host, 'removePlayer', (await state(host)).players[0].id);
+  expect((await state(host)).players.length).toBe(11);
+  await host.locator('#spareRestore').click(); await host.locator('#spareRestore').click();
+  await expect.poll(async () => (await state(host)).players.length).toBe(12);
+  // the timer option and off switch
+  await host.locator('#spareChip').click(); await host.locator('#spareEvery5').click();
+  expect((await state(host)).settings.spareMinutes).toBe(5);
+  await host.locator('#spareToggle').click(); expect((await state(host)).settings.spareBackup).toBe(false);
+  await expect(host.locator('#spareChip')).toHaveText(/Spare backup is off/);
+});
+
+test('v1.4.0 audio stings: whoosh between rounds, fanfare at the Recap, soft dice tick is opt-in; Mute and reduced motion silence them', async ({ context }) => {
+  const host = await openHost(context); await setupSample(host);
+  const log = () => host.evaluate(() => window.__heist.SFX.log.slice());
+  await dispatch(host, 'setPhase', 'trivia'); expect(await log()).toContain('whoosh');
+  await dispatch(host, 'setPhase', 'recap'); expect(await log()).toContain('fanfare');
+  await dispatch(host, 'setPhase', 'lcr');
+  const n0 = (await log()).filter((x) => x === 'diceTick').length;
+  const s = await state(host); const roller = s.lcr.rollerId || s.players[0].id;
+  await dispatch(host, 'lcrApplyRoll', [4, 5, 6], roller);
+  expect((await log()).filter((x) => x === 'diceTick').length).toBe(n0); // off by default
+  await dispatch(host, 'setDiceTick', true);
+  const s2 = await state(host); await dispatch(host, 'lcrApplyRoll', [4, 5, 6], s2.lcr.rollerId);
+  expect((await log()).filter((x) => x === 'diceTick').length).toBe(n0 + 1);
+  // muted → nothing new
+  await dispatch(host, 'setMuted', true); const len = (await log()).length;
+  await dispatch(host, 'setPhase', 'trivia'); await dispatch(host, 'setPhase', 'recap');
+  expect((await log()).length).toBe(len);
+  await dispatch(host, 'setMuted', false);
+  // stings switch off
+  await dispatch(host, 'setStings', false); const len2 = (await log()).length; await dispatch(host, 'setPhase', 'trivia'); expect((await log()).length).toBe(len2);
+});
+
+test('v1.4.0 audio stings respect prefers-reduced-motion', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+  const host = await ctx.newPage(); watch(host, 'host-rm'); await host.goto('/?nosw=1'); await host.evaluate(() => localStorage.clear()); await host.reload();
+  await dispatch(host, 'addPlayers', 'Mom, Dad, Gran');
+  await dispatch(host, 'setPhase', 'trivia'); await dispatch(host, 'setPhase', 'recap');
+  expect(await host.evaluate(() => window.__heist.SFX.log.filter((x) => x === 'whoosh' || x === 'fanfare'))).toEqual([]);
+  await ctx.close();
+});
+
+test('v1.4.0 high contrast adds team icons + stripe patterns, bumps the objective line and syncs to the TV; larger host text is host-only', async ({ context }) => {
+  const host = await openHost(context); const tv = await openTV(context, { width: 1920, height: 1080 }); await setupSample(host);
+  await dispatch(host, 'setPhase', 'trivia');
+  const before = await tv.locator('#tvWrap .tv-objective .ob-t').evaluate((n) => parseFloat(getComputedStyle(n).fontSize)).catch(() => 0);
+  await host.locator('.menu-wrap button[data-ui="menu"]').click(); await host.locator('#menuContrast').click();
+  await expect(host.locator('body')).toHaveClass(/\bhc\b/); await expect(tv.locator('body')).toHaveClass(/\bhc\b/);
+  const t = await state(host); expect(t.settings.highContrast).toBe(true);
+  await host.getByRole('tab', { name: 'Lobby' }).click();
+  const dot = await host.locator('.team-dot').first().evaluate((n) => ({ ti: n.getAttribute('data-ti'), after: getComputedStyle(n, '::after').content, bg: getComputedStyle(n).backgroundImage }));
+  expect(dot.ti).toBeTruthy(); expect(dot.bg).toMatch(/repeating-linear-gradient/); expect(dot.after).toContain(dot.ti);
+  const iconSet = await host.evaluate(() => new Set([...document.querySelectorAll('.team-dot')].map((n) => n.getAttribute('data-ti'))).size); expect(iconSet).toBeGreaterThan(1);
+  if (before) { const after = await tv.locator('#tvWrap .tv-objective .ob-t').evaluate((n) => parseFloat(getComputedStyle(n).fontSize)); expect(after).toBeGreaterThan(before); }
+  await tv.screenshot({ path: path.join(S140, 'tv-high-contrast-1920x1080.png') });
+  await host.locator('#menuHostBig').click();
+  await expect(host.locator('body')).toHaveClass(/host-big/); await expect(tv.locator('body')).not.toHaveClass(/host-big/);
+  expect(await host.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await host.screenshot({ path: path.join(S140, 'host-high-contrast-big-1440x900.png') });
+});
+
+test('v1.4.0 filterable Game Log: Gifts only and Last 20 steals', async ({ context }) => {
+  const host = await openHost(context); await setupSample(host);
+  await dispatch(host, 'setPhase', 'auction');
+  const s0 = await state(host); const w = s0.gifts.filter((x) => x.status === 'wrapped').slice(0, 2);
+  await dispatch(host, 'claimLeftover', s0.players[0].id, w[0].id, { override: true });
+  await dispatch(host, 'claimLeftover', s0.players[1].id, w[1].id, { override: true });
+  await dispatch(host, 'setPhase', 'swap'); await dispatch(host, 'swapStart');
+  const s1 = await state(host); const vg = s1.gifts.find((x) => x.ownerId && x.ownerId !== s1.swap.order[s1.swap.idx]);
+  await dispatch(host, 'swapAction', 'steal', vg.ownerId, { override: true });
+  await host.locator('#logF-steals').click();
+  const steals = await host.locator('.panel.log li').allInnerTexts(); expect(steals.length).toBe(1); expect(steals[0]).toMatch(/STEALS/i);
+  await host.locator('#logF-gifts').click();
+  const gifts = await host.locator('.panel.log li').allInnerTexts(); expect(gifts.length).toBeGreaterThanOrEqual(3); expect(gifts.join(' ')).not.toMatch(/Sample 12-player/);
+  await host.locator('#logF-all').click(); expect(await host.locator('.panel.log li').count()).toBeGreaterThan(gifts.length);
+});
+
+test('v1.4.0 backup and family-question entry are one click from the host menu in every phase, and from ⚙ on a TV-only setup', async ({ context }) => {
+  const host = await openHost(context); await setupSample(host);
+  for (const ph of ['lcr', 'trivia', 'price', 'truths', 'auction', 'swap', 'lastcall', 'recap']) {
+    await dispatch(host, 'setPhase', ph);
+    await host.locator('.menu-wrap button[data-ui="menu"]').click();
+    await expect(host.locator('#menuSpare')).toBeVisible(); await expect(host.locator('#menuQuestions')).toBeVisible();
+    await host.locator('.menu-wrap button[data-ui="menu"]').click();
+  }
+  await host.locator('.menu-wrap button[data-ui="menu"]').click(); await host.locator('#menuSpare').click();
+  await expect(host.locator('#sheetBack #spareDownload')).toBeVisible(); await host.keyboard.press('Escape');
+});
+
+test('v1.4.0 ⚙ on a TV-only setup has Questions, Backup & spare, Export and the display toggles', async ({ context }) => {
+  const tv = await soloTV(context); await soloSetup(tv); await goPhase(tv, 'auction');
+  await openGear(tv);
+  await expect(tv.locator('#dkQuestions')).toBeVisible(); await expect(tv.locator('#dkSpare')).toBeVisible(); await expect(tv.locator('#dkExport')).toBeVisible(); await expect(tv.locator('#dkContrast')).toBeVisible();
+  await tv.locator('#dkSpare').click(); await expect(tv.locator('#sheetBack')).toContainText(/Photos and music stay/);
+});

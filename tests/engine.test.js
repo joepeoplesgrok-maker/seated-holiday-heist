@@ -1834,3 +1834,19 @@ test('v1.4.0 removing a gift holder needs confirmation; confirmed removal return
   // lobby removal stays one click (no gift, no warning)
   const st3 = E.createStore({ decks: D }); st3.dispatch('loadSample'); st3.dispatch('removePlayer', st3.getState().players[0].id); assert.equal(st3.getState().players.length, 11);
 });
+
+test('v1.4.0 C settings: accessibility, stings, dice tick and spare backup default sanely, toggle, and migrate from a v1.3.5 save', () => {
+  const s = E.createInitialState();
+  assert.equal(s.settings.highContrast, false); assert.equal(s.settings.hostBig, false); assert.equal(s.settings.stings, true); assert.equal(s.settings.diceTick, false); assert.equal(s.settings.spareBackup, true); assert.equal(s.settings.spareMinutes, 0);
+  E.setHighContrast(s, 1); E.setHostBig(s, 1); E.setStings(s, 0); E.setDiceTick(s, 1); E.setSpareBackup(s, true, 5);
+  assert.equal(s.settings.highContrast, true); assert.equal(s.settings.hostBig, true); assert.equal(s.settings.stings, false); assert.equal(s.settings.diceTick, true); assert.equal(s.settings.spareMinutes, 5);
+  E.setSpareBackup(s, true, 999); assert.equal(s.settings.spareMinutes, 0);
+  const old = E.createInitialState(); ['highContrast', 'hostBig', 'stings', 'diceTick', 'spareBackup', 'spareMinutes'].forEach((k) => delete old.settings[k]);
+  const m = E.migrateState(JSON.parse(JSON.stringify(old))); assert.equal(m.settings.stings, true); assert.equal(m.settings.highContrast, false);
+});
+test('v1.4.0 C team icons are stable by seat order and exposed to the public view', () => {
+  const s = E.createInitialState(); E.addPlayers(s, 'A,B,C,D,E,F'); E.autoTeams(s, 3);
+  const v = E.publicView(s, D); assert.equal(v.teams.length, 3);
+  v.teams.forEach((t, i) => assert.equal(t.icon, E.TEAM_ICONS[i])); assert.equal(new Set(v.teams.map((t) => t.icon)).size, 3);
+  assert.equal(E.teamIcon(s, s.teams[1].id), E.TEAM_ICONS[1]);
+});
