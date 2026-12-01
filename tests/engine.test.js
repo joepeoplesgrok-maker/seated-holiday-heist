@@ -638,7 +638,7 @@ test('v1.1.1 migration: v1.0 / v1.1 saves without round lengths get sensible def
 test("v1.1.3 TIME'S UP! can be dismissed (✕), and Start / +15s / Reset / Set / Next Question clear it", () => {
   let t = 1000;
   const st = E.createStore({ decks: D, now: () => t });
-  st.dispatch('loadSample');
+  st.dispatch('loadSample'); st.dispatch('setPhase', 'trivia'); st.dispatch('triviaNext'); st.dispatch('triviaShowQuestion'); // v1.4.1: the timer only exists while a question is up
   const up = () => E.timerState(st.getState().timer, t).timesUp;
   st.dispatch('timerSet', 5, 'Go'); st.dispatch('timerStart'); t += 6000; st.dispatch('timerTick');
   assert.equal(up(), true); assert.equal(E.timerState(st.getState().timer, t).urgency, 'done');
@@ -653,7 +653,7 @@ test("v1.1.3 TIME'S UP! can be dismissed (✕), and Start / +15s / Reset / Set /
   st.dispatch('timerStart'); t += 30000; st.dispatch('timerTick'); assert.equal(up(), true);
   st.dispatch('setPhase', 'trivia'); assert.equal(up(), false, 'moving the game on clears it');
   st.dispatch('timerStart'); t += 60000; st.dispatch('timerTick'); assert.equal(up(), true);
-  st.dispatch('triviaForward'); assert.equal(up(), false, 'Next Question clears it');
+  st.dispatch('triviaForward'); assert.equal(up(), false, 'Next Question clears it'); st.dispatch('triviaShowQuestion');
   st.dispatch('timerStart'); t += 60000; st.dispatch('timerTick'); assert.equal(up(), true);
   st.dispatch('timerDismiss'); assert.equal(up(), false);
 });
@@ -1042,13 +1042,14 @@ test('v1.2.0 auto-timers arm for the stage and honor the Off toggle; defaults ar
   const s = E.createInitialState(); E.loadSample(s);
   const now = 1_000_000;
   E.setPhase(s, 'trivia'); E.triviaNext(s, D);
-  E.armAutoTimer(s, 'wager', now);
+  assert.equal(E.stageTimerKey(s), null, 'v1.4.1: no timer on the subject / wager screen');
+  E.triviaShowQuestion(s); E.armStageTimer(s, now);
   assert.equal(s.timer.running, true);
-  assert.equal(s.timer.duration, 20);
-  assert.equal(s.timer.label, 'Wagers');
-  E.setTimerDefault(s, 'wager', 15);
+  assert.equal(s.timer.duration, 45);
+  assert.equal(s.timer.label, 'Answers');
+  E.setTimerDefault(s, 'trivia', 15);
   s.timer.armedFor = null; s.timer.startedOnce = false; s.timer.running = false;
-  E.armAutoTimer(s, 'wager', now);
+  E.armAutoTimer(s, 'trivia', now);
   assert.equal(s.timer.duration, 15);
   E.setAutoTimers(s, false);
   s.timer.armedFor = null; s.timer.running = false;
@@ -1056,8 +1057,6 @@ test('v1.2.0 auto-timers arm for the stage and honor the Off toggle; defaults ar
   E.armAutoTimer(s, 'trivia', now);
   assert.equal(s.timer.duration, 99, 'auto-timer off leaves a typed override alone');
   E.setAutoTimers(s, true);
-  assert.equal(E.stageTimerKey(s), 'wager');
-  E.triviaShowQuestion(s);
   assert.equal(E.stageTimerKey(s), 'trivia');
 });
 
@@ -1731,7 +1730,7 @@ function mid(phase) { const st = E.createStore({ decks: D }); st.dispatch('loadS
 const chipsB = s => s.players.reduce((a, p) => a + p.chips, 0) + s.bank + (s.lcr.pot || 0);
 
 test('v1.4.0 Pause for Pie: pauses the timer, never changes the phase/round, hides nothing new, and Resume restores the exact timer', () => {
-  let t = 1000000; const st = E.createStore({ decks: D, now: () => t }); st.dispatch('loadSample'); st.dispatch('setPhase', 'trivia'); st.dispatch('triviaForward');
+  let t = 1000000; const st = E.createStore({ decks: D, now: () => t }); st.dispatch('loadSample'); st.dispatch('setPhase', 'trivia'); st.dispatch('triviaForward'); st.dispatch('triviaShowQuestion');
   st.dispatch('timerSet', 60, 'Trivia'); st.dispatch('timerStart'); t += 20000;
   const before = st.getState(), cur = before.trivia.currentId, stage = before.trivia.stage, undoN = st.canUndo();
   const back = st.dispatch('pieStart', 10); assert.ok(/\d/.test(back));
@@ -1861,4 +1860,51 @@ test('v1.4.1 Most Stolen Gift lists every tied gift (and a single winner still s
   assert.match(m.name, /^Gift #1/); assert.ok(!/&/.test(m.name)); assert.match(m.detail, /stolen 3×/); assert.ok(!m.tied);
   s.gifts.forEach((g) => { g.stolenCount = 0; }); assert.equal(E.superlatives(s, D).find((x) => x.key === 'stolen'), undefined);
   s.gifts.forEach((g, i) => { g.stolenCount = 2; }); m = E.superlatives(s, D).find((x) => x.key === 'stolen'); assert.match(m.name, /\+ ?\d+ more|&/); assert.equal(m.tied, 3);
+});
+
+test('v1.4.1 timer: hidden and cleared on Welcome / Lobby / Dice / transitions / Recap / the Trivia subject + wager screen; every question appearance resets it to full and auto-plays', () => {
+  let t = 5_000_000; const st = E.createStore({ decks: D, now: () => t });
+  st.dispatch('loadSample');
+  const S = () => st.getState(), rem = () => Math.round(E.timerRemaining(S().timer, t) / 1000);
+  const idle = (why) => { const tm = S().timer; assert.equal(tm.running, false, why + ': not running'); assert.equal(tm.armedFor, null, why + ': nothing armed'); assert.equal(tm.label, 'Ready', why); assert.equal(st.publicView().timerVisible, false, why + ': hidden on the TV'); };
+  // no timer on Welcome / Lobby / Dice / Recap, even if someone presses Start
+  for (const ph of ['welcome', 'lobby', 'lcr', 'recap']) { st.dispatch('setPhase', ph); st.dispatch('timerStart'); idle(ph); }
+  // a transition card never shows or runs it
+  st.dispatch('setPhase', 'lobby'); st.dispatch('scriptNext'); assert.ok(S().tv.overlay === 'transition'); idle('transition card');
+  st.dispatch('scriptNext'); idle('Dice');
+  // Trivia: subject / wager screen = no timer; question appears = full 45s, running
+  st.dispatch('setPhase', 'trivia'); st.dispatch('scriptNext'); // dismisses the transition card if one is up
+  if (!S().trivia.currentId) st.dispatch('scriptNext');
+  assert.equal(E.triviaStage(S()), 'wager'); idle('Q1 subject / wager');
+  st.dispatch('scriptNext'); // question text appears
+  assert.equal(E.triviaStage(S()), 'question');
+  assert.equal(S().timer.running, true, 'auto-plays'); assert.equal(rem(), 45, 'full duration'); assert.equal(st.publicView().timerVisible, true);
+  t += 12000; assert.equal(rem(), 33);
+  // Answer reveal pauses it (still visible)
+  st.dispatch('scriptNext'); assert.equal(S().timer.running, false, 'paused on the reveal'); assert.equal(st.publicView().timerVisible, true);
+  // Q1 → Q2 subject: hidden + stopped; Q2 question: reset to full and playing again
+  st.dispatch('triviaForward'); assert.equal(E.triviaStage(S()), 'wager'); idle('Q2 subject / wager');
+  t += 30000; st.dispatch('triviaShowQuestion'); st.dispatch('armStageTimer');
+  assert.equal(S().timer.running, true); assert.equal(rem(), 45, 'Q2 starts from the full duration, not Q1\'s leftovers');
+  // going back to the subject screen and showing the question again restarts it too
+  t += 20000; st.dispatch('triviaHideQuestion'); idle('hide question'); st.dispatch('triviaShowQuestion'); st.dispatch('armStageTimer');
+  assert.equal(rem(), 45); assert.equal(S().timer.running, true);
+  // Price item appears → full 30s, running; the next item resets it
+  st.dispatch('setPhase', 'price'); st.dispatch('priceNext'); st.dispatch('armStageTimer');
+  assert.equal(S().timer.running, true); assert.equal(rem(), 30); t += 9000; assert.equal(rem(), 21);
+  st.dispatch('priceReveal'); st.dispatch('priceForward'); st.dispatch('armStageTimer'); assert.equal(rem(), 30, 'next Price item starts over'); assert.equal(S().timer.running, true);
+  // Two Truths prompt appears → full 30s, running
+  st.dispatch('setPhase', 'truths'); st.dispatch('truthsStep', 1); st.dispatch('armStageTimer');
+  assert.equal(S().timer.running, true); assert.equal(rem(), 30);
+  // leaving for the Recap clears it again
+  st.dispatch('setPhase', 'recap'); idle('Recap');
+});
+
+test('v1.4.1 timer visibility: Pause for Pie hides it on the TV but keeps the paused clock for Resume', () => {
+  let t = 7_000_000; const st = E.createStore({ decks: D, now: () => t }); st.dispatch('loadSample');
+  st.dispatch('setPhase', 'trivia'); st.dispatch('triviaNext'); st.dispatch('triviaShowQuestion'); st.dispatch('armStageTimer'); t += 10000;
+  assert.equal(st.publicView().timerVisible, true);
+  st.dispatch('pieStart', 10); assert.equal(st.publicView().timerVisible, false, 'no timer on the pie screen');
+  assert.equal(Math.round(st.getState().timer.remaining / 1000), 35, 'the paused clock is kept');
+  st.dispatch('pieEnd'); assert.equal(st.publicView().timerVisible, true); assert.equal(st.getState().timer.running, true);
 });

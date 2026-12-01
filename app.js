@@ -986,7 +986,8 @@
     h += '<div class="garland">' + lightsSVG(24) + '</div>';
     if (v.rehearsal) h += rehearsalBadgeHTML(v, false);
     if (v.settings.snow && !reducedMotion()) h += snowLayer();
-    h += '<header class="tv-head' + (obj ? ' has-obj' : '') + '"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + title + '</h1></div></div>' + obj + (C ? C.corner : '') + timerRing(v.timer, C) + '</header>';
+    var tmOn = v.timerVisible !== false; // v1.4.1: no timer ring on Welcome / Lobby / Dice / Rules / transitions / Recap / Pie / the Trivia subject + wager screen
+    h += '<header class="tv-head' + (obj ? ' has-obj' : '') + (tmOn ? '' : ' no-timer') + '"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + title + '</h1></div></div>' + obj + (C ? C.corner : '') + (tmOn ? timerRing(v.timer, C) : '') + '</header>';
     if (rib === 'top') h += ribbonHTML(v);
     if (C) C.used = true; // v1.2.0 action rail owns the control IDs — skip mid-stage strip
     var body = (TV[v.phase] || TV.welcome)(v, C);
@@ -1042,7 +1043,7 @@
     act('priceSetGuess', tid, str);
   }
   function autoTimerGearHTML(s) {
-    var t = s.settings.timers || E.DEFAULT_TIMERS, keys = [['wager', 'Wager'], ['trivia', 'Trivia answers'], ['price', 'Price guesses'], ['truths', 'Two Truths vote'], ['l3', 'Level 3 turn']];
+    var t = s.settings.timers || E.DEFAULT_TIMERS, keys = [['trivia', 'Trivia answers'], ['price', 'Price guesses'], ['truths', 'Two Truths vote'], ['l3', 'Level 3 turn']];
     var h = '<div class="gear-sec" id="gearTimers"><div class="gear-h">Auto-timers</div><div class="pop-list">';
     h += btn(s.settings.autoTimers !== false ? 'Auto-timers On' : 'Auto-timers Off', 'setAutoTimers', [s.settings.autoTimers === false], s.settings.autoTimers !== false ? 'on' : '', ' id="dkAutoTimers"');
     h += btn(s.settings.autoAdvanceOnZero ? 'Auto-advance on zero: On' : 'At zero: show Time\'s Up + pulse Next', 'setAutoAdvanceOnZero', [!s.settings.autoAdvanceOnZero], s.settings.autoAdvanceOnZero ? 'on' : '', ' id="dkAutoAdv"');
@@ -1198,7 +1199,7 @@
     h += '<div class="remote-row"><button data-ui="launchTV" id="rmOpenTV" class="gold">Open TV display</button></div>';
     h += '<p class="remote-how" id="remoteHow">Laptop to TV: plug in an HDMI cable, choose <b>Extend</b> (or Mirror) in your display settings, drag the TV window onto the TV, then press F11.</p>';
     var st = E.timerState(s.timer, Date.now());
-    h += '<div class="remote-timer">' + st.sec + 's <small>' + esc(st.label || '') + '</small></div>';
+    if (E.timerVisible(s)) h += '<div class="remote-timer">' + st.sec + 's <small>' + esc(st.label || '') + '</small></div>';
     h += '<div class="remote-row"><button data-ui="scriptBack" id="rmBack">← Back</button><button data-act="scriptNext" id="rmNext" class="gold big">' + esc(lab) + '</button></div>';
     h += '<div class="remote-say" id="remoteSay"><b>Say:</b> “' + esc(coach.say) + '”<small>' + esc(coach.undo) + '</small></div>';
     if (s.phase === 'trivia' && E.triviaStage(s) === 'answer' && !E.triviaAllScored(s)) {
@@ -1744,7 +1745,7 @@
       var r = store.dispatch.apply(null, arguments);
       if (name === 'setPhase' && !S().timer.running) {
         if (S().settings.autoTimers !== false) store.dispatch('armStageTimer');
-        else { var pre = (PRESETS[S().phase] || [])[0]; if (pre) store.dispatch('timerSet', pre[0], pre[1]); }
+        else if (E.timerVisible(S())) { var pre = (PRESETS[S().phase] || [])[0]; if (pre) store.dispatch('timerSet', pre[0], pre[1]); }
       } else if (S().settings.autoTimers !== false && !/^timer|setMuted|setSnow|setScenes|setAuto|setPhoto|setMusic|setRibbon|chipPrompt|dismissTransition|clearScoreFlash|armStage|pie/.test(name)) {
         store.dispatch('armStageTimer');
       }
@@ -1996,13 +1997,14 @@
     if (tvui.popPhase !== s.phase) { if (tvui.pop !== 'gear') tvui.pop = null; tvui.popPhase = s.phase; }
     if (tvui.pop !== 'gear') tvui.confirm = null;
     var nav = PHASE_NAV.filter(function (p) { return p[0] === s.phase; })[0];
-    var C = { used: false };
+    var C = { used: false }, tmOn = E.timerVisible(s);
+    if (!tmOn && tvui.pop === 'timer') tvui.pop = null;
     C.round = '<button class="tvc-pill round-pill" data-ui="tvPop" data-pop="rounds" id="dkRound" aria-expanded="' + (tvui.pop === 'rounds') + '" title="Jump to another round">' + esc(PILL_LABEL[s.phase] || (nav ? nav[1] : s.phase)) + ' ▾</button>';
     C.corner = '<div class="tv-corner tvc" data-ctl><div class="tc-row tc-util">' + (E.isRehearsal(s) ? uiBtn('Exit Rehearsal', 'rehearsalExit', 'rehearsal-exit', ' id="dkRehExit2" title="Leave the practice run — your real game comes back exactly as it was"') : '') + uiBtn('? Rules', 'tvRules', 'subtle', ' id="dkRules" title="Rules Card (R)"') + fsBtn('subtle', 'dkFullscreen') +
       '<button class="gear' + (tvui.pop === 'gear' ? ' on' : '') + '" data-ui="tvPop" data-pop="gear" id="dkGear" title="Settings &amp; more" aria-label="Settings" aria-expanded="' + (tvui.pop === 'gear') + '">⚙</button></div>' +
-      '<div class="tc-row tc-timer" role="group" aria-label="Timer controls">' + (s.timer.running ? btn('❚❚ Pause', 'timerPause', null, '', ' id="dkPause" title="Space"') : btn('▶ Start', 'timerStart', null, 'go', ' id="dkStart" title="Space"')) +
+      (tmOn ? '<div class="tc-row tc-timer" role="group" aria-label="Timer controls">' + (s.timer.running ? btn('❚❚ Pause', 'timerPause', null, '', ' id="dkPause" title="Space"') : btn('▶ Start', 'timerStart', null, 'go', ' id="dkStart" title="Space"')) +
       btn('+15s', 'timerAdd', [15], '', ' id="dkPlus"') + btn('Reset', 'timerReset', null, 'subtle', ' id="dkReset"') +
-      '<button data-ui="tvPop" data-pop="timer" id="dkTimeBtn" class="' + (tvui.pop === 'timer' ? 'on' : 'subtle') + '" title="Type a time or pick a preset" aria-expanded="' + (tvui.pop === 'timer') + '">⏱ Set</button></div></div>';
+      '<button data-ui="tvPop" data-pop="timer" id="dkTimeBtn" class="' + (tvui.pop === 'timer' ? 'on' : 'subtle') + '" title="Type a time or pick a preset" aria-expanded="' + (tvui.pop === 'timer') + '">⏱ Set</button></div>' : '') + '</div>';
     if (s.phase === 'lcr') {
       var L = s.lcr, roller = E.player(s, L.rollerId);
       C.potMinus = '<div class="pot-btns l">' + btn('−1', 'lcrAddPot', [-1], '', ' aria-label="Pot minus 1"') + '</div>';
@@ -2582,7 +2584,7 @@
     if (ui.present) h += presentHTML(s);
     else {
       h += '<nav class="phase-nav" role="tablist">' + PHASE_NAV.map(function (p) { return '<button role="tab" class="' + (s.phase === p[0] ? 'on' : '') + '" data-act="setPhase" data-args=\'' + JSON.stringify([p[0]]) + '\'>' + p[1] + '</button>'; }).join('') + '</nav>';
-      h += '<div class="host-grid"><div class="host-main">' + hostCoachHTML(s) + timerDock(s) + '<section class="panel phase-panel">' + (PANELS[s.phase] || PANELS.welcome)(s) + '</section></div>';
+      h += '<div class="host-grid"><div class="host-main">' + hostCoachHTML(s) + (E.timerVisible(s) ? timerDock(s) : '') + '<section class="panel phase-panel">' + (PANELS[s.phase] || PANELS.welcome)(s) + '</section></div>';
       h += '<aside class="host-side">' + previewHTML(s) + ledgerHTML(s) + logHTML(s) + '</aside></div>';
     }
     if (ui.rulesOpen) h += rulesModal(s);
@@ -3143,7 +3145,7 @@
       if (typing || ev.ctrlKey || ev.metaKey || ev.altKey || IS_TV) return;
       if (ev.key === 'r' || ev.key === 'R') { ev.preventDefault(); UI.rules(); }
       else if (ev.key === 'Escape') { if (timesUpNow()) act('timerDismiss'); else if (ui.rulesOpen) closeRules(); else if (S().tv.overlay) act('setOverlay', null); else if (ui.present) UI.present(); }
-      else if (ev.key === ' ') { ev.preventDefault(); act(S().timer.running ? 'timerPause' : 'timerStart'); }
+      else if (ev.key === ' ') { ev.preventDefault(); if (E.timerVisible(S())) act(S().timer.running ? 'timerPause' : 'timerStart'); }
       else if (ev.key === 'p' || ev.key === 'P') UI.present();
       else if (ev.key === 'c' || ev.key === 'C') { ev.preventDefault(); UI.chipOpen(); }
     });

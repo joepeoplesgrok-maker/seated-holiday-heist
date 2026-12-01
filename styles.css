@@ -1521,3 +1521,6 @@ button:focus-visible, .tvc button:focus-visible { outline: 3px solid var(--gold-
 .tv-dock .fs-handle { margin-left: 8px; }
 .tv-dock.collapsed .fs-handle { background: rgba(16, 44, 31, .9); opacity: .35; font-size: 13px; padding: 6px 12px; color: var(--gold-2); font-weight: 800; }
 .tv-dock.collapsed .fs-handle:hover, .tv-dock.collapsed .fs-handle:focus-visible { opacity: 1; }
+
+/* v1.4.1: no timer ring on Welcome / Lobby / Dice / Rules / transitions / Recap / Pie / the Trivia subject + wager screen */
+.tv-head.has-obj.no-timer { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand corner" "obj obj"; }

@@ -1467,7 +1467,9 @@
     var defs = s.settings.timers || DEFAULT_TIMERS;
     var secs = defs[key] || DEFAULT_TIMERS[key];
     if (!secs) return null;
-    var token = s.phase + ':' + key + ':' + (s.trivia.currentId || s.price.currentId || s.truths.teamId || s.auction.giftId || ((s.phase === 'lastcall' ? s.lastcall.idx : s.swap.idx) || 0));
+    // v1.4.1: the token follows the CURRENT round's item (a stale Trivia id used to hide every new Price item from the re-arm check)
+    var cur = s.phase === 'trivia' ? s.trivia.currentId : s.phase === 'price' ? s.price.currentId : s.phase === 'truths' ? s.truths.teamId + ':' + s.truths.done.length : s.phase === 'auction' ? s.auction.giftId : s.phase === 'lastcall' ? s.lastcall.idx : s.swap.idx;
+    var token = s.phase + ':' + key + ':' + (cur || 0);
     if (s.timer.armedFor === token && (s.timer.running || s.timer.startedOnce)) return token;
     var labels = { wager: 'Wagers', trivia: 'Answers', price: 'Guesses', truths: 'Vote', l3: s.phase === 'auction' ? 'Bidding' : 'Turn' };
     timerSet(s, secs, labels[key] || 'Timer', now);
@@ -1480,9 +1482,9 @@
     if (s.phase === 'trivia') {
       if (!s.trivia.currentId) return null;
       var st = triviaStage(s);
-      if (st === 'wager') return 'wager';
-      if (st === 'question') return 'trivia';
-      return null;
+      /* v1.4.1: the subject / wager screen has no timer — it starts when the question text appears */
+      if (st === 'wager') return null;
+      return st === 'question' ? 'trivia' : null;
     }
     if (s.phase === 'price' && s.price.currentId && !s.price.revealed) return 'price';
     if (s.phase === 'truths' && s.truths.teamId && !s.truths.revealed) return 'truths';
@@ -1492,6 +1494,28 @@
     }
     if ((s.phase === 'swap' && swapActive(s)) || (s.phase === 'lastcall' && lastCallActive(s) && !s.lastcall.pending)) return 'l3';
     return null;
+  }
+  /* v1.4.1: the countdown exists only while a question (Trivia / Price / Two Truths prompt) or a Level 3 turn is on screen.
+   * It never shows on Welcome, Lobby, Dice, Rules, transition cards, the Trivia subject / wager screen, Pause for Pie or the Recap. */
+  function timerVisible(s) {
+    if (!s || transitionOpen(s) || (s.pie && s.pie.on)) return false;
+    switch (s.phase) {
+      case 'trivia': return !!s.trivia.currentId && triviaStage(s) !== 'wager';
+      case 'price': return !!s.price.currentId;
+      case 'truths': return !!s.truths.teamId;
+      case 'auction': { if (!s.auction.giftId) return false; var g = gift(s, s.auction.giftId); return !!(g && g.status === 'wrapped'); }
+      case 'swap': return !!swapActive(s);
+      case 'lastcall': return !!lastCallActive(s);
+      default: return false;
+    }
+  }
+  // Wherever the timer is not shown it is also stopped and cleared (a paused Pie keeps its own clock so Resume restores it).
+  function timerSyncVisibility(s, now) {
+    if (!s || !s.timer || (s.pie && s.pie.on) || timerVisible(s)) return false;
+    var t = s.timer;
+    if (!t.running && !t.startedOnce && !t.armedFor && !t.dismissed && t.remaining === t.duration * 1000 && t.label === 'Ready') return false;
+    s.timer = { duration: t.duration || 45, remaining: (t.duration || 45) * 1000, running: false, endsAt: null, label: 'Ready', startedOnce: false, dismissed: false, armedFor: null };
+    return true;
   }
   function armStageTimer(s, now) {
     var k = stageTimerKey(s);
@@ -1623,7 +1647,7 @@
   }
 
   function triviaScriptNext(s, decks, now) {
-    if (!s.trivia.currentId) { triviaNext(s, decks); armAutoTimer(s, 'wager', now); return { kind: 'deal' }; }
+    if (!s.trivia.currentId) { triviaNext(s, decks); return { kind: 'deal' }; }
     var st = triviaStage(s);
     if (st === 'wager') { triviaShowQuestion(s); armAutoTimer(s, 'trivia', now); return { kind: 'question' }; }
     if (st === 'question') { triviaReveal(s); return { kind: 'reveal' }; }
@@ -1638,7 +1662,7 @@
       if (s.trivia.bonusPot > 0) { openBonusPrompt(s); return { kind: 'bonus-prompt' }; }
       return startTransition(s, 'price', now);
     }
-    triviaForward(s, decks); armAutoTimer(s, 'wager', now);
+    triviaForward(s, decks);
     return { kind: 'deal' };
   }
   function priceScriptNext(s, decks, now) {
@@ -1849,7 +1873,7 @@
   /* ---------------- Public (TV) projection: NO answers, prices, or lie before reveal ---------------- */
   function publicView(s, decks) {
     var v = {
-      phase: s.phase, timer: clone(s.timer), tv: clone(s.tv), title: GAME_TITLE, shortTitle: GAME_SHORT,
+      phase: s.phase, timer: clone(s.timer), timerVisible: timerVisible(s), tv: clone(s.tv), title: GAME_TITLE, shortTitle: GAME_SHORT,
       settings: { diceRolls: lcrRolls(s), bidStep: s.settings.bidStep || 1, lastLook: !!s.settings.lastLook, enforceMinRaise: !!s.settings.enforceMinRaise, largeType: !!s.settings.largeType, highContrast: !!s.settings.highContrast, stings: s.settings.stings !== false, diceTick: !!s.settings.diceTick, timesUpChime: s.settings.timesUpChime !== false, muted: s.settings.muted, snow: s.settings.snow, scenes: s.settings.scenes !== false, payoutMode: s.settings.payoutMode, showLedgerOnTv: s.settings.showLedgerOnTv, triviaTotal: roundLimit(s, 'trivia'), priceTotal: roundLimit(s, 'price'), autoTimers: s.settings.autoTimers !== false, autoAdvanceOnZero: !!s.settings.autoAdvanceOnZero, timers: clone(s.settings.timers || DEFAULT_TIMERS), ribbon: s.settings.ribbon || 'top', photos: clone(s.settings.photos || defaultSettings().photos), music: clone(s.settings.music || defaultSettings().music) },
       flash: s.flash ? clone(s.flash) : null, bank: s.bank,
       players: s.players.map(function (p) { var g = giftOf(s, p.id); return { id: p.id, name: p.name, chips: p.chips, teamId: p.teamId, gen: p.gen, giftNum: g ? g.num : null, sitOut: p.sitOut ? p.sitOut.kind : null }; }),
@@ -1996,6 +2020,7 @@
       var args = Array.prototype.slice.call(arguments, 1);
       var draft = clone(state);
       var ret = fn.apply(null, [draft].concat(args));
+      timerSyncVisibility(draft, now());
       if (!TRANSIENT[name]) { history.push(JSON.stringify(state)); if (history.length > maxUndo) history.shift(); }
       state = draft;
       emit({ action: name, ret: ret });
@@ -2006,6 +2031,7 @@
       var timer = state.timer, settings = state.settings;
       state = JSON.parse(history.pop());
       state.timer = timer; state.settings.muted = settings.muted; state.settings.snow = settings.snow;
+      timerSyncVisibility(state, now());
       emit({ action: 'undo' }); return true;
     }
     function reset() { if (isRehearsal(state)) throw HeistError('Exit Rehearsal first — your real game is waiting safely'); history.push(JSON.stringify(state)); state = createInitialState(); emit({ action: 'reset' }); }
@@ -2080,12 +2106,12 @@
       addCustomPrice: addCustomPrice,
       setTriviaMix: function (s, m) { return setTriviaMix(s, d(), m); }, setPriceLane: setPriceLane, setSkipLastYear: function (s, on) { return setSkipLastYear(s, d(), on); },
       setPrior: function (s, data) { return setPrior(s, d(), data); }, forgetPrior: function (s) { return forgetPrior(s, d()); },
-      scriptNext: function (s) { return scriptNext(s, d()); }, startTransition: startTransition, dismissTransition: dismissTransition,
+      scriptNext: function (s) { return scriptNext(s, d(), now()); }, startTransition: startTransition, dismissTransition: dismissTransition,
       triviaMark: triviaMark, triviaApplyMarks: triviaApplyMarks, awardBonusToLeaders: awardBonusToLeaders, skipBonusPrompt: skipBonusPrompt,
       setDiceRolls: setDiceRolls, setBidStep: setBidStep, setLargeType: setLargeType, setTimesUpChime: setTimesUpChime, setLastLook: setLastLook, setEnforceMinRaise: setEnforceMinRaise, setHighContrast: setHighContrast, setHostBig: setHostBig, setStings: setStings, setDiceTick: setDiceTick, setSpareBackup: setSpareBackup,
       setAutoTimers: setAutoTimers, setAutoAdvanceOnZero: setAutoAdvanceOnZero, setTimerDefault: setTimerDefault, setRibbon: setRibbon,
       setPhotoSettings: setPhotoSettings, setPhotoUrlList: setPhotoUrlList, setMusicSettings: setMusicSettings,
-      armStageTimer: armStageTimer, armAutoTimer: armAutoTimer, clearScoreFlash: clearScoreFlash,
+      armStageTimer: function (s) { return armStageTimer(s, now()); }, armAutoTimer: function (s, key) { return armAutoTimer(s, key, now()); }, clearScoreFlash: clearScoreFlash,
       setWager: setWager, setPayoutMode: setPayoutMode, resolveTeam: resolveTeam,
       triviaSelect: function (s, id) { return triviaSelect(s, d(), id); }, triviaNext: function (s, era) { roundGuard(s, 'trivia'); return triviaNext(s, d(), era); },
       setTriviaTotal: function (s, v) { return setRoundTotal(s, 'trivia', v); }, setPriceTotal: function (s, v) { return setRoundTotal(s, 'price', v); },
@@ -2136,7 +2162,7 @@
     scriptNext: scriptNext, scriptLabel: scriptLabel, startTransition: startTransition, dismissTransition: dismissTransition, transitionOpen: transitionOpen,
     triviaMark: triviaMark, triviaAllMarked: triviaAllMarked, triviaApplyMarks: triviaApplyMarks, triviaAllScored: triviaAllScored,
     leadingTeams: leadingTeams, awardBonusToLeaders: awardBonusToLeaders, flashScore: flashScore, clearScoreFlash: clearScoreFlash,
-    armAutoTimer: armAutoTimer, armStageTimer: armStageTimer, stageTimerKey: stageTimerKey, swapShouldSkip: swapShouldSkip, lastCallShouldSkip: lastCallShouldSkip, autoSkipTurns: autoSkipTurns,
+    timerVisible: timerVisible, timerSyncVisibility: timerSyncVisibility, armAutoTimer: armAutoTimer, armStageTimer: armStageTimer, stageTimerKey: stageTimerKey, swapShouldSkip: swapShouldSkip, lastCallShouldSkip: lastCallShouldSkip, autoSkipTurns: autoSkipTurns,
     teamBalance: teamBalance, runOfShow: runOfShow, musicPlayable: musicPlayable,
     setAutoTimers: setAutoTimers, setAutoAdvanceOnZero: setAutoAdvanceOnZero, setTimerDefault: setTimerDefault, setRibbon: setRibbon, setPhotoSettings: setPhotoSettings, setPhotoUrlList: setPhotoUrlList, setMusicSettings: setMusicSettings,
     superlatives: superlatives, timerSet: timerSet, timerStart: timerStart, timerPause: timerPause, timerReset: timerReset, timerAdd: timerAdd, timerTick: timerTick, timerDismiss: timerDismiss, lcrNextInfo: lcrNextIndex, lcrProgress: lcrProgress, saveChipTotals: saveChipTotals, lcrPotToBonus: lcrPotToBonus, triviaAwardBonus: triviaAwardBonus, resetRound: resetRound, resetGame: resetGame, chipPrompt: chipPrompt, shuffleTrivia: shuffleTrivia, shufflePrice: shufflePrice, fisherYates: fisherYates, lcrRollStep: lcrRollStep, lcrRollBack: lcrRollBack, lcrPassDice: lcrPassDice, LCR_ROLLS: LCR_ROLLS, timerRemaining: timerRemaining, timerState: timerState,
