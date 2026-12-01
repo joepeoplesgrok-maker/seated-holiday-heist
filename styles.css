@@ -1432,6 +1432,6 @@ body.host-big.host-mode button, body.host-big.host-mode input, body.host-big.hos
 .sheet-back .sheet-modal { position: relative; left: auto; top: auto; transform: none; width: min(780px, 94vw); max-height: 92vh; margin: 0; }
 .sheet-back .sheet-modal .ov-x { top: 10px; right: 10px; }
 .sheet-back .sheet-modal.poster-sheet { width: min(980px, 96vw); }
-.tv-stage.pie-on .music-hint { top: auto; bottom: 22%; z-index: 40; }
+.tv-stage.pie-on .music-hint { top: 6%; left: auto; right: 2%; transform: none; z-index: 40; }
 .tv-stage.pie-on .tv-ribbon, .tv-stage.pie-on .chip-ribbon, .tv-stage.pie-on [class*="ribbon"] { opacity: 0; }
 .pie-ov { background: radial-gradient(ellipse at center, rgba(10,25,15,.72), rgba(8,8,8,.9)); }
