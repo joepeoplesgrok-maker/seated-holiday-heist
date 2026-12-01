@@ -52,6 +52,8 @@
       swap: { order: [], idx: 0, done: false, lastAction: null, orderMode: 'low', noStealBack: {} },
       lastcall: { queue: [], idx: 0, done: false, pending: null, lookFrom: -1, near: [] },
       rehearsal: null,
+      pie: { on: false, backAt: '', backAtMs: null, since: null, wasRunning: false },
+      joinedChips: 0,
       prior: { trivia: [], price: [], year: null },
       stats: { spent: {}, steals: {}, shields: {}, timesStolenFrom: {} },
       flash: null,
@@ -97,12 +99,48 @@
   function normGen(g) { g = String(g || '').toLowerCase(); if (/kid|teen/.test(g)) return 'Kid'; if (/grand|senior/.test(g)) return 'Grand'; if (g) return 'Adult'; return ''; }
   function renamePlayer(s, id, name) { name = String(name || '').trim(); if (!name) throw HeistError('Name cannot be empty'); mustPlayer(s, id).name = name.slice(0, 28); }
   function setPlayerGen(s, id, gen) { mustPlayer(s, id).gen = normGen(gen); }
-  function removePlayer(s, id) {
+  function removePlayer(s, id, opts) {
+    opts = opts || {};
     var i = seatIndex(s, id); if (i < 0) throw HeistError('Unknown player');
+    var p = s.players[i], held = giftOf(s, id), started = (s.phase !== 'welcome' && s.phase !== 'lobby') || !!held;
+    if (started && held && !opts.confirmed) {
+      var e = HeistError(p.name + ' is holding Gift #' + held.num + (held.frozen ? ' (Frozen)' : '') + '. Removing them sends the gift back under the tree and moves their ' + p.chips + ' chips to the bank. Confirm to continue.');
+      e.needsConfirm = true; throw e;
+    }
     s.players.splice(i, 1);
-    s.gifts.forEach(function (g) { if (g.ownerId === id) { g.ownerId = null; if (g.status === 'owned') g.status = 'wrapped'; } });
+    s.gifts.forEach(function (g) { if (g.ownerId === id) { g.ownerId = null; if (g.status === 'owned') g.status = 'wrapped'; g.frozen = false; g.chain = []; } });
     s.teams.forEach(function (t) { t.memberIds = t.memberIds.filter(function (m) { return m !== id; }); });
-    if (s.lcr.rollerId === id) s.lcr.rollerId = null;
+    if (started) { // mid-game: their chips go to the bank (never vanish) and every running turn order forgets them
+      s.bank += p.chips; if (s.lcr) s.lcr.startTotal = Math.max(0, (s.lcr.startTotal || 0) - p.chips);
+      log(s, p.name + ' leaves the game' + (held ? ' — Gift #' + held.num + ' goes back under the tree' : '') + (p.chips ? ' · ' + p.chips + ' chips to the bank' : ''), 'info');
+    }
+    if (s.lcr) {
+      delete s.lcr.inPlay[id]; s.lcr.rolled = s.lcr.rolled.filter(function (x) { return x !== id; });
+      if (s.lcr.rollerId === id) {
+        var nxt = null, n = s.players.length;
+        for (var k = 0; k < n; k++) { var c = s.players[(i + k) % n]; if ((s.lcr.inPlay[c.id] || 0) > 0) { nxt = c.id; break; } }
+        s.lcr.rollerId = nxt; s.lcr.rollInTurn = 1;
+        if (!nxt && s.phase === 'lcr' && !s.lcr.done && started) lcrFinish(s);
+      }
+    }
+    var sw = s.swap; if (sw && sw.order.length) {
+      var before = sw.order.slice(0, sw.idx).filter(function (x) { return x === id; }).length;
+      sw.order = sw.order.filter(function (x) { return x !== id; }); sw.idx = Math.max(0, sw.idx - before);
+      if (sw.lastAction && (sw.lastAction.pid === id || sw.lastAction.target === id)) sw.lastAction = null;
+    }
+    Object.keys(sw.noStealBack || {}).forEach(function (k) { var g = gift(s, sw.noStealBack[k]); if (k === id || !g || g.ownerId == null) delete sw.noStealBack[k]; });
+    var lc = s.lastcall; if (lc && lc.queue.length) {
+      var lb = lc.queue.slice(0, lc.idx).filter(function (x) { return x === id; }).length;
+      var lookCut = lc.lookFrom >= 0 ? lc.queue.slice(0, lc.lookFrom).filter(function (x) { return x === id; }).length : 0;
+      lc.queue = lc.queue.filter(function (x) { return x !== id; }); lc.idx = Math.max(0, lc.idx - lb);
+      if (lc.lookFrom >= 0) lc.lookFrom = Math.max(0, lc.lookFrom - lookCut);
+      if (lc.pending && (lc.pending.thief === id || lc.pending.victim === id)) lc.pending = null;
+      if (lc.idx >= lc.queue.length) lc.done = true;
+    }
+    if (lc && Array.isArray(lc.near)) lc.near = lc.near.filter(function (x) { return x.id !== id; });
+    if (s.auction) { if (s.auction.leaderId === id) s.auction.leaderId = null; if (s.auction.lastSold && s.auction.lastSold.pid === id) s.auction.lastSold = null; }
+    if (s.truths && s.truths.playerId === id) s.truths.playerId = null;
+    if (started && s.phase === 'swap' && s.swap.order.length && s.swap.idx >= s.swap.order.length && !s.swap.done) { s.swap.done = true; lastCallStart(s); s.phase = 'lastcall'; s.tv.overlay = null; }
   }
   function movePlayer(s, id, dir) {
     var i = seatIndex(s, id), j = i + (dir < 0 ? -1 : 1);
@@ -203,10 +241,104 @@
     if (s.auction.giftId === id) s.auction.giftId = null;
   }
 
+  /* v1.4.0 Pause for Pie: a TV intermission. It pauses the timer, dims the card, plays music + the photo slideshow and shows a big
+   * "back at" time. It never changes the phase, the round or any score, and the TV view carries nothing that was hidden before.
+   * Resume puts the timer back exactly where it stopped. */
+  function fmtClock(ms) { try { return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
+  function pieStart(s, now, minutes) {
+    if (s.pie && s.pie.on) throw HeistError('Pause for Pie is already on');
+    now = now == null ? Date.now() : now;
+    var mins = minutes == null ? 15 : Math.max(1, Math.min(180, int(minutes)));
+    var was = !!s.timer.running; timerPause(s, now);
+    s.pie = { on: true, backAt: fmtClock(now + mins * 60000), backAtMs: now + mins * 60000, since: now, wasRunning: was };
+    log(s, 'Pause for Pie — back at ' + s.pie.backAt, 'info');
+    return s.pie.backAt;
+  }
+  function pieSetBack(s, text) {
+    if (!s.pie.on) throw HeistError('Start Pause for Pie first');
+    text = String(text == null ? '' : text).trim().slice(0, 14);
+    if (!text) throw HeistError('Type a time like 8:45 PM');
+    s.pie.backAt = text; s.pie.backAtMs = null; return text;
+  }
+  function pieNudge(s, mins, now) {
+    if (!s.pie.on) throw HeistError('Start Pause for Pie first');
+    var base = s.pie.backAtMs || (now == null ? Date.now() : now);
+    s.pie.backAtMs = base + int(mins) * 60000; s.pie.backAt = fmtClock(s.pie.backAtMs); return s.pie.backAt;
+  }
+  function pieEnd(s, now) {
+    if (!s.pie.on) throw HeistError('Not on a pie break');
+    var was = s.pie.wasRunning; s.pie = { on: false, backAt: '', backAtMs: null, since: null, wasRunning: false };
+    if (was && s.timer.remaining > 0) timerStart(s, now == null ? Date.now() : now);
+    log(s, 'Back from pie — the game picks up exactly where it stopped', 'info');
+  }
+
+  /* v1.4.0 gift steal-chain: who has held each gift, e.g. Mike → Ana → Chris */
+  function chainMove(g, from, to) {
+    if (!g.chain || !g.chain.length) g.chain = from ? [{ id: from.id, name: from.name }] : [];
+    g.chain.push({ id: to.id, name: to.name }); if (g.chain.length > 12) g.chain.splice(1, g.chain.length - 12);
+  }
+  function chainNames(g) { return (g.chain || []).map(function (c) { return c.name; }); }
+
+  /* v1.4.0 late arrivals, mid-game sit-outs and safe removal */
+  function removeInfo(s, id) {
+    var p = mustPlayer(s, id), g = giftOf(s, id);
+    return { id: id, name: p.name, chips: p.chips, giftNum: g ? g.num : null, giftContents: g ? g.contents : '', frozen: !!(g && g.frozen), started: (s.phase !== 'welcome' && s.phase !== 'lobby') || !!g };
+  }
+  function joinMidGame(s, opts) {
+    opts = opts || {};
+    if (s.phase === 'welcome' || s.phase === 'lobby') throw HeistError('The game has not started — use Add players in the lobby');
+    var name = String(opts.name || '').trim(); if (!name) throw HeistError('Late arrival needs a name');
+    var chips = opts.chips == null || opts.chips === '' ? START_CHIPS : int(opts.chips);
+    if (chips < 0 || chips > 60) throw HeistError('Starting chips: 0–60');
+    var mode = opts.mode === 'watch' ? 'watch' : 'sit';
+    if (mode === 'sit' && s.phase === 'lcr' && s.lcr.done) throw HeistError('Holiday Dice is finished — choose "Watch until next level"');
+    if (opts.teamId && !team(s, opts.teamId)) throw HeistError('Unknown team');
+    var og = null; if (opts.giftId) { og = gift(s, opts.giftId); if (!og || og.status !== 'wrapped') throw HeistError('That gift is not available'); }
+    var p = addPlayer(s, name, { chips: chips, gen: opts.gen });
+    if (opts.teamId) assignTeam(s, p.id, opts.teamId);
+    s.joinedChips = (s.joinedChips || 0) + chips;
+    var front = 0;
+    if (s.phase === 'lcr') {
+      front = mode === 'sit' ? Math.max(0, Math.min(chips, LCR_IN_FRONT, opts.front == null || opts.front === '' ? LCR_IN_FRONT : int(opts.front))) : 0;
+      s.lcr.inPlay[p.id] = front; s.lcr.startTotal += chips;
+      if (mode === 'sit' && front === 0) mode = 'watch';
+    }
+    if (mode === 'watch') p.sitOut = { kind: 'level', phase: s.phase };
+    log(s, p.name + ' joins mid-game with ' + chips + ' chip' + (chips === 1 ? '' : 's') + (s.phase === 'lcr' && mode === 'sit' ? ' (' + front + ' in front for dice)' : mode === 'watch' ? ' — watching until the next level' : ''), 'info');
+    if (og) claimLeftover(s, p.id, og.id, { override: true });
+    return p;
+  }
+  function seatNow(s, pid) { var p = mustPlayer(s, pid); if (!p.sitOut) return false; delete p.sitOut; log(s, p.name + ' is back in the game', 'info'); return true; }
+  function sitOutTurn(s) {
+    var ph = s.phase, id, p;
+    s.stats.sitOuts = s.stats.sitOuts || {};
+    if (ph === 'lcr') {
+      if (s.lcr.done) throw HeistError('Holiday Dice is finished');
+      id = s.lcr.rollerId; if (!id) throw HeistError('No one is rolling yet');
+      p = mustPlayer(s, id);
+      bump(s.stats.sitOuts, id, 1);
+      log(s, p.name + ' sits out this turn — keeps ' + (s.lcr.inPlay[id] || 0) + ' chips in front and their seat', 'pass');
+      lcrPassDice(s); return id;
+    }
+    var msg;
+    if (ph === 'swap') {
+      id = swapActive(s); if (!id) throw HeistError('The circle is finished');
+      p = mustPlayer(s, id); swapAction(s, 'pass'); msg = p.name + ' sits out this turn — keeps their gift and seat';
+    } else if (ph === 'lastcall') {
+      id = lastCallActive(s); if (!id) throw HeistError('Last Call is finished');
+      if (s.lastcall.pending) throw HeistError('Finish the Counter-Shield choice first');
+      p = mustPlayer(s, id); lastCallAction(s, 'pass'); msg = p.name + ' sits out this turn — keeps their gift and seat';
+    } else throw HeistError('Sit out is for Holiday Dice and the steal rounds');
+    bump(s.stats.sitOuts, id, 1);
+    if (s.log.length) s.log[0].msg = msg; if (s.flash) s.flash.text = msg;
+    return id;
+  }
+
   /* ---------------- Phases ---------------- */
   function setPhase(s, phase) {
     if (PHASES.indexOf(phase) < 0) throw HeistError('Unknown phase ' + phase);
     var prev = s.phase; s.phase = phase;
+    if (prev !== phase) s.players.forEach(function (q) { if (q.sitOut && q.sitOut.kind === 'level') delete q.sitOut; }); // late arrivals who were watching sit in at the next level
     if (prev !== phase) s.roundSnap = snapRound(s, phase);
     if (phase === 'lcr' && prev !== 'lcr' && !Object.keys(s.lcr.inPlay).length) lcrStartRound(s);
     if (phase === 'swap' && !s.swap.order.length) swapStart(s);
@@ -246,7 +378,7 @@
     Object.keys(base).forEach(function (k) { s[k] = base[k]; });
     s.players = keep.players.map(function (p) { p.chips = START_CHIPS; return p; });
     s.teams = keep.teams; s.seq = keep.seq; s.settings = keep.settings; s.trivia.custom = keep.custom; s.price.custom = keep.priceCustom || []; s.prior = keep.prior || s.prior;
-    s.gifts = keep.gifts.map(function (g) { g.ownerId = null; g.status = 'wrapped'; g.frozen = false; g.soldFor = null; g.leftover = false; g.stolenCount = 0; g.contents = ''; return g; });
+    s.gifts = keep.gifts.map(function (g) { g.ownerId = null; g.status = 'wrapped'; g.frozen = false; g.soldFor = null; g.leftover = false; g.stolenCount = 0; g.contents = ''; g.chain = []; return g; });
     s.phase = 'lobby';
     log(s, 'New game — everyone is back to ' + START_CHIPS + ' chips', 'info');
   }
@@ -846,7 +978,7 @@
     if (bid > p.chips && !opts.override) throw HeistError(p.name + ' only has ' + p.chips + ' chips');
     var paid = Math.min(bid, p.chips);
     p.chips -= paid; s.bank += paid; bump(s.stats.spent, pid, paid);
-    g.ownerId = pid; g.status = 'owned'; g.soldFor = paid; g.contents = String(opts.contents || g.contents || '').slice(0, 60);
+    g.ownerId = pid; g.status = 'owned'; g.soldFor = paid; g.contents = String(opts.contents || g.contents || '').slice(0, 60); g.chain = [{ id: p.id, name: p.name }];
     s.auction.lastSold = { giftId: g.id, pid: pid, bid: paid };
     s.auction.bid = 0; s.auction.leaderId = null; s.auction.giftId = null;
     log(s, 'SOLD! Gift #' + g.num + ' to ' + p.name + ' for ' + paid + ' chip' + (paid === 1 ? '' : 's'), 'sold');
@@ -873,7 +1005,7 @@
     if (p.chips > 0 && !opts.override) throw HeistError('Leftover gifts are for players with 0 chips');
     var g = gid ? gift(s, gid) : s.gifts.filter(function (x) { return x.status === 'wrapped'; }).slice(-1)[0];
     if (!g || g.status !== 'wrapped') throw HeistError('No leftover gifts available');
-    g.ownerId = pid; g.status = 'owned'; g.soldFor = 0; g.leftover = true;
+    g.ownerId = pid; g.status = 'owned'; g.soldFor = 0; g.leftover = true; g.chain = [{ id: p.id, name: p.name }];
     if (opts.contents) g.contents = String(opts.contents).slice(0, 60);
     if (s.auction.giftId === g.id) { s.auction.giftId = null; s.auction.bid = 0; s.auction.leaderId = null; }
     log(s, p.name + ' gets leftover Gift #' + g.num + ' for free', 'sold');
@@ -930,7 +1062,7 @@
     var paid = Math.min(STEAL_COST, a.chips), shortfall = STEAL_COST - paid;
     a.chips -= paid; v.chips += paid;
     var ga = giftOf(s, actorId), gv = giftOf(s, targetId);
-    ga.ownerId = targetId; gv.ownerId = actorId; gv.stolenCount++;
+    ga.ownerId = targetId; gv.ownerId = actorId; gv.stolenCount++; chainMove(gv, v, a); chainMove(ga, a, v);
     s.swap.noStealBack = s.swap.noStealBack || {}; s.swap.noStealBack[targetId] = gv.id; // the victim can't grab it straight back
     bump(s.stats.spent, actorId, paid); bump(s.stats.steals, actorId, 1); bump(s.stats.timesStolenFrom, targetId, 1);
     var msg = a.name + ' STEALS Gift #' + gv.num + ' from ' + v.name + ' (+' + paid + ' chip' + (paid === 1 ? '' : 's') + ' to ' + v.name + ')';
@@ -1071,7 +1203,7 @@
     var sp = maxAll(s.players, function (p) { return s.stats.spent[p.id] || 0; });
     if (sp) out.push({ key: 'spender', title: 'Biggest Spender', name: namesOf(sp.items, function (p) { return p.name; }), detail: sp.value + ' chips spent' });
     var ms = maxBy(s.gifts, function (g) { return g.stolenCount || 0; });
-    if (ms) { var o = player(s, ms.item.ownerId); out.push({ key: 'stolen', title: 'Most Stolen Gift', name: 'Gift #' + ms.item.num + (ms.item.contents ? ' · ' + ms.item.contents : ''), detail: 'stolen ' + ms.value + '× — ends with ' + (o ? o.name : '—') }); }
+    if (ms) { var o = player(s, ms.item.ownerId); out.push({ key: 'stolen', title: 'Most Stolen Gift', name: 'Gift #' + ms.item.num + (ms.item.contents ? ' · ' + ms.item.contents : ''), detail: 'stolen ' + ms.value + '× — ' + (chainNames(ms.item).length > 1 ? chainNames(ms.item).join(' → ') : 'ends with ' + (o ? o.name : '—')), chain: chainNames(ms.item) }); }
     var cb = maxAll(s.players, function (p) { return p.chips; });
     if (cb) out.push({ key: 'baron', title: 'Chip Baron', name: namesOf(cb.items, function (p) { return p.name; }), detail: cb.value + ' chips left' });
     var sm = maxAll(s.players, function (p) { return s.stats.shields[p.id] || 0; });
@@ -1120,6 +1252,7 @@
   }
   function timerStart(s, now) {
     var t = s.timer; if (t.running) return;
+    if (s.pie && s.pie.on) throw HeistError('Pause for Pie is on — press Resume first');
     if (t.remaining <= 0) t.remaining = t.duration * 1000;
     t.running = true; t.endsAt = now + t.remaining; t.startedOnce = true; t.dismissed = false;
   }
@@ -1559,6 +1692,7 @@
     if (!s || !s.settings || s.settings.muted) return false;
     var m = s.settings.music || defaultSettings().music;
     if (m.on === false) return false;
+    if (s.pie && s.pie.on) return true; // Pause for Pie: music plays over the photo slideshow
     if (transitionOpen(s)) return m.playTransition !== false;
     if (s.phase === 'lobby' || s.phase === 'welcome') return m.playLobby !== false;
     if (s.phase === 'recap') return m.playRecap !== false;
@@ -1706,12 +1840,13 @@
       phase: s.phase, timer: clone(s.timer), tv: clone(s.tv), title: GAME_TITLE, shortTitle: GAME_SHORT,
       settings: { diceRolls: lcrRolls(s), bidStep: s.settings.bidStep || 1, lastLook: !!s.settings.lastLook, enforceMinRaise: !!s.settings.enforceMinRaise, largeType: !!s.settings.largeType, timesUpChime: s.settings.timesUpChime !== false, muted: s.settings.muted, snow: s.settings.snow, scenes: s.settings.scenes !== false, payoutMode: s.settings.payoutMode, showLedgerOnTv: s.settings.showLedgerOnTv, triviaTotal: roundLimit(s, 'trivia'), priceTotal: roundLimit(s, 'price'), autoTimers: s.settings.autoTimers !== false, autoAdvanceOnZero: !!s.settings.autoAdvanceOnZero, timers: clone(s.settings.timers || DEFAULT_TIMERS), ribbon: s.settings.ribbon || 'top', photos: clone(s.settings.photos || defaultSettings().photos), music: clone(s.settings.music || defaultSettings().music) },
       flash: s.flash ? clone(s.flash) : null, bank: s.bank,
-      players: s.players.map(function (p) { var g = giftOf(s, p.id); return { id: p.id, name: p.name, chips: p.chips, teamId: p.teamId, gen: p.gen, giftNum: g ? g.num : null }; }),
+      players: s.players.map(function (p) { var g = giftOf(s, p.id); return { id: p.id, name: p.name, chips: p.chips, teamId: p.teamId, gen: p.gen, giftNum: g ? g.num : null, sitOut: p.sitOut ? p.sitOut.kind : null }; }),
       teams: s.teams.map(function (t) { return { id: t.id, name: t.name, color: t.color, memberIds: t.memberIds.slice(), wager: s.l2.wagers[t.id] || 1, chips: teamChips(s, t.id) }; }),
-      gifts: s.gifts.map(function (g) { return { id: g.id, num: g.num, clue: g.clue, bundle: g.bundle, status: g.status, ownerId: g.ownerId, frozen: g.frozen, contents: g.status === 'owned' ? g.contents : '', soldFor: g.soldFor, leftover: g.leftover, stolenCount: g.stolenCount }; }),
+      gifts: s.gifts.map(function (g) { return { id: g.id, num: g.num, clue: g.clue, bundle: g.bundle, status: g.status, ownerId: g.ownerId, frozen: g.frozen, contents: g.status === 'owned' ? g.contents : '', soldFor: g.soldFor, leftover: g.leftover, stolenCount: g.stolenCount, chain: chainNames(g) }; }),
       giftCount: s.gifts.length,
       results: {}
     };
+    v.pie = s.pie && s.pie.on ? { on: true, backAt: s.pie.backAt } : null;
     var key = roundKey(s); v.results = clone(s.l2.results[key] || {});
     if (s.phase === 'lcr') v.lcr = { round: s.lcr.round, rounds: LCR_ROUNDS, pot: s.lcr.pot, rollerId: s.lcr.rollerId, inPlay: clone(s.lcr.inPlay), winners: clone(s.lcr.winners), lastRoll: clone(s.lcr.lastRoll), done: s.lcr.done, dice: s.lcr.rollerId ? lcrDiceFor(s, s.lcr.rollerId) : 0, rollInTurn: s.lcr.rollInTurn || 1, rolls: lcrRolls(s), circleDone: !!s.lcr.circleDone, rolled: clone(s.lcr.rolled || []), chipPrompt: !!s.lcr.chipPrompt, progress: lcrProgress(s), startTotal: s.lcr.startTotal || 0 };
     v.bonusPot = s.trivia.bonusPot || 0;
@@ -1778,6 +1913,8 @@
     if (p.lastcall && typeof p.lastcall.lookFrom !== 'number') p.lastcall.lookFrom = -1;
     if (p.lastcall && !Array.isArray(p.lastcall.near)) p.lastcall.near = [];
     if (p.rehearsal === undefined) p.rehearsal = null;
+    if (!p.pie || typeof p.pie.on !== 'boolean') p.pie = { on: false, backAt: '', backAtMs: null, since: null, wasRunning: false };
+    if (!(p.joinedChips >= 0)) p.joinedChips = 0;
     if (!p.prior || !Array.isArray(p.prior.trivia) || !Array.isArray(p.prior.price)) p.prior = { trivia: [], price: [], year: null };
     if (p.settings.triviaMix !== 'night') p.settings.triviaMix = 'family';
     if (['stocking', 'showcase', 'mixed'].indexOf(p.settings.priceLane) < 0) p.settings.priceLane = 'stocking';
@@ -1815,7 +1952,7 @@
     s.rehearsal = { on: true, startedAt: now, endsAt: now + REHEARSAL_MINUTES * 60000, minutes: REHEARSAL_MINUTES };
     return s;
   }
-  var TRANSIENT = { chipPrompt: 1, timerDismiss: 1, timerSet: 1, timerStart: 1, timerPause: 1, timerReset: 1, timerAdd: 1, timerTick: 1, setMuted: 1, setSnow: 1, setScenes: 1, setAutoTimers: 1, setAutoAdvanceOnZero: 1, setTimerDefault: 1, setRibbon: 1, setPhotoSettings: 1, setMusicSettings: 1, dismissTransition: 1, clearScoreFlash: 1, armStageTimer: 1, armAutoTimer: 1 };
+  var TRANSIENT = { chipPrompt: 1, timerDismiss: 1, timerSet: 1, timerStart: 1, timerPause: 1, timerReset: 1, timerAdd: 1, timerTick: 1, setMuted: 1, setSnow: 1, setScenes: 1, setAutoTimers: 1, setAutoAdvanceOnZero: 1, setTimerDefault: 1, setRibbon: 1, setPhotoSettings: 1, setMusicSettings: 1, dismissTransition: 1, clearScoreFlash: 1, armStageTimer: 1, armAutoTimer: 1, pieStart: 1, pieEnd: 1, pieSetBack: 1, pieNudge: 1 };
   function createStore(opts) {
     opts = opts || {};
     var storage = opts.storage || null, decks = opts.decks || null, now = opts.now || function () { return Date.now(); };
@@ -1926,6 +2063,8 @@
       setPhase: setPhase, showRules: showRules, setOverlay: setOverlay,
       lcrStartRound: lcrStartRound, lcrSetRoller: lcrSetRoller, lcrApplyRoll: lcrApplyRoll, lcrAddPot: lcrAddPot, lcrSetPot: lcrSetPot, lcrAwardPot: lcrAwardPot, lcrSetRound: lcrSetRound, lcrNextRoller: lcrAdvanceRoller, lcrRollStep: lcrRollStep, lcrRollBack: lcrRollBack, lcrSkipPlayer: lcrPassDice, chipPrompt: chipPrompt, saveChipTotals: saveChipTotals, lcrPotToBonus: lcrPotToBonus, triviaAwardBonus: triviaAwardBonus, auctionLock: auctionLock, swapSetOrder: swapSetOrder, truthsSpotted: truthsSpotted, resetRound: resetRound, resetGame: function (s) { resetGame(s); shuffleTrivia(s, d()); shufflePrice(s, d()); s.log.splice(0, 2); },
       shuffleTrivia: function (s) { return shuffleTrivia(s, d()); }, shufflePrice: function (s) { return shufflePrice(s, d()); },
+      pieStart: function (s, mins) { return pieStart(s, now(), mins); }, pieEnd: function (s) { return pieEnd(s, now()); }, pieSetBack: pieSetBack, pieNudge: function (s, m) { return pieNudge(s, m, now()); },
+      joinMidGame: joinMidGame, sitOutTurn: sitOutTurn, seatNow: seatNow,
       addCustomPrice: addCustomPrice,
       setTriviaMix: function (s, m) { return setTriviaMix(s, d(), m); }, setPriceLane: setPriceLane, setSkipLastYear: function (s, on) { return setSkipLastYear(s, d(), on); },
       setPrior: function (s, data) { return setPrior(s, d(), data); }, forgetPrior: function (s) { return forgetPrior(s, d()); },
@@ -1992,6 +2131,7 @@
     lcrRolls: lcrRolls, setDiceRolls: setDiceRolls, setBidStep: setBidStep, setLargeType: setLargeType, setTimesUpChime: setTimesUpChime, setLastLook: setLastLook, setEnforceMinRaise: setEnforceMinRaise,
     objective: objective, lastCallBubble: lastCallBubble, hostCoach: hostCoach, HOST_SCRIPT: HOST_SCRIPT, UNDO_LINE: UNDO_LINE, POT_RULE: POT_RULE, POT_ALT: POT_ALT, burstScore: burstScore,
     publicView: publicView,
+    pieStart: pieStart, pieEnd: pieEnd, pieSetBack: pieSetBack, pieNudge: pieNudge, chainNames: chainNames, removeInfo: removeInfo, joinMidGame: joinMidGame, sitOutTurn: sitOutTurn, seatNow: seatNow,
     addCustomPrice: addCustomPrice, priceDeck: priceDeck, MIX_MODES: MIX_MODES, mixWeight: mixWeight, weightedOrder: weightedOrder, setTriviaMix: setTriviaMix, setPriceLane: setPriceLane, setSkipLastYear: setSkipLastYear,
     setPrior: setPrior, forgetPrior: forgetPrior, usedSummary: usedSummary, priceLaneCounts: priceLaneCounts, priceLaneOf: priceLaneOf, shuffleTrivia: shuffleTrivia, shufflePrice: shufflePrice
   };

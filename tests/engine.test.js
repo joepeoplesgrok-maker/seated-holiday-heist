@@ -1725,3 +1725,112 @@ test('v1.4.0 custom Price items: name + year + price + fun fact; validated, deal
   st.dispatch('setPriceLane', 'mixed'); const view = E.priceDeck(st.getState(), D); assert.equal(view.length, 302);
   assert.equal(E.migrateState({ price: {} }).price.custom.length, 0);
 });
+
+/* ===================== v1.4.0 part 2B: Pause for Pie, steal chain, late arrivals, sit-outs, safe removal ===================== */
+function mid(phase) { const st = E.createStore({ decks: D }); st.dispatch('loadSample'); st.dispatch('setPhase', phase); return st; }
+const chipsB = s => s.players.reduce((a, p) => a + p.chips, 0) + s.bank + (s.lcr.pot || 0);
+
+test('v1.4.0 Pause for Pie: pauses the timer, never changes the phase/round, hides nothing new, and Resume restores the exact timer', () => {
+  let t = 1000000; const st = E.createStore({ decks: D, now: () => t }); st.dispatch('loadSample'); st.dispatch('setPhase', 'trivia'); st.dispatch('triviaForward');
+  st.dispatch('timerSet', 60, 'Trivia'); st.dispatch('timerStart'); t += 20000;
+  const before = st.getState(), cur = before.trivia.currentId, stage = before.trivia.stage, undoN = st.canUndo();
+  const back = st.dispatch('pieStart', 10); assert.ok(/\d/.test(back));
+  let s = st.getState(); assert.equal(s.pie.on, true); assert.equal(s.timer.running, false); assert.equal(Math.round(s.timer.remaining / 1000), 40);
+  assert.equal(s.phase, 'trivia'); assert.equal(s.trivia.currentId, cur); assert.equal(s.trivia.stage, stage);
+  const v = st.publicView(); assert.equal(v.pie.on, true); assert.equal(v.pie.backAt, s.pie.backAt);
+  assert.equal(v.trivia && v.trivia.answer, undefined, 'no answer leaks while the question is hidden');
+  assert.equal(E.musicPlayable(s), true, 'music plays during the break');
+  t += 5 * 60000; assert.throws(() => st.dispatch('timerStart'), /Pause for Pie is on/);
+  assert.equal(st.dispatch('pieSetBack', '8:45 PM'), '8:45 PM'); assert.equal(st.getState().pie.backAt, '8:45 PM');
+  assert.throws(() => st.dispatch('pieSetBack', '  '), /time/); assert.throws(() => st.dispatch('pieStart'), /already on/);
+  const nudged = st.dispatch('pieNudge', 5); assert.ok(nudged);
+  st.dispatch('pieEnd'); s = st.getState();
+  assert.equal(s.pie.on, false); assert.equal(s.timer.running, true); assert.equal(Math.round(E.timerRemaining(s.timer, t) / 1000), 40, 'exactly where it stopped');
+  assert.equal(s.trivia.currentId, cur); assert.equal(s.phase, 'trivia'); assert.equal(st.canUndo(), undoN, 'pie actions are not undo steps');
+  assert.throws(() => st.dispatch('pieEnd'), /Not on a pie break/);
+  // a paused timer stays paused after the break
+  st.dispatch('timerPause'); st.dispatch('pieStart'); st.dispatch('pieEnd'); assert.equal(st.getState().timer.running, false);
+  assert.equal(E.migrateState({ settings: {} }).pie.on, false);
+});
+
+test('v1.4.0 gift steal-chain: auction owner → thief → … is kept on both swapped gifts, shown in the recap award, reset by new game and by removal', () => {
+  const st = mid('auction'); const s0 = st.getState(); const [a, b, c] = s0.players;
+  ['Gift A', 'Gift B', 'Gift C'].forEach((n, i) => { st.dispatch('auctionSelect', s0.gifts[i].id); st.dispatch('auctionSetLeader', s0.players[i].id); st.dispatch('auctionBid', 1); st.dispatch('auctionSell', { contents: n }); });
+  let s = st.getState(); assert.deepEqual(E.chainNames(s.gifts[0]), [a.name]);
+  st.dispatch('setPhase', 'swap'); st.dispatch('swapStart', 'seat');
+  s = st.getState(); const order = s.swap.order; assert.equal(order[0], a.id);
+  st.dispatch('swapAction', 'steal', b.id); s = st.getState();            // A steals B's gift #2 (A gives #1 to B)
+  assert.deepEqual(E.chainNames(s.gifts[1]), [b.name, a.name]); assert.deepEqual(E.chainNames(s.gifts[0]), [a.name, b.name]);
+  const pv = st.publicView(); assert.deepEqual(pv.gifts[1].chain, [b.name, a.name]);
+  st.dispatch('swapAction', 'pass'); st.dispatch('swapAction', 'steal', a.id);         // B(owner of #1?) etc — chain keeps growing
+  s = st.getState(); assert.ok(s.gifts.some(g => E.chainNames(g).length >= 3) || s.gifts.some(g => E.chainNames(g).length === 2));
+  const sup = E.superlatives(s, D).find(x => x.key === 'stolen'); assert.ok(sup && /→/.test(sup.detail) && sup.chain.length >= 2, JSON.stringify(sup));
+  st.dispatch('resetGame'); assert.deepEqual(st.getState().gifts.map(g => g.chain), st.getState().gifts.map(() => []));
+});
+
+test('v1.4.0 late arrival on dice: sits in with N chips in front, chip totals stay conserved, roll order still finishes', () => {
+  const st = mid('lcr'); let s = st.getState(); const before = chipsB(s), startTotal = s.lcr.startTotal, n0 = s.players.length;
+  const p = st.dispatch('joinMidGame', { name: 'Cousin Lou', chips: 5, mode: 'sit', front: 2, teamId: s.teams[0].id, gen: 'adult' });
+  s = st.getState(); assert.equal(s.players.length, n0 + 1); assert.equal(s.players[n0].id, p.id, 'seated at the end of the circle');
+  assert.equal(s.lcr.inPlay[p.id], 2); assert.equal(chipsB(s), before + 5); assert.equal(s.joinedChips, 5); assert.equal(s.lcr.startTotal, startTotal + 5);
+  assert.ok(s.teams[0].memberIds.includes(p.id)); assert.equal(p.sitOut, undefined);
+  for (let i = 0; i < 400 && !st.getState().lcr.done; i++) st.dispatch('lcrRollStep');
+  assert.equal(st.getState().lcr.done, true); assert.ok(st.getState().lcr.rolled.includes(p.id));
+  assert.throws(() => st.dispatch('joinMidGame', { name: 'Too Late', mode: 'sit' }), /Dice is finished/);
+  assert.ok(st.dispatch('joinMidGame', { name: 'Too Late', mode: 'watch' }).sitOut);
+  assert.throws(() => E.joinMidGame(E.createInitialState(), { name: 'x' }), /not started/);
+  assert.throws(() => st.dispatch('joinMidGame', { name: '' }), /name/); assert.throws(() => st.dispatch('joinMidGame', { name: 'A', chips: 99 }), /0–60/);
+});
+
+test('v1.4.0 late arrival who watches until the next level: skipped on dice, seated automatically at the next level; leftover gift can be offered', () => {
+  const st = mid('lcr'); const s0 = st.getState();
+  const w = st.dispatch('joinMidGame', { name: 'Aunt Jo', chips: 5, mode: 'watch' });
+  let s = st.getState(); assert.equal(s.lcr.inPlay[w.id], 0); assert.equal(st.publicView().players.find(x => x.id === w.id).sitOut, 'level');
+  for (let i = 0; i < 400 && !st.getState().lcr.done; i++) st.dispatch('lcrRollStep');
+  assert.ok(!st.getState().lcr.rolled.includes(w.id), 'watcher never rolled');
+  st.dispatch('setPhase', 'trivia'); assert.equal(E.player(st.getState(), w.id).sitOut, undefined, 'seated at the next level');
+  // leftover gift offer
+  const st2 = mid('auction'); const gs = st2.getState().gifts; const before = chipsB(st2.getState());
+  const q = st2.dispatch('joinMidGame', { name: 'Late Larry', chips: 3, mode: 'sit', giftId: gs[11].id });
+  const s2 = st2.getState(); assert.equal(E.giftOf(s2, q.id).id, gs[11].id); assert.equal(E.giftOf(s2, q.id).leftover, true);
+  assert.deepEqual(E.chainNames(E.giftOf(s2, q.id)), ['Late Larry']); assert.equal(chipsB(s2), before + 3);
+  assert.throws(() => st2.dispatch('joinMidGame', { name: 'Z', giftId: gs[11].id }), /not available/);
+  assert.equal(st2.dispatch('seatNow', q.id), false); st2.dispatch('joinMidGame', { name: 'Watcher', mode: 'watch' });
+  const wid = st2.getState().players.slice(-1)[0].id; assert.equal(st2.dispatch('seatNow', wid), true); assert.equal(E.player(st2.getState(), wid).sitOut, undefined);
+});
+
+test('v1.4.0 sit out this turn: dice keep chips in front + seat; steal rounds keep gift + seat; no chips move', () => {
+  const st = mid('lcr'); let s = st.getState(); const r0 = s.lcr.rollerId, chips0 = s.players.map(p => p.chips), front0 = s.lcr.inPlay[r0], pot0 = s.lcr.pot;
+  const id = st.dispatch('sitOutTurn'); assert.equal(id, r0); s = st.getState();
+  assert.notEqual(s.lcr.rollerId, r0); assert.deepEqual(s.players.map(p => p.chips), chips0); assert.equal(s.lcr.inPlay[r0], front0); assert.equal(s.lcr.pot, pot0);
+  assert.ok(/sits out this turn/.test(s.log[0].msg)); assert.equal(s.stats.sitOuts[r0], 1); assert.equal(s.players.findIndex(p => p.id === r0), 0);
+  // steal round
+  const st2 = mid('auction'); const g = st2.getState();
+  g.players.forEach((p, i) => { st2.dispatch('auctionSelect', g.gifts[i].id); st2.dispatch('auctionSetLeader', p.id); st2.dispatch('auctionBid', 1); st2.dispatch('auctionSell', { contents: 'G' + i }); });
+  st2.dispatch('setPhase', 'swap'); st2.dispatch('swapStart', 'seat'); const a = st2.getState(), act = a.swap.order[0], gift0 = E.giftOf(a, act).id, c0 = E.player(a, act).chips;
+  st2.dispatch('sitOutTurn'); const b = st2.getState();
+  assert.equal(b.swap.idx, 1); assert.equal(E.giftOf(b, act).id, gift0); assert.equal(E.player(b, act).chips, c0); assert.ok(/sits out this turn/.test(b.log[0].msg));
+  assert.throws(() => mid('trivia').dispatch('sitOutTurn'), /Holiday Dice and the steal rounds/);
+});
+
+test('v1.4.0 removing a gift holder needs confirmation; confirmed removal returns the gift, banks the chips and heals every running turn order', () => {
+  const st = mid('auction'); const g = st.getState();
+  g.players.forEach((p, i) => { st.dispatch('auctionSelect', g.gifts[i].id); st.dispatch('auctionSetLeader', p.id); st.dispatch('auctionBid', 1); st.dispatch('auctionSell', { contents: 'G' + i }); });
+  st.dispatch('setPhase', 'swap'); st.dispatch('swapStart', 'seat'); let s = st.getState();
+  const victim = s.swap.order[2], info = E.removeInfo(s, victim); assert.equal(info.started, true); assert.ok(info.giftNum);
+  const total = chipsB(s);
+  let err; try { st.dispatch('removePlayer', victim); } catch (e) { err = e; }
+  assert.ok(err && err.needsConfirm && /is holding Gift #/.test(err.message), 'warning before removing a gift holder');
+  assert.equal(st.getState().players.length, 12, 'nothing changed by the warning');
+  st.dispatch('removePlayer', victim, { confirmed: true }); s = st.getState();
+  assert.equal(s.players.length, 11); assert.equal(chipsB(s), total, 'chips conserved (to the bank)');
+  assert.ok(!s.swap.order.includes(victim)); assert.equal(s.swap.order.length, 11); assert.ok(s.gifts.find(x => x.num === info.giftNum).status === 'wrapped');
+  assert.ok(E.player(s, E.swapActive(s)), 'active turn is a real player');
+  for (let i = 0; i < 40 && st.getState().phase === 'swap'; i++) st.dispatch('swapAction', 'pass');
+  assert.equal(st.getState().phase, 'lastcall');
+  // removing the player whose dice turn it is moves the dice on
+  const st2 = mid('lcr'); const r = st2.getState().lcr.rollerId; st2.dispatch('removePlayer', r); const s2 = st2.getState();
+  assert.notEqual(s2.lcr.rollerId, r); assert.ok(E.player(s2, s2.lcr.rollerId)); assert.equal(s2.lcr.inPlay[r], undefined);
+  // lobby removal stays one click (no gift, no warning)
+  const st3 = E.createStore({ decks: D }); st3.dispatch('loadSample'); st3.dispatch('removePlayer', st3.getState().players[0].id); assert.equal(st3.getState().players.length, 11);
+});

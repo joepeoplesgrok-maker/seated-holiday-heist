@@ -517,6 +517,7 @@
   function slideshowOn(v) {
     var ph = (v.settings && v.settings.photos) || {};
     if (ph.show === false) return false;
+    if (v.pie && v.pie.on) return true;
     if (v.phase === 'lobby') return true;
     if (v.phase === 'welcome' && ph.idleWelcome !== false) return true;
     if (v.phase === 'recap' && ph.idleRecap !== false) return true;
@@ -974,7 +975,7 @@
     var framed = slideshowOn(v) && slideSources(v).length;
     if (live) trackBeat(v);
     var obj = objectiveHTML(v);
-    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.largeType ? ' tv-large' : '') + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl has-rail' : '') + (slideshowOn(v) ? ' has-slides' : '') + (framed ? ' has-photo-frame' : '') + (rib !== 'off' ? ' has-ribbon' : '') + (rib === 'bottom' ? ' has-ribbon-bottom' : '') + '">';
+    var h = '<div class="tv-stage phase-' + v.phase + (v.settings.largeType ? ' tv-large' : '') + (v.settings.scenes !== false ? ' has-scene' : '') + (C ? ' has-ctl has-rail' : '') + (v.pie ? ' pie-on' : '') + (slideshowOn(v) ? ' has-slides' : '') + (framed ? ' has-photo-frame' : '') + (rib !== 'off' ? ' has-ribbon' : '') + (rib === 'bottom' ? ' has-ribbon-bottom' : '') + '">';
     h += slideshowHTML(v);
     if (v.settings.scenes !== false) h += sceneHTML(sceneFor(v));
     h += '<div class="garland">' + lightsSVG(24) + '</div>';
@@ -998,6 +999,7 @@
     if (live && v.tv && v.tv.burst && v.tv.burst.until > Date.now()) h += burstHTML(v.tv.burst);
     if (v.phase === 'trivia' && v.bonusPot > 0) h += '<div class="bonus-pot" data-bonus-pot>' + ICON.chip + '<span>Trivia Bonus Pot</span><b>' + v.bonusPot + '</b></div>';
     if (slideshowOn(v) || v.phase === 'lobby' || v.phase === 'welcome' || v.phase === 'recap') h += musicChrome(v);
+    if (v.pie) h += pieHTML(v, !!live && !!C);
     h += '<div class="timesup" data-timesup hidden><div class="tu-box"><span>Time\'s Up!</span><button class="tu-x"' + (live ? ' id="tuClose"' : '') + ' data-ui="timesUpDismiss" aria-label="Dismiss time\'s up" title="Dismiss (Esc)">✕</button></div></div>';
     if (C && C.layer) h += C.layer;
     return h + '</div>';
@@ -1314,7 +1316,7 @@
     owned.forEach(function (g) {
       var o = byId(v.players, g.ownerId);
       h += '<div class="gb' + (g.frozen ? ' frozen' : '') + (g.ownerId === activeId ? ' active' : '') + '"><div class="gb-num">#' + g.num + '</div><div class="gb-what">' + esc(g.contents || 'Unwrapped gift') + '</div><div class="gb-owner">' + esc(o ? o.name : '—') + '</div>' +
-        (g.frozen ? '<div class="badge ice">' + ICON.snow + 'FROZEN</div>' : '<div class="badge open">OPEN TO STEAL</div>') + (g.stolenCount ? '<div class="gb-stolen">stolen ×' + g.stolenCount + '</div>' : '') + '</div>';
+        (g.frozen ? '<div class="badge ice">' + ICON.snow + 'FROZEN</div>' : '<div class="badge open">OPEN TO STEAL</div>') + (g.stolenCount ? '<div class="gb-stolen">stolen ×' + g.stolenCount + '</div>' : '') + (g.chain && g.chain.length > 1 ? '<div class="gb-chain" title="Who has held this gift">' + g.chain.map(esc).join(' → ') + '</div>' : '') + '</div>';
     });
     return h + '</div>';
   }
@@ -1372,7 +1374,7 @@
         var inp = L.inPlay[p.id] || 0;
         var now = p.id === L.rollerId && !L.done;
         var fin = (L.rolled || []).indexOf(p.id) >= 0;
-        h += '<div class="seat' + (now ? ' rolling-now' : '') + (fin && !now ? ' rolled' : '') + (inp === 0 ? ' out' : '') + '" data-ini="' + esc(initialsOf(p.name)) + '" style="left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%"' + (C && !L.done ? ' data-act="lcrSetRoller" data-args="' + args([p.id]) + '" role="button" tabindex="0" title="Make ' + esc(p.name) + ' the roller (Roll 1 of 3)"' : '') + '><b>' + (fin && !now ? '<i class="seat-done" aria-label="already rolled">✓</i>' : '') + esc(p.name) + '</b><span>' + inp + ' in front</span>' + (now && !L.circleDone ? '<em class="seat-roll" data-seat-roll>' + (L.rollInTurn || 1) + '/' + (L.rolls || 3) + rollPips(L.rollInTurn || 1, L.rolls || 3) + '</em>' : '') + '</div>';
+        h += '<div class="seat' + (now ? ' rolling-now' : '') + (fin && !now ? ' rolled' : '') + (inp === 0 ? ' out' : '') + (p.sitOut ? ' watching' : '') + '" data-ini="' + esc(initialsOf(p.name)) + '" style="left:' + x.toFixed(1) + '%;top:' + y.toFixed(1) + '%"' + (C && !L.done ? ' data-act="lcrSetRoller" data-args="' + args([p.id]) + '" role="button" tabindex="0" title="Make ' + esc(p.name) + ' the roller (Roll 1 of 3)"' : '') + '><b>' + (fin && !now ? '<i class="seat-done" aria-label="already rolled">✓</i>' : '') + esc(p.name) + '</b><span>' + inp + ' in front</span>' + (now && !L.circleDone ? '<em class="seat-roll" data-seat-roll>' + (L.rollInTurn || 1) + '/' + (L.rolls || 3) + rollPips(L.rollInTurn || 1, L.rolls || 3) + '</em>' : '') + '</div>';
       });
       if (L.winners.length) h += '<div class="circle-center">' + L.winners.map(function (w) { var p = byId(v.players, w.pid); return '<div>Pot · <b>' + esc(p ? p.name : '?') + '</b> +' + w.pot + '</div>'; }).join('') + '</div>';
       var bp = !L.done && beatActive() ? byId(v.players, beatState.pid) : null;
@@ -1735,7 +1737,7 @@
       if (name === 'setPhase' && !S().timer.running) {
         if (S().settings.autoTimers !== false) store.dispatch('armStageTimer');
         else { var pre = (PRESETS[S().phase] || [])[0]; if (pre) store.dispatch('timerSet', pre[0], pre[1]); }
-      } else if (S().settings.autoTimers !== false && !/^timer|setMuted|setSnow|setScenes|setAuto|setPhoto|setMusic|setRibbon|chipPrompt|dismissTransition|clearScoreFlash|armStage/.test(name)) {
+      } else if (S().settings.autoTimers !== false && !/^timer|setMuted|setSnow|setScenes|setAuto|setPhoto|setMusic|setRibbon|chipPrompt|dismissTransition|clearScoreFlash|armStage|pie/.test(name)) {
         store.dispatch('armStageTimer');
       }
       try { Music.sync(); } catch (e2) {}
@@ -2009,6 +2011,142 @@
       '<div class="row tp-row">' + [30, 45, 60, 90].map(function (p) { return '<button data-ui="tvPreset" data-secs="' + p + '" class="preset" id="dkPre' + p + '">' + p + 's</button>'; }).join('') + btn('−10s', 'timerAdd', [-10], '', ' id="dkMinus"') + btn('+15s', 'timerAdd', [15], '') + '</div>' +
       '<p class="muted">Type <b>75</b>, <b>1:15</b> or <b>2m</b> and press Enter. Click the timer ring (or Space) to start / pause.</p>';
   }
+  /* v1.4.0 part 2B: sheets, Pause for Pie, late arrivals, sit-outs, safe removal, recap poster */
+  function openSheet(html, cls) {
+    closeSheet();
+    var d = document.createElement('div'); d.id = 'sheetBack'; d.className = 'modal-back sheet-back'; d.setAttribute('data-ui', 'sheetClose'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+    d.innerHTML = '<div class="modal sheet-modal ' + (cls || '') + '" data-ui="noop"><button class="ov-x" data-ui="sheetClose" id="sheetX" aria-label="Close">✕</button>' + html + '</div>';
+    document.body.appendChild(d);
+    var f = d.querySelector('input:not([type=checkbox]):not([type=radio]),select'); if (f && f.focus) { try { f.focus({ preventScroll: true }); } catch (e) {} }
+    return d;
+  }
+  function closeSheet() { var d = document.getElementById('sheetBack'); if (d && d.parentNode) d.parentNode.removeChild(d); }
+  function sheetVal(f) { var el = document.querySelector('#sheetBack [data-f="' + f + '"]'); return el ? (el.type === 'checkbox' ? el.checked : el.value) : ''; }
+
+  // Pause for Pie
+  function pieHTML(v, live) {
+    var p = v.pie; if (!p || !p.on) return '';
+    return '<div class="pie-ov" data-pie role="status" aria-label="Pause for Pie — back at ' + esc(p.backAt) + '"><div class="pie-box"><div class="pie-ico" aria-hidden="true">🥧</div><div class="pie-k">Pause for Pie</div>' +
+      '<div class="pie-back"><small>We\'ll be right back at</small><b data-pie-back id="pieBackAt">' + esc(p.backAt) + '</b></div>' +
+      (live ? '<div class="pie-ctl"><input class="pie-in" id="pieBackIn" data-change="pieSetBack" value="' + esc(p.backAt) + '" aria-label="Back-at time (edit it)" maxlength="14">' + btn('−5 min', 'pieNudge', [-5], 'xs', ' id="pieMinus"') + btn('+5 min', 'pieNudge', [5], 'xs', ' id="piePlus"') + btn('Resume the game', 'pieEnd', null, 'gold big', ' id="pieResume"') + '</div>' : '') + '</div></div>';
+  }
+  function pieBarHTML(s) {
+    if (!s.pie || !s.pie.on) return '';
+    return '<div class="pie-bar" id="pieBar" role="status"><b>🥧 Pause for Pie</b> · the TV shows “back at” <input class="pie-in" id="hostPieIn" data-change="pieSetBack" value="' + esc(s.pie.backAt) + '" aria-label="Back-at time" maxlength="14"> ' + btn('−5', 'pieNudge', [-5], 'xs', ' id="hostPieMinus"') + btn('+5', 'pieNudge', [5], 'xs', ' id="hostPiePlus"') +
+      btn('Resume the game', 'pieEnd', null, 'gold', ' id="hostPieResume"') + '<span class="muted"> Timer, card and round are exactly as you left them.</span></div>';
+  }
+  function hostQuickGear(s) { return hostQuickHTML(s).replace(/ id="host(Pie|Join|SitOut)"/g, function (m, k) { return ' id="dk' + k + '"'; }) + uiBtn('Recap poster (PNG)…', 'posterOpen', '', ' id="dkPoster"'); }
+  function sitOutLabel(s) {
+    var id = s.phase === 'lcr' && !s.lcr.done ? s.lcr.rollerId : s.phase === 'swap' ? E.swapActive(s) : s.phase === 'lastcall' ? E.lastCallActive(s) : null, p = id ? E.player(s, id) : null;
+    return p ? 'Sit out this turn (' + p.name + ')' : '';
+  }
+  function hostQuickHTML(s) {
+    if (s.phase === 'welcome' && !s.players.length) return '';
+    var lab = sitOutLabel(s);
+    return (s.pie && s.pie.on ? '' : btn('🥧 Pause for Pie', 'pieStart', null, '', ' id="hostPie" title="TV intermission: pauses the timer, dims the card, plays music and photos and shows when we are back"')) +
+      (s.phase !== 'welcome' && s.phase !== 'lobby' ? uiBtn('＋ Late arrival', 'joinOpen', '', ' id="hostJoin" title="Someone just arrived — seat them with chips, a team and a place in the game"') : '') +
+      (lab ? uiBtn('Sit out turn', 'sitOutUi', '', ' id="hostSitOut" title="' + esc(lab) + ' — keeps the gift, seat and chips"') : '');
+  }
+  function joinSheetHTML(s) {
+    var lcr = s.phase === 'lcr' && !s.lcr.done, wrapped = s.gifts.filter(function (g) { return g.status === 'wrapped'; });
+    var smallest = s.teams.slice().sort(function (a, b) { return a.memberIds.length - b.memberIds.length; })[0];
+    var h = '<div class="rc-kicker">Late arrival</div><h2>Join mid-game</h2><p class="muted">Seats them at the end of the circle. Their chips are new to the game and are counted, so the totals still add up.</p>';
+    h += '<div class="grid2 join-grid"><input data-f="name" id="joinName" placeholder="Name" aria-label="Name" maxlength="28"><select data-f="gen" aria-label="Generation"><option value="">gen?</option><option>Grand</option><option>Adult</option><option>Kid</option></select>' +
+      '<label class="lbl">Starting chips <input data-f="chips" id="joinChips" type="number" min="0" max="60" value="' + E.START_CHIPS + '"></label>' +
+      '<label class="lbl">Team <select data-f="team" id="joinTeam"><option value="">no team</option>' + s.teams.map(function (t) { return '<option value="' + esc(t.id) + '"' + (smallest && smallest.id === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select></label></div>';
+    h += '<div class="join-mode"><label><input type="radio" name="joinMode" data-f="mode" value="sit" checked> Sit in now' + (lcr ? ' — with <select data-f="front" id="joinFront"><option>3</option><option>2</option><option>1</option></select> chips in front for dice' : '') + '</label>' +
+      '<label><input type="radio" name="joinMode" data-f="mode" value="watch" id="joinWatch"> Watch until the next level</label></div>';
+    if (wrapped.length && (s.phase === 'auction' || s.phase === 'swap' || s.phase === 'lastcall')) h += '<label class="lbl">Offer a leftover gift <select data-f="gift" id="joinGift"><option value="">No gift</option>' + wrapped.map(function (g) { return '<option value="' + esc(g.id) + '">#' + g.num + ' · ' + esc(g.clue) + '</option>'; }).join('') + '</select></label>';
+    return h + '<div class="row end"><button data-ui="sheetClose">Cancel</button><button data-ui="joinSubmit" class="gold" id="joinGo">Add to the game</button></div>';
+  }
+  function removeSheetHTML(info) {
+    return '<div class="rc-kicker">Careful</div><h2>Remove ' + esc(info.name) + '?</h2><p id="removeWarn"><b>' + esc(info.name) + '</b> is holding <b>Gift #' + info.giftNum + (info.giftContents ? ' · ' + esc(info.giftContents) : '') + '</b>' + (info.frozen ? ' (Frozen)' : '') + '. Removing them sends the gift back under the tree' + (info.chips ? ' and moves their <b>' + info.chips + '</b> chips to the bank' : '') + '. Turn orders are fixed up automatically.</p>' +
+      '<div class="row end"><button data-ui="sheetClose" class="gold" id="removeKeep">Keep ' + esc(info.name) + '</button><button data-ui="removeConfirm" data-id="' + esc(info.id) + '" class="danger" id="removeGo">Remove &amp; return the gift</button></div>';
+  }
+
+  // Recap poster (canvas → PNG)
+  var posterState = { fmt: 'wide', frame: false };
+  function posterData(s) {
+    var ranked = s.players.slice().sort(function (a, b) { return b.chips - a.chips; });
+    var teams = s.teams.map(function (t) { return { name: t.name, color: t.color, chips: E.teamChips(s, t.id) }; }).sort(function (a, b) { return b.chips - a.chips; });
+    var gifts = s.players.map(function (p) { var g = E.giftOf(s, p.id); return { name: p.name, gift: g ? '#' + g.num + ' ' + (g.contents || 'Gift') : '—' }; });
+    return { year: new Date().getFullYear(), leaders: ranked.slice(0, 3), teams: teams, sups: E.superlatives(s, D), gifts: gifts, title: GAME_TITLE };
+  }
+  function pfit(ctx, text, maxW, px, weight, family) {
+    var f = px; ctx.font = (weight || '600') + ' ' + f + 'px ' + (family || 'Georgia, serif');
+    while (f > 10 && ctx.measureText(text).width > maxW) { f -= 1; ctx.font = (weight || '600') + ' ' + f + 'px ' + (family || 'Georgia, serif'); }
+    var t = String(text); if (ctx.measureText(t).width > maxW) { while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1); t += '…'; }
+    return t;
+  }
+  function drawPosterOn(canvas, s, opts, img) {
+    var sq = opts.fmt === 'square', W = sq ? 1080 : 1920, H = sq ? 1080 : 1080; canvas.width = W; canvas.height = H;
+    var c = canvas.getContext('2d'), d = posterData(s), SANS = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    var g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#0b2a1a'); g.addColorStop(1, '#4a0f18'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    var seed = 7; function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+    c.fillStyle = 'rgba(255,255,255,.55)'; for (var i = 0; i < 120; i++) { c.beginPath(); c.arc(rnd() * W, rnd() * H, 1 + rnd() * 3, 0, 6.3); c.fill(); }
+    c.fillStyle = '#f4c95d'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+    c.fillText(pfit(c, d.title, W - 120, sq ? 64 : 84, '700'), W / 2, sq ? 96 : 112);
+    c.fillStyle = '#e9efe9'; c.font = '500 ' + (sq ? 28 : 34) + 'px ' + SANS; c.fillText('Merry Christmas from the Peoples crew! · ' + d.year, W / 2, sq ? 142 : 166);
+    c.textAlign = 'left';
+    function label(txt, x, y) { c.fillStyle = '#f4c95d'; c.font = '700 ' + (sq ? 24 : 28) + 'px ' + SANS; c.fillText(txt.toUpperCase(), x, y); }
+    function leaders(x, y, w) {
+      label('Chip leaders', x, y); var medals = ['🥇', '🥈', '🥉'];
+      d.leaders.forEach(function (p, i) { var yy = y + 52 + i * 58; c.font = '38px ' + SANS; c.fillStyle = '#fff'; c.fillText(medals[i], x, yy); c.fillStyle = '#fff'; c.fillText(pfit(c, p.name, w - 190, 38, '600', SANS), x + 58, yy); c.fillStyle = '#f4c95d'; c.textAlign = 'right'; c.font = '700 38px ' + SANS; c.fillText(p.chips, x + w, yy); c.textAlign = 'left'; });
+      return y + 52 + d.leaders.length * 58;
+    }
+    function teams(x, y, w) {
+      label('Teams', x, y);
+      d.teams.slice(0, 6).forEach(function (t, i) { var yy = y + 46 + i * 50; c.fillStyle = t.color || '#888'; c.fillRect(x, yy - 28, 14, 36); c.fillStyle = '#fff'; c.font = '600 32px ' + SANS; c.fillText(pfit(c, t.name, w - 150, 32, '600', SANS), x + 28, yy); c.fillStyle = '#f4c95d'; c.textAlign = 'right'; c.font = '700 32px ' + SANS; c.fillText(t.chips + ' chips', x + w, yy); c.textAlign = 'left'; });
+      return y + 46 + Math.min(6, d.teams.length) * 50;
+    }
+    function awards(x, y, w, cols, rowH, max) {
+      label('Awards', x, y); var cw = (w - (cols - 1) * 16) / cols;
+      d.sups.slice(0, max).forEach(function (a, i) {
+        var cx = x + (i % cols) * (cw + 16), cy = y + 20 + Math.floor(i / cols) * (rowH + 14);
+        c.fillStyle = 'rgba(255,255,255,.10)'; c.fillRect(cx, cy, cw, rowH); c.fillStyle = '#f4c95d'; c.font = '700 20px ' + SANS; c.fillText(pfit(c, a.title.toUpperCase(), cw - 24, 20, '700', SANS), cx + 12, cy + 30);
+        c.fillStyle = '#fff'; c.fillText(pfit(c, a.name, cw - 24, 30, '700', SANS), cx + 12, cy + 68);
+        c.fillStyle = '#cfe0d4'; c.fillText(pfit(c, a.detail, cw - 24, 20, '500', SANS), cx + 12, cy + 98);
+      });
+    }
+    function giftsCol(x, y, w, max, rowH) {
+      label('Gifts', x, y);
+      d.gifts.slice(0, max).forEach(function (r, i) { var yy = y + 44 + i * rowH; c.fillStyle = '#fff'; c.font = '600 24px ' + SANS; c.fillText(pfit(c, r.name, w * 0.38, 24, '600', SANS), x, yy); c.fillStyle = '#cfe0d4'; c.fillText(pfit(c, r.gift, w * 0.58, 24, '500', SANS), x + w * 0.4, yy); });
+      if (d.gifts.length > max) { c.fillStyle = '#cfe0d4'; c.font = '500 22px ' + SANS; c.fillText('+ ' + (d.gifts.length - max) + ' more', x, y + 44 + max * rowH); }
+    }
+    if (!sq) {
+      var y1 = leaders(70, 250, 540); teams(70, y1 + 60, 540);
+      awards(660, 250, 600, 1, 92, 7);
+      giftsCol(1320, 250, 540, 14, 44);
+    } else {
+      var ya = leaders(60, 230, 460); teams(560, 230, 460);
+      awards(60, 500, 960, 2, 92, 6);
+      giftsCol(60, 500 + 20 + 3 * 106 + 50, 960, 3, 34);
+    }
+    if (img && opts.frame) { // optional family-photo frame
+      var fw = sq ? 250 : 420, fh = sq ? 190 : 300, fx = sq ? W - fw - 50 : 70, fy = sq ? H - fh - 70 : H - fh - 80;
+      c.save(); c.translate(fx + fw / 2, fy + fh / 2); c.rotate(-0.04); c.fillStyle = '#fff'; c.fillRect(-fw / 2 - 12, -fh / 2 - 12, fw + 24, fh + 52);
+      var r = Math.max(fw / img.width, fh / img.height), iw = img.width * r, ih = img.height * r; c.beginPath(); c.rect(-fw / 2, -fh / 2, fw, fh); c.clip(); c.drawImage(img, -iw / 2, -ih / 2, iw, ih); c.restore();
+    }
+    c.fillStyle = 'rgba(255,255,255,.6)'; c.font = '500 20px ' + SANS; c.textAlign = 'center'; c.fillText('Seated Holiday Heist · made on our family laptop', W / 2, H - 22);
+  }
+  function drawPoster() {
+    var cv = document.getElementById('posterCanvas'); if (!cv) return Promise.resolve(false);
+    var s = S(), ph = posterState.frame ? Media.photos()[0] : null;
+    return new Promise(function (res) {
+      if (!ph) { drawPosterOn(cv, s, posterState, null); res(true); return; }
+      var im = new Image(), done = false; function fin(ok) { if (done) return; done = true; drawPosterOn(cv, s, posterState, ok ? im : null); res(true); }
+      im.onload = function () { fin(true); }; im.onerror = function () { fin(false); }; setTimeout(function () { fin(false); }, 1500); im.src = ph.url;
+    });
+  }
+  function posterSheetHTML() {
+    return '<div class="rc-kicker">Recap poster</div><h2>Share the night</h2><p class="muted">A picture of the winners, awards and gifts you can text to the family.</p>' +
+      '<div class="row poster-opts">' + segBtn('16:9 · TV / laptop', posterState.fmt === 'wide', 'data-ui="posterFmt" data-v="wide" id="posterFmtWide"') + segBtn('Square · phones', posterState.fmt === 'square', 'data-ui="posterFmt" data-v="square" id="posterFmtSquare"') +
+      '<label class="chk"><input type="checkbox" id="posterFrame" data-ui="posterFrameToggle"' + (posterState.frame ? ' checked' : '') + (Media.photoCount() ? '' : ' disabled') + '> Family-photo frame' + (Media.photoCount() ? '' : ' <span class="muted">(add photos in ⚙ first)</span>') + '</label></div>' +
+      '<canvas id="posterCanvas" class="poster-canvas" width="1920" height="1080" aria-label="Recap poster preview"></canvas>' +
+      '<div class="row end"><button data-ui="sheetClose">Close</button><button data-ui="posterDownload" class="gold" id="posterDownload">Download PNG</button></div>';
+  }
+  function openPoster() { openSheet(posterSheetHTML(), 'poster-sheet'); drawPoster(); }
+
   /* v1.4.0 part 2: shuffle modes, price lanes, last-year memory, family questions + items */
   var USED_KEY = 'holiday_heist_used_history';
   function usedHistory() { try { var r = JSON.parse(localStorage.getItem(USED_KEY) || 'null'); return r && Array.isArray(r.trivia) ? r : null; } catch (e) { return null; } }
@@ -2100,7 +2238,7 @@
     g += '<div class="rl-row"><span class="rl-k">Trivia era</span><span class="rl-seg">' + [['all', 'All'], ['classics', 'Classics'], ['movies', 'Movies'], ['modern', 'Modern']].map(function (e) { return btn(e[1], 'setEraFilter', [e[0]], 'seg-b' + ((s.trivia.eraFilter || 'all') === e[0] ? ' on' : ''), ' id="era-' + e[0] + '"'); }).join('') + '</span></div>';
     g += '<div class="rl-row"><span class="rl-k">Price decade</span><span class="rl-seg">' + [['all', 'All'], ['1950s', '50s'], ['1960s', '60s'], ['1970s', '70s'], ['1980s', '80s']].map(function (d) { return segBtn(d[1], (ui.priceDecade || 'all') === d[0], 'data-ui="tvDecade" data-v="' + d[0] + '" id="dec-' + d[0] + '"'); }).join('') + '</span></div>' + shuffleModesHTML(s) + '</div>';
     g += '<div class="gear-sec"><div class="gear-h">Rounds</div><div class="pop-list rounds-list">' + PHASE_NAV.map(function (p) { return btn(p[1], 'setPhase', [p[0]], p[0] === s.phase ? 'on' : '', ' id="gp-' + p[0] + '"'); }).join('') + '</div></div>';
-    g += '<div class="gear-sec"><div class="gear-h">Setup</div><div class="pop-list">' + uiBtn('Players · Teams · Gifts…', 'tvDrawer', 'gold-o', ' id="dkSetup"') + uiBtn('＋ Family questions &amp; items…', 'openQuestions', '', ' id="dkQuestions"') + uiBtn('Rules Cards', 'tvRules') + rehearsalBtnHTML(s) + '</div></div>';
+    g += '<div class="gear-sec"><div class="gear-h">Setup</div><div class="pop-list">' + uiBtn('Players · Teams · Gifts…', 'tvDrawer', 'gold-o', ' id="dkSetup"') + uiBtn('＋ Family questions &amp; items…', 'openQuestions', '', ' id="dkQuestions"') + hostQuickGear(s) + uiBtn('Rules Cards', 'tvRules') + rehearsalBtnHTML(s) + '</div></div>';
     g += '<div class="gear-sec"><div class="gear-h">Display, audio &amp; backup</div><div class="pop-list">' +
       btn(s.settings.muted ? 'Sound Off' : 'Sound On', 'setMuted', [!s.settings.muted], s.settings.muted ? '' : 'on', ' id="dkSound"') +
       btn(s.settings.snow ? 'Snow On' : 'Snow Off', 'setSnow', [!s.settings.snow], s.settings.snow ? 'on' : '', ' id="dkSnow"') +
@@ -2238,6 +2376,28 @@
     padKey: function (el) { padType(el.getAttribute('data-k')); },
     photoClear: function () { Media.clearPhotos().then(function () { ui.photoSkip = 0; render(); showToast('Photos cleared'); }); },
     musicClear: function () { Media.clearTracks().then(function () { ui.musicSkip = 0; render(); showToast('Music files cleared'); }); },
+    sheetClose: function () { closeSheet(); },
+    joinOpen: function () { openSheet(joinSheetHTML(S()), 'join-sheet'); },
+    joinSubmit: function () {
+      var mode = (document.querySelector('#sheetBack [data-f="mode"]:checked') || {}).value || 'sit';
+      var r = act('joinMidGame', { name: sheetVal('name'), gen: sheetVal('gen'), chips: sheetVal('chips'), teamId: sheetVal('team') || null, mode: mode, front: sheetVal('front') || null, giftId: sheetVal('gift') || null });
+      if (r) { closeSheet(); showToast('Welcome! They are in the game'); }
+    },
+    sitOutUi: function () { if (act('sitOutTurn')) showToast('Sat out this turn — gift, seat and chips are safe'); },
+    removePlayerUi: function (el) {
+      var id = el.getAttribute('data-id'), s = S(), info; try { info = E.removeInfo(s, id); } catch (e) { return; }
+      if (info.started && info.giftNum) openSheet(removeSheetHTML(info), 'remove-sheet'); else act('removePlayer', id);
+    },
+    removeConfirm: function (el) { var id = el.getAttribute('data-id'); if (act('removePlayer', id, { confirmed: true })) { closeSheet(); showToast('Removed — the gift is back under the tree'); } },
+    posterOpen: function () { openPoster(); },
+    posterFmt: function (el) { posterState.fmt = el.getAttribute('data-v') === 'square' ? 'square' : 'wide'; var d = document.getElementById('sheetBack'); if (d) { openSheet(posterSheetHTML(), 'poster-sheet'); drawPoster(); } },
+    posterFrameToggle: function (el) { posterState.frame = !!el.checked; drawPoster(); },
+    posterDownload: function () {
+      drawPoster().then(function () {
+        var cv = document.getElementById('posterCanvas'); if (!cv) return;
+        cv.toBlob(function (b) { if (!b) { showToast('Could not make the poster', true); return; } var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'holiday-heist-recap-' + new Date().getFullYear() + (posterState.fmt === 'square' ? '-square' : '') + '.png'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500); showToast('Poster saved to Downloads'); }, 'image/png');
+      });
+    },
     wizardOpen: function () { ui.wizard = 1; render(); },
     wizardClose: function () { ui.wizard = 0; render(); },
     wizardStep: function (el) { ui.wizard = Math.max(1, Math.min(6, Number(el.getAttribute('data-step') || 1))); render(); },
@@ -2281,7 +2441,7 @@
     var fEl = document.activeElement, fKey = focusKey(fEl), fVal = null, fSel = null;
     if (fKey && /INPUT|TEXTAREA/.test(fEl.tagName) && !/checkbox|radio|file|color/.test(fEl.type)) { fVal = fEl.value; try { fSel = [fEl.selectionStart, fEl.selectionEnd]; } catch (e) { fSel = null; } }
     var h = '';
-    h += hostHeader(s);
+    h += hostHeader(s) + pieBarHTML(s);
     if (ui.present) h += presentHTML(s);
     else {
       h += '<nav class="phase-nav" role="tablist">' + PHASE_NAV.map(function (p) { return '<button role="tab" class="' + (s.phase === p[0] ? 'on' : '') + '" data-act="setPhase" data-args=\'' + JSON.stringify([p[0]]) + '\'>' + p[1] + '</button>'; }).join('') + '</nav>';
@@ -2332,6 +2492,7 @@
       '<button data-ui="tvMode" id="tvModeBtn" title="Run everything from one TV screen (controls on the TV)"><span>TV Mode (Single Screen)</span></button>' +
       '<button data-ui="rules" title="Rules Cards (R)" id="rulesBtn">' + ICON.book + '<span>Rules Cards</span><kbd>R</kbd></button>' +
       '<button data-ui="present" class="' + (ui.present ? 'on' : '') + '" title="Single-screen presentation mode (P)"><span>' + (ui.present ? 'Exit Presentation' : 'Presentation Mode') + '</span></button>' +
+      hostQuickHTML(s) +
       '<button data-ui="undo" ' + (store.canUndo() ? '' : 'disabled') + ' title="Undo (Ctrl+Z)"><span>Undo</span></button>' +
       '<button data-ui="chipOpen" id="hostChipsBtn" title="Count the real chips at the table and fix the totals — works in every round (C)"><span>Chip Totals…</span></button>' +
       '<button data-act="setMuted" data-args="' + args([!s.settings.muted]) + '" title="Sound effects" aria-pressed="' + !s.settings.muted + '"><span>' + (s.settings.muted ? 'Sound Off' : 'Sound On') + '</span></button>' +
@@ -2452,7 +2613,7 @@
           '<select data-change="setPlayerGen" data-id="' + p.id + '" aria-label="Generation"><option value="">gen?</option>' + ['Grand', 'Adult', 'Kid'].map(function (g) { return '<option' + (p.gen === g ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select>' +
           '<select data-change="assignTeam" data-id="' + p.id + '" aria-label="Team"><option value="">no team</option>' + s.teams.map(function (t) { return '<option value="' + t.id + '"' + (p.teamId === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select>' +
           '<input type="number" min="0" class="num" value="' + p.chips + '" data-change="setChips" data-id="' + p.id + '" aria-label="Chips">' +
-          '<span class="rr-btns">' + btn('▲', 'movePlayer', [p.id, -1], 'xs', ' aria-label="Move ' + esc(p.name) + ' up" title="Move up"') + btn('▼', 'movePlayer', [p.id, 1], 'xs', ' aria-label="Move ' + esc(p.name) + ' down" title="Move down"') + btn('✕', 'removePlayer', [p.id], 'xs danger', ' aria-label="Remove ' + esc(p.name) + '" title="Remove"') + '</span></div>';
+          '<span class="rr-btns">' + btn('▲', 'movePlayer', [p.id, -1], 'xs', ' aria-label="Move ' + esc(p.name) + ' up" title="Move up"') + btn('▼', 'movePlayer', [p.id, 1], 'xs', ' aria-label="Move ' + esc(p.name) + ' down" title="Move down"') + uiBtn('✕', 'removePlayerUi', 'xs danger', ' data-id="' + esc(p.id) + '" aria-label="Remove ' + esc(p.name) + '" title="Remove"') + '</span></div>';
       });
       h += '</div>';
       h += '<div class="sub-h">Cross-generational teams</div><div class="row"><label>Teams <input type="number" id="teamCount" min="2" max="8" value="' + (s.teams.length || Math.max(2, Math.min(6, Math.round(s.players.length / 3)))) + '" class="num"></label><button data-ui="autoTeams" class="gold">Auto-pair across generations</button>' + btn('+ Team', 'addTeam') +
@@ -2595,7 +2756,7 @@
       var sup = E.superlatives(s);
       var h = '<h2>Final Summary · Heist Recap</h2><div class="sup-host">' + sup.map(function (x) { return '<div><small>' + esc(x.title) + '</small><b>' + esc(x.name) + '</b><span>' + esc(x.detail) + '</span></div>'; }).join('') + '</div>';
       h += '<table class="recap-t"><thead><tr><th>Player</th><th>Final gift</th><th>Frozen</th><th>Chips</th></tr></thead><tbody>' + s.players.map(function (p) { var g = E.giftOf(s, p.id); return '<tr><td>' + esc(p.name) + '</td><td>' + (g ? '#' + g.num + ' ' + esc(g.contents) : '—') + '</td><td>' + (g && g.frozen ? '❄ Frozen' : '') + '</td><td>' + p.chips + '</td></tr>'; }).join('') + '</tbody></table>';
-      return h + '<div class="row">' + '<button data-ui="export">Export JSON keepsake</button></div>';
+      return h + '<div class="row"><button data-ui="posterOpen" class="gold" id="recapPoster">Make recap poster (PNG)</button><button data-ui="export">Export JSON keepsake</button></div>';
     }
   };
   function swapPanel(s, last) {
@@ -2644,6 +2805,7 @@
     lcrSetPot: function (id, v) { act('lcrSetPot', v); },
     lcrSetRoller: function (id, v) { if (v) { ui.dice = []; act('lcrSetRoller', v); } },
     setEraFilter: function (id, v) { act('setEraFilter', v); },
+    pieSetBack: function (id, v) { act('pieSetBack', v); },
     triviaSelect: function (id, v) { if (v) act('triviaSelect', v); },
     priceSelect: function (id, v) { if (v) act('priceSelect', v); },
     priceSetGuess: function (id, v) { act('priceSetGuess', id, v); },
@@ -2800,7 +2962,7 @@
     window.addEventListener('blur', release);
     document.addEventListener('input', function (ev) { var el = ev.target; if (el && el.hasAttribute && el.hasAttribute('data-live')) liveInput(el); });
     document.addEventListener('focusout', function (ev) { var el = ev.target; if (el && el.hasAttribute && el.hasAttribute('data-live')) liveFlush(el); }, true);
-    document.addEventListener('keydown', function () { SFX.unlock(); }, { capture: true });
+    document.addEventListener('keydown', function (ev) { SFX.unlock(); if (ev.key === 'Escape' && document.getElementById('sheetBack')) closeSheet(); }, { capture: true });
     document.addEventListener('click', function (ev) {
       var el = ev.target.closest('[data-act],[data-ui]');
       // v1.1.2: a click anywhere outside an open popover / Setup drawer dismisses it (the click still does its job)
@@ -2813,7 +2975,7 @@
       if (dismissed && (!el || el.disabled)) { render(); return; }
       if (dismissed) setTimeout(function () { if (!ui.pendingRender) render(); }, 0);
       if (!el || el.disabled) return;
-      if (el.hasAttribute('data-ui')) { var fn = UI[el.getAttribute('data-ui')]; if (fn) { ev.preventDefault(); fn(el); } return; }
+      if (el.hasAttribute('data-ui')) { var fn = UI[el.getAttribute('data-ui')]; if (fn) { var nm = el.getAttribute('data-ui'); if (!((nm === 'noop' && ev.target.closest('input,select,label,textarea,a')) || (el.tagName === 'INPUT' && /checkbox|radio/.test(el.type)))) ev.preventDefault(); fn(el); } return; }
       var a = el.getAttribute('data-args'); var list = a ? JSON.parse(a) : [];
       if (el.getAttribute('data-act') === 'swapAction' || el.getAttribute('data-act') === 'lastCallAction') { if (list[2]) list[2].override = ui.override; }
       act.apply(null, [el.getAttribute('data-act')].concat(list));

@@ -2812,3 +2812,122 @@ test('v1.4.0 Rehearsal on a phone: Exit Rehearsal is a real 44px target and the 
   await tv.screenshot({ path: path.join(S140, 'phone-rehearsal-390x844.png') });
   await ctx.close();
 });
+
+/* ---- v1.4.0 part 2B: Pause for Pie, late arrivals, sit-outs, safe removal, steal chain, poster ---- */
+test('v1.4.0 Pause for Pie: pauses the timer, dims the card, hides answers, editable back-at time, Resume restores the exact card and timer', async ({ context }) => {
+  const host = await openHost(context); const tv = await openTV(context, { width: 1280, height: 720 });
+  await setupSample(host);
+  await dispatch(host, 'setPhase', 'trivia'); await dispatch(host, 'triviaNext');
+  await dispatch(host, 'timerSet', 1, 30); await dispatch(host, 'timerStart');
+  const before = await state(host); const qid = before.trivia.currentId; const phase = before.phase;
+  await expect(host.locator('#hostPie')).toBeVisible();
+  await host.locator('#hostPie').click();
+  await expect(host.locator('#pieBar')).toBeVisible();
+  await expect(tv.locator('#tvWrap .tv-stage')).toHaveClass(/pie-on/);
+  await expect(tv.locator('.pie-ov')).toContainText(/Pause for Pie/);
+  await expect(tv.locator('.pie-ov [data-pie-back]')).toContainText(/\d/);
+  const s1 = await state(host); expect(s1.phase).toBe(phase); expect(s1.trivia.currentId).toBe(qid); expect(s1.timer.running).toBe(false);
+  // no hidden answer leaks into the TV markup while paused
+  const ans = (D.TRIVIA.find((q) => q.id === qid) || {}).a; if (ans) expect((await tvHTML(tv)).includes(ans)).toBe(false);
+  await host.locator('#hostPieIn').fill('7:45 PM'); await host.locator('#hostPieIn').blur();
+  await expect(tv.locator('.pie-ov [data-pie-back]')).toHaveText('7:45 PM');
+  await host.screenshot({ path: path.join(S140, 'host-pause-for-pie-1440x900.png') });
+  await tv.screenshot({ path: path.join(S140, 'tv-pause-for-pie-1280x720.png') });
+  await host.locator('#hostPieResume').click();
+  await expect(tv.locator('.pie-ov')).toHaveCount(0); await expect(host.locator('#pieBar')).toHaveCount(0);
+  const s2 = await state(host); expect(s2.phase).toBe(phase); expect(s2.trivia.currentId).toBe(qid); expect(s2.timer.running).toBe(true);
+});
+
+test('v1.4.0 Pause for Pie on a TV-only setup: ⚙ starts it, on-TV controls edit the time and Resume', async ({ context }) => {
+  const tv = await soloTV(context); await soloSetup(tv);
+  await goPhase(tv, 'trivia');
+  await openGear(tv); await tv.locator('#dkPie').click();
+  await expect(tv.locator('.pie-ov')).toBeVisible();
+  await tv.locator('#pieBackIn').fill('8:10'); await tv.locator('#pieBackIn').blur();
+  await expect(tv.locator('#pieBackAt')).toHaveText('8:10');
+  await tv.locator('#piePlus').click(); expect((await state(tv)).pie.on).toBe(true);
+  await tv.screenshot({ path: path.join(S140, 'tv-solo-pause-for-pie-1280x720.png') });
+  await tv.locator('#pieResume').click(); await expect(tv.locator('.pie-ov')).toHaveCount(0);
+  expect((await state(tv)).phase).toBe('trivia');
+});
+
+test('v1.4.0 Late arrival: the Join sheet seats a new player with chips and a team, chip totals add up, and dice can start them with chips in front', async ({ context }) => {
+  const host = await openHost(context); await setupSample(host);
+  await dispatch(host, 'setPhase', 'lcr');
+  const a = await state(host); const total0 = a.players.reduce((n, p) => n + p.chips, 0) + a.bank;
+  await host.locator('#hostJoin').click();
+  await expect(host.locator('#sheetBack')).toBeVisible();
+  await host.locator('#joinName').fill('Cousin Vinny'); await host.locator('#joinChips').fill('4');
+  await host.screenshot({ path: path.join(S140, 'host-join-sheet-1440x900.png') });
+  await host.locator('#joinGo').click();
+  await expect(host.locator('#sheetBack')).toHaveCount(0);
+  const b = await state(host); const v = b.players.find((p) => p.name === 'Cousin Vinny');
+  expect(v).toBeTruthy(); expect(v.chips).toBe(4);
+  expect(b.players.reduce((n, p) => n + p.chips, 0) + b.bank).toBe(total0 + 4 - 0);
+  await expect(host.locator('.host-head')).toBeVisible();
+});
+
+test('v1.4.0 Late arrival can Watch until the next level; Sit out this turn keeps the gift and chips', async ({ context }) => {
+  const host = await openHost(context); await setupSample(host);
+  await dispatch(host, 'setPhase', 'lcr');
+  await host.locator('#hostJoin').click(); await host.locator('#joinName').fill('Watcher'); await host.locator('#joinWatch').check(); await host.locator('#joinGo').click();
+  let s = await state(host); const w = s.players.find((p) => p.name === 'Watcher'); expect(w.sitOut).toBeTruthy();
+  await expect(host.locator('#hostSitOut')).toBeVisible();
+  const roller = s.lcr.rollerId; const chips0 = s.players.find((p) => p.id === roller).chips;
+  await host.locator('#hostSitOut').click();
+  s = await state(host); expect(s.lcr.rollerId).not.toBe(roller); expect(s.players.find((p) => p.id === roller).chips).toBe(chips0);
+  await dispatch(host, 'setPhase', 'trivia');
+  s = await state(host); expect(s.players.find((p) => p.name === 'Watcher').sitOut).toBeFalsy();
+});
+
+test('v1.4.0 removing a gift holder asks first; Keep does nothing, Remove returns the gift to the tree', async ({ context }) => {
+  const host = await openHost(context); await setupSample(host);
+  await dispatch(host, 'setPhase', 'lcr');
+  await dispatch(host, 'setPhase', 'auction');
+  const s0 = await state(host); const g = s0.gifts.find((x) => x.status === 'wrapped'); expect(g).toBeTruthy();
+  const hold = s0.players[0];
+  await dispatch(host, 'claimLeftover', hold.id, g.id, { override: true });
+  const s1 = await state(host); expect(s1.gifts.find((x) => x.id === g.id).ownerId).toBe(hold.id);
+  await host.getByRole('tab', { name: 'Lobby' }).click();
+  await host.locator('.roster button[data-id="' + hold.id + '"]').click();
+  await expect(host.locator('#removeWarn')).toContainText(/holding/);
+  await host.screenshot({ path: path.join(S140, 'host-remove-warning-1440x900.png') });
+  await host.locator('#removeKeep').click();
+  expect((await state(host)).players.length).toBe(12);
+  await host.locator('.roster button[data-id="' + hold.id + '"]').click();
+  await host.locator('#removeGo').click();
+  const s2 = await state(host); expect(s2.players.length).toBe(11);
+  const g2 = s2.gifts.find((x) => x.id === g.id); expect(g2.status).toBe('wrapped'); expect(g2.ownerId || null).toBe(null);
+});
+
+test('v1.4.0 gift steal-chain shows “A → B” on the TV gift tile and under Most Stolen Gift', async ({ context }) => {
+  const host = await openHost(context); const tv = await openTV(context, { width: 1920, height: 1080 }); await setupSample(host);
+  await dispatch(host, 'setPhase', 'auction');
+  const s0 = await state(host); const wrapped = s0.gifts.filter((x) => x.status === 'wrapped').slice(0, 2);
+  await dispatch(host, 'claimLeftover', s0.players[0].id, wrapped[0].id, { override: true });
+  await dispatch(host, 'claimLeftover', s0.players[1].id, wrapped[1].id, { override: true });
+  await dispatch(host, 'setPhase', 'swap'); await dispatch(host, 'swapStart');
+  const s1 = await state(host);
+  const thief = s1.swap.order[s1.swap.idx]; const th = s1.gifts.find((x) => x.ownerId === thief);
+  const victimGift = s1.gifts.find((x) => x.ownerId && x.ownerId !== thief && x.status === 'owned' || (x.ownerId && x.ownerId !== thief));
+  await dispatch(host, 'swapAction', 'steal', victimGift.ownerId, { override: true });
+  const s2 = await state(host); const vg = s2.gifts.find((x) => x.id === victimGift.id); expect(vg.chain.length).toBeGreaterThan(1);
+  await expect(tv.locator('.gb-chain').first()).toContainText('→');
+});
+
+test('v1.4.0 Recap poster: previews in a sheet, wide and square, and downloads a real PNG', async ({ context }) => {
+  const host = await openHost(context); await setupSample(host);
+  await dispatch(host, 'setPhase', 'recap');
+  await host.locator('#recapPoster').click();
+  await expect(host.locator('#posterCanvas')).toBeVisible();
+  let dims = await host.locator('#posterCanvas').evaluate((c) => [c.width, c.height]); expect(dims).toEqual([1920, 1080]);
+  const painted = await host.locator('#posterCanvas').evaluate((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4 * 997) if (d[i] > 200 && d[i + 1] > 150) n++; return n; });
+  expect(painted).toBeGreaterThan(20);
+  await host.screenshot({ path: path.join(S140, 'host-recap-poster-1440x900.png') });
+  const [dl] = await Promise.all([host.waitForEvent('download'), host.locator('#posterDownload').click()]);
+  expect(dl.suggestedFilename()).toMatch(/^holiday-heist-recap-\d{4}\.png$/);
+  const fp = await dl.path(); const buf = fs.readFileSync(fp); expect(buf.slice(1, 4).toString()).toBe('PNG'); expect(buf.length).toBeGreaterThan(20000);
+  await host.locator('#posterFmtSquare').click();
+  dims = await host.locator('#posterCanvas').evaluate((c) => [c.width, c.height]); expect(dims).toEqual([1080, 1080]);
+  await host.keyboard.press('Escape'); await expect(host.locator('#sheetBack')).toHaveCount(0);
+});
