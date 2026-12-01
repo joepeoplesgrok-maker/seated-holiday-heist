@@ -1923,3 +1923,86 @@ test('v1.4.1 source-audit fixes: Yugo $3,990, Hayes $279, Hot Wheels + MicroTAC 
   assert.ok(man.items.filter(x => (x.secondary_sources || []).length).length >= 410, "Jerry's secondary_sources are kept in the bundled manifest");
   assert.ok(by.get('h95').secondary_sources.some(x => /syfy\.com/.test(x.url)));
 });
+
+/* ---------------- v1.4.2 Trivia Only (Side Quest) ---------------- */
+function questStore(t0 = 9_000_000) {
+  let t = t0; const mem = memStorage(); const st = E.createStore({ storage: mem, decks: D, now: () => t });
+  return { st, mem, adv: (ms) => { t += ms; }, now: () => t };
+}
+test('v1.4.2 Trivia Only: starts on its own state (no roster, teams, chips, wagers, scoring), and Exit puts the real game back untouched', () => {
+  const { st, mem } = questStore();
+  st.dispatch('loadSample'); st.dispatch('setPhase', 'trivia'); st.dispatch('triviaNext'); st.dispatch('addCustomTrivia', { q: 'Who hides the pickle?', a: 'Grandpa' });
+  const real = JSON.parse(JSON.stringify(st.getState())); const undoN = st.undoDepth();
+  const r = st.startQuest(); assert.ok(r.pool >= 300);
+  let s = st.getState(); assert.equal(E.isQuest(s), true); assert.equal(s.phase, 'quest');
+  assert.equal(s.players.length, 0); assert.equal(s.teams.length, 0); assert.equal(s.gifts.length, 0); assert.equal(s.trivia.used.length, 0);
+  const v = st.publicView(); assert.equal(v.sideQuest, true); assert.equal(v.players.length, 0); assert.equal(v.teams.length, 0); assert.equal(v.quest.stage, 'ready');
+  assert.equal(v.quest.q, undefined, 'no question text before Start');
+  assert.ok(mem.getItem(E.QUEST_BACKUP_KEY), 'real game copied to its own key first');
+  assert.equal(v.quest.hasCustom, true, 'family questions are carried in (read-only copy)');
+  assert.throws(() => st.dispatch('setPhase', 'lobby'), /Trivia Only is running/);
+  assert.throws(() => st.reset(), /Exit Trivia Only first/); assert.throws(() => st.startRehearsal(), /Exit Trivia Only first/); assert.throws(() => st.startQuest(), /already running/);
+  assert.throws(() => st.importJSON(st.exportJSON()), /Exit Trivia Only first/);
+  for (let i = 0; i < 5; i++) st.dispatch('scriptNext');
+  const x = st.exitQuest(); assert.equal(x.restored, true); assert.equal(x.asked, 3);
+  s = st.getState(); assert.equal(s.quest, null);
+  assert.deepEqual(JSON.parse(JSON.stringify(s)), JSON.parse(JSON.stringify(E.migrateState(JSON.parse(JSON.stringify(real))))), 'the real game is 100% intact: roster, gifts, chips, round, used questions, last-year memory');
+  assert.equal(st.undoDepth(), undoN, 'undo history restored'); assert.equal(mem.getItem(E.QUEST_BACKUP_KEY), null, 'backup key cleaned up');
+});
+
+test('v1.4.2 Trivia Only: every question appearance resets the timer to full and auto-plays, the reveal pauses it, nothing repeats, answers never leak early', () => {
+  const { st, adv, now } = questStore(); st.startQuest();
+  const S = () => st.getState(), rem = () => Math.round(E.timerRemaining(S().timer, now()) / 1000);
+  assert.equal(st.publicView().timerVisible, false, 'no timer on the start screen'); assert.equal(S().timer.running, false);
+  assert.equal(st.publicView().script.next, 'Start Trivia →');
+  const ids = [];
+  for (let i = 0; i < 12; i++) {
+    st.dispatch('scriptNext'); let v = st.publicView(); assert.equal(v.quest.stage, 'question'); ids.push(v.quest.q.id);
+    assert.equal(v.quest.q.a, undefined, 'no answer before Reveal'); assert.equal(v.quest.q.fact, undefined);
+    assert.equal(v.timerVisible, true); assert.equal(S().timer.running, true); assert.equal(rem(), 45, 'full 45s on every question');
+    assert.equal(v.script.next, 'Reveal Answer →');
+    adv(10000); assert.equal(rem(), 35);
+    st.dispatch('scriptNext'); v = st.publicView(); assert.equal(v.quest.stage, 'answer'); assert.ok(v.quest.q.a, 'answer shown on Reveal');
+    assert.equal(S().timer.running, false, 'paused on the reveal'); assert.equal(v.timerVisible, true); assert.equal(v.script.next, 'Next Question →');
+    adv(5000);
+  }
+  assert.equal(new Set(ids).size, 12, 'no repeats'); assert.equal(st.publicView().quest.asked, 12);
+  const v = st.publicView(); assert.equal(v.quest.left, v.quest.poolSize - 12);
+  // Back from the answer returns to the question, Prev replays the one before (timer re-arms to full)
+  st.dispatch('questPrev'); assert.equal(st.publicView().quest.stage, 'question');
+  st.dispatch('questPrev'); assert.equal(st.publicView().quest.q.id, ids[10]); assert.equal(rem(), 45); assert.equal(S().timer.running, true);
+  st.dispatch('scriptNext'); st.dispatch('scriptNext'); assert.equal(st.publicView().quest.q.id, ids[11], 'replays history in order');
+  st.dispatch('questSkip'); assert.ok(!ids.includes(st.publicView().quest.q.id)); assert.equal(rem(), 45); assert.equal(st.publicView().quest.skipped, 1);
+  // timer off: never shown or run
+  st.dispatch('questSetFilter', { timerOn: false }); st.dispatch('scriptNext'); st.dispatch('scriptNext'); assert.equal(st.publicView().timerVisible, false); assert.equal(S().timer.running, false);
+  // Shuffle starts over from the start screen
+  st.dispatch('questShuffle'); const w = st.publicView(); assert.equal(w.quest.stage, 'ready'); assert.equal(w.quest.asked, 0); assert.equal(w.timerVisible, false);
+});
+
+test('v1.4.2 Trivia Only: filters by difficulty, era and topic; family questions stay in; empty mixes are refused; a used-up pool offers Play Again', () => {
+  const { st } = questStore(); st.dispatch('addCustomTrivia', { q: 'Who hides the pickle?', a: 'Grandpa' }); st.startQuest();
+  st.dispatch('questSetFilter', { difficulty: 'easy', era: 'classics' });
+  let v = st.publicView(); const classicsEasy = D.TRIVIA.filter(q => q.era === 'classics' && q.difficulty === 'easy').length;
+  assert.equal(v.quest.poolSize, classicsEasy, 'family questions are not "classics", so only the 24 easy classics');
+  const seen = []; for (let i = 0; i < classicsEasy; i++) { st.dispatch('scriptNext'); seen.push(st.publicView().quest.q); if (i < classicsEasy - 1) st.dispatch('scriptNext'); }
+  assert.ok(seen.every(q => q.era === 'classics' && q.difficulty === 'easy')); assert.equal(new Set(seen.map(q => q.id)).size, classicsEasy);
+  st.dispatch('scriptNext'); assert.equal(st.publicView().script.next, 'Play Again (Shuffle) →');
+  st.dispatch('scriptNext'); assert.equal(st.publicView().quest.asked, 1, 'Play Again reshuffles and deals a fresh first question');
+  st.dispatch('questSetFilter', { difficulty: 'hard', era: 'all' }); st.dispatch('questShuffle');
+  assert.ok(st.publicView().quest.poolSize >= D.TRIVIA.filter(q => q.difficulty === 'hard').length);
+  st.dispatch('questSetFilter', { era: 'custom', difficulty: 'all' }); assert.equal(st.publicView().quest.poolSize, 1);
+  const topic = D.TRIVIA.find(q => q.era === 'movies').topic; st.dispatch('questSetFilter', { era: 'all', topic });
+  assert.ok(st.publicView().quest.poolSize > 0 && st.publicView().quest.poolSize < 300);
+  assert.throws(() => st.dispatch('questSetFilter', { topic: 'Nonexistent Topic' }), /No questions match/);
+  assert.throws(() => st.dispatch('questSetFilter', { difficulty: 'impossible' }), /Difficulty/);
+  assert.ok(E.HOST_SCRIPT.some(b => b.key === 'quest'));
+});
+
+test('v1.4.2 Trivia Only: never touches last-year memory, survives a reload, and a missing backup still exits safely', () => {
+  const { st, mem } = questStore(); st.dispatch('loadSample');
+  st.startQuest(); for (let i = 0; i < 6; i++) st.dispatch('scriptNext');
+  const st2 = E.createStore({ storage: mem, decks: D }); assert.equal(E.isQuest(st2.getState()), true, 'a reload resumes the side quest');
+  assert.equal(st2.getState().prior.trivia.length, 0); assert.equal(st2.questBackupInfo().players, 12);
+  const r = st2.exitQuest(); assert.equal(r.players, 12); assert.equal(st2.getState().prior.trivia.length, 0);
+  const lone = E.createStore({ decks: D }); lone.startQuest(); lone.exitQuest(); assert.equal(E.isQuest(lone.getState()), false);
+});

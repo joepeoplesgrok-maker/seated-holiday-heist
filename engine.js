@@ -52,6 +52,7 @@
       swap: { order: [], idx: 0, done: false, lastAction: null, orderMode: 'low', noStealBack: {} },
       lastcall: { queue: [], idx: 0, done: false, pending: null, lookFrom: -1, near: [] },
       rehearsal: null,
+      quest: null,
       pie: { on: false, backAt: '', backAtMs: null, since: null, wasRunning: false },
       joinedChips: 0,
       prior: { trivia: [], price: [], year: null },
@@ -336,6 +337,7 @@
 
   /* ---------------- Phases ---------------- */
   function setPhase(s, phase) {
+    if (s.quest && s.quest.on) throw HeistError('Trivia Only is running — tap Exit Trivia Only to get back to your game');
     if (PHASES.indexOf(phase) < 0) throw HeistError('Unknown phase ' + phase);
     var prev = s.phase; s.phase = phase;
     if (prev !== phase) s.players.forEach(function (q) { if (q.sitOut && q.sitOut.kind === 'level') delete q.sitOut; }); // late arrivals who were watching sit in at the next level
@@ -1468,7 +1470,7 @@
     var secs = defs[key] || DEFAULT_TIMERS[key];
     if (!secs) return null;
     // v1.4.1: the token follows the CURRENT round's item (a stale Trivia id used to hide every new Price item from the re-arm check)
-    var cur = s.phase === 'trivia' ? s.trivia.currentId : s.phase === 'price' ? s.price.currentId : s.phase === 'truths' ? s.truths.teamId + ':' + s.truths.done.length : s.phase === 'auction' ? s.auction.giftId : s.phase === 'lastcall' ? s.lastcall.idx : s.swap.idx;
+    var cur = s.phase === 'quest' ? (s.quest.seen[s.quest.idx] + ':' + s.quest.shown) : s.phase === 'trivia' ? s.trivia.currentId : s.phase === 'price' ? s.price.currentId : s.phase === 'truths' ? s.truths.teamId + ':' + s.truths.done.length : s.phase === 'auction' ? s.auction.giftId : s.phase === 'lastcall' ? s.lastcall.idx : s.swap.idx;
     var token = s.phase + ':' + key + ':' + (cur || 0);
     if (s.timer.armedFor === token && (s.timer.running || s.timer.startedOnce)) return token;
     var labels = { wager: 'Wagers', trivia: 'Answers', price: 'Guesses', truths: 'Vote', l3: s.phase === 'auction' ? 'Bidding' : 'Turn' };
@@ -1479,6 +1481,7 @@
   }
   function stageTimerKey(s) {
     if (transitionOpen(s) || (s.tv && (s.tv.overlay === 'chips' || s.tv.overlay === 'bonus' || s.tv.overlay === 'rules' || s.tv.overlay === 'wizard'))) return null;
+    if (s.phase === 'quest') return s.quest && s.quest.on && s.quest.timerOn && s.quest.stage === 'question' ? 'trivia' : null;
     if (s.phase === 'trivia') {
       if (!s.trivia.currentId) return null;
       var st = triviaStage(s);
@@ -1500,6 +1503,7 @@
   function timerVisible(s) {
     if (!s || transitionOpen(s) || (s.pie && s.pie.on)) return false;
     switch (s.phase) {
+      case 'quest': return !!(s.quest && s.quest.on && s.quest.timerOn && (s.quest.stage === 'question' || s.quest.stage === 'answer'));
       case 'trivia': return !!s.trivia.currentId && triviaStage(s) !== 'wager';
       case 'price': return !!s.price.currentId;
       case 'truths': return !!s.truths.teamId;
@@ -1567,6 +1571,11 @@
     if (s.tv && s.tv.overlay === 'bonus') return 'Award Bonus & Continue →';
     if (s.tv && s.tv.scoreFlash) return 'Next →';
     switch (s.phase) {
+      case 'quest':
+        if (!s.quest) return 'Next →';
+        if (s.quest.stage === 'ready') return 'Start Trivia →';
+        if (s.quest.stage === 'question') return 'Reveal Answer →';
+        return s.quest.idx >= s.quest.seen.length - 1 && decks && !questUnseen(s, decks).length ? 'Play Again (Shuffle) →' : 'Next Question →';
       case 'welcome': return 'Take Your Seats →';
       case 'lobby': return 'Start Level 1 →';
       case 'lcr':
@@ -1635,6 +1644,7 @@
         if (!s.lcr.done) { lcrRollStep(s); return { kind: 'lcr-roll' }; }
         if (!s.lcr.chipPrompt) { chipPrompt(s, true); return { kind: 'chip-prompt' }; }
         throw HeistError('Update and save chip totals to continue');
+      case 'quest': return questNext(s, decks, now);
       case 'trivia': return triviaScriptNext(s, decks, now);
       case 'price': return priceScriptNext(s, decks, now);
       case 'truths': return truthsScriptNext(s, now);
@@ -1769,6 +1779,9 @@
   function objective(s) {
     var o = function (k, t) { return { kicker: k, text: t }; }, n, ri, p;
     switch (s.phase) {
+      case 'quest':
+        if (!s.quest || s.quest.stage === 'ready') return o('Trivia Only · Side Quest', 'Just for fun — no teams, chips or winners');
+        return o('Trivia Only · Question ' + (s.quest.idx + 1), s.quest.stage === 'question' ? 'Think it over — say your answer out loud' : 'Here\'s the answer — how did you do?');
       case 'welcome': return o('Welcome', 'Find a seat · the game is about to begin');
       case 'lobby': return o('Take your seats', 'Find your seat and your team');
       case 'lcr':
@@ -1852,6 +1865,10 @@
     { key: 'lastcall', title: 'Last Call', steps: [
       { say: 'Last Call is for anyone with ' + LAST_CALL_MIN + ' or more chips, highest first. An All-In Steal costs every chip, unless the victim pays ' + COUNTER_SHIELD_COST + ' to Counter-Shield.', next: 'Heist Recap →' },
       { say: 'House rule — LAST LOOK: if you have ' + STEAL_COST + ' or ' + (LAST_CALL_MIN - 1) + ' chips and missed Last Call, you get one more look. Pay ' + STEAL_COST + ' chips to the victim and swap, or pass. No Counter-Shield.', next: 'Heist Recap →' }] },
+    { key: 'quest', title: 'Trivia Only · Side Quest', steps: [
+      { say: 'This is just for fun: no teams, no chips and no winners. Shout out your answers, or write them down, and see who knows it.', next: 'Start Trivia →' },
+      { say: 'Here is the question. Take your time and say your answer out loud.', next: 'Reveal Answer →' },
+      { say: 'And the answer is on the screen. Good guess? Tell us the story behind it, then on to the next one.', next: 'Next Question →' }] },
     { key: 'recap', title: 'Recap', steps: [
       { say: 'That is the Heist! Thank you all — Merry Christmas from the Peoples crew.', next: 'The End' }] }
   ];
@@ -1859,6 +1876,7 @@
   function hostCoach(s, decks) {
     var key = s.phase, idx = 0;
     if (key === 'lcr') idx = s.lcr.done ? 1 : 0;
+    else if (key === 'quest') idx = s.quest ? { ready: 0, question: 1, answer: 2 }[s.quest.stage] || 0 : 0;
     else if (key === 'trivia') idx = !s.trivia.currentId ? 0 : { wager: 0, question: 1, answer: 2 }[triviaStage(s)] || 0;
     else if (key === 'price') idx = s.price.revealed ? 1 : 0;
     else if (key === 'truths') idx = s.truths.revealed ? 1 : 0;
@@ -1873,7 +1891,7 @@
   /* ---------------- Public (TV) projection: NO answers, prices, or lie before reveal ---------------- */
   function publicView(s, decks) {
     var v = {
-      phase: s.phase, timer: clone(s.timer), timerVisible: timerVisible(s), tv: clone(s.tv), title: GAME_TITLE, shortTitle: GAME_SHORT,
+      phase: s.phase, timer: clone(s.timer), timerVisible: timerVisible(s), sideQuest: isQuest(s), tv: clone(s.tv), title: GAME_TITLE, shortTitle: GAME_SHORT,
       settings: { diceRolls: lcrRolls(s), bidStep: s.settings.bidStep || 1, lastLook: !!s.settings.lastLook, enforceMinRaise: !!s.settings.enforceMinRaise, largeType: !!s.settings.largeType, highContrast: !!s.settings.highContrast, stings: s.settings.stings !== false, diceTick: !!s.settings.diceTick, timesUpChime: s.settings.timesUpChime !== false, muted: s.settings.muted, snow: s.settings.snow, scenes: s.settings.scenes !== false, payoutMode: s.settings.payoutMode, showLedgerOnTv: s.settings.showLedgerOnTv, triviaTotal: roundLimit(s, 'trivia'), priceTotal: roundLimit(s, 'price'), autoTimers: s.settings.autoTimers !== false, autoAdvanceOnZero: !!s.settings.autoAdvanceOnZero, timers: clone(s.settings.timers || DEFAULT_TIMERS), ribbon: s.settings.ribbon || 'top', photos: clone(s.settings.photos || defaultSettings().photos), music: clone(s.settings.music || defaultSettings().music) },
       flash: s.flash ? clone(s.flash) : null, bank: s.bank,
       players: s.players.map(function (p) { var g = giftOf(s, p.id); return { id: p.id, name: p.name, chips: p.chips, teamId: p.teamId, gen: p.gen, giftNum: g ? g.num : null, sitOut: p.sitOut ? p.sitOut.kind : null }; }),
@@ -1917,6 +1935,14 @@
       v.lastcall = { look: lastLookTurn(s), lookFrom: s.lastcall.lookFrom >= 0 ? s.lastcall.lookFrom : null, queue: s.lastcall.queue.slice(), idx: s.lastcall.idx, done: s.lastcall.done, active: lastCallActive(s), pending: s.lastcall.pending ? { thief: s.lastcall.pending.thief, victim: s.lastcall.pending.victim, cost: s.lastcall.pending.cost } : null };
     }
     if (s.phase === 'recap') v.superlatives = superlatives(s, decks);
+    if (s.phase === 'quest' && s.quest && s.quest.on) {
+      var Q = s.quest, qc = questCurrent(s, decks), pool = questPool(s, decks);
+      v.quest = { stage: Q.stage, era: Q.era, difficulty: Q.difficulty, topic: Q.topic || 'all', useCustom: !!Q.useCustom, hasCustom: !!(Q.customQ && Q.customQ.length), timerOn: !!Q.timerOn, number: Q.idx + 1, asked: Q.seen.length, poolSize: pool.length, left: questUnseen(s, decks).length, skipped: Q.skipped, rounds: Q.rounds, canPrev: Q.idx > 0 || Q.stage === 'answer' || (Q.stage === 'question' && Q.idx === 0), topics: questTopics(s, decks) };
+      if (qc && Q.stage !== 'ready') {
+        v.quest.q = { id: qc.id, era: qc.era, eraLabel: decks.ERAS[qc.era] ? decks.ERAS[qc.era].label : 'Family Trivia', topic: triviaTopic(qc), period: triviaPeriod(qc), difficulty: qc.difficulty || '', q: qc.q, choices: qc.choices };
+        if (Q.stage === 'answer') { v.quest.q.a = qc.a; v.quest.q.fact = qc.fact; v.quest.q.source = qc.source; }
+      }
+    }
     v.rehearsal = s.rehearsal && s.rehearsal.on ? { on: true, startedAt: s.rehearsal.startedAt, endsAt: s.rehearsal.endsAt, minutes: s.rehearsal.minutes } : null;
     return v;
   }
@@ -1949,6 +1975,7 @@
     if (p.lastcall && typeof p.lastcall.lookFrom !== 'number') p.lastcall.lookFrom = -1;
     if (p.lastcall && !Array.isArray(p.lastcall.near)) p.lastcall.near = [];
     if (p.rehearsal === undefined) p.rehearsal = null;
+    if (p.quest === undefined) p.quest = null;
     if (!p.pie || typeof p.pie.on !== 'boolean') p.pie = { on: false, backAt: '', backAtMs: null, since: null, wasRunning: false };
     if (!(p.joinedChips >= 0)) p.joinedChips = 0;
     if (!p.prior || !Array.isArray(p.prior.trivia) || !Array.isArray(p.prior.price)) p.prior = { trivia: [], price: [], year: null };
@@ -1976,6 +2003,95 @@
   }
 
   /* ---------------- Store: undo + persistence ---------------- */
+
+  /* ---------------- v1.4.2 Trivia Only (Side Quest) ----------------
+   * A stand-alone trivia game for passing the time: no roster, teams, chips, wagers, scoring or winners. It runs on its OWN state — the real
+   * game is copied to a separate storage key first (and read back to prove it saved), Exit puts it back exactly as it was, and the
+   * Heist's last-year memory is never touched. Questions already shown this session never repeat until Shuffle (a new random order). */
+  var QUEST_BACKUP_KEY = 'holiday_heist_quest_backup_v1';
+  var QUEST_DIFFS = ['all', 'easy', 'medium', 'hard'], QUEST_ERAS = ['all', 'classics', 'movies', 'modern', 'custom'];
+  function isQuest(s) { return !!(s && s.quest && s.quest.on); }
+  function questDeck(s, decks) {
+    var q = s.quest, d = decks.TRIVIA.slice();
+    if (q.useCustom && q.customQ && q.customQ.length) d = d.concat(q.customQ);
+    return d;
+  }
+  function questMatches(q, f) {
+    if (f.era !== 'all' && q.era !== f.era) return false;
+    if (f.difficulty !== 'all' && q.era !== 'custom' && (q.difficulty || 'medium') !== f.difficulty) return false; // family questions have no difficulty — they always stay in
+    if (f.topic && f.topic !== 'all' && triviaTopic(q) !== f.topic) return false;
+    return true;
+  }
+  function questPool(s, decks) { return questDeck(s, decks).filter(function (q) { return questMatches(q, s.quest); }); }
+  function questFind(s, decks, id) { var d = questDeck(s, decks); for (var i = 0; i < d.length; i++) if (d[i].id === id) return d[i]; return null; }
+  function questTopics(s, decks) {
+    var seen = {}, out = [];
+    questDeck(s, decks).forEach(function (q) { var t = triviaTopic(q); if (t && !seen[t]) { seen[t] = 1; out.push(t); } });
+    return out.sort();
+  }
+  function questUnseen(s, decks) { var seen = {}; s.quest.seen.forEach(function (id) { seen[id] = 1; }); return questPool(s, decks).filter(function (q) { return !seen[q.id]; }); }
+  function questReshuffle(s, decks, rand) {
+    var q = s.quest; q.order = fisherYates(questDeck(s, decks).map(function (x) { return x.id; }), rand);
+  }
+  function questCurrent(s, decks) { var q = s.quest; return q && q.idx >= 0 ? questFind(s, decks, q.seen[q.idx]) : null; }
+  function makeQuestState(real, decks, now) {
+    var s = createInitialState(); s.phase = 'quest'; s.log = [];
+    ['muted', 'snow', 'scenes', 'largeType', 'timesUpChime', 'music', 'reduceMotion', 'highContrast', 'stings'].forEach(function (k) { if (real && real.settings && real.settings[k] != null) s.settings[k] = clone(real.settings[k]); });
+    var custom = (real && real.trivia && real.trivia.custom) ? clone(real.trivia.custom) : [];
+    s.quest = { on: true, startedAt: now, era: 'all', difficulty: 'all', topic: 'all', useCustom: custom.length > 0, customQ: custom, timerOn: true, seen: [], idx: -1, stage: 'ready', order: [], shown: 0, skipped: 0, rounds: 1 };
+    if (decks) questReshuffle(s, decks);
+    return s;
+  }
+  function questGuard(s) { if (!isQuest(s)) throw HeistError('Trivia Only is not running'); }
+  function questDeal(s, decks, now) {
+    var q = s.quest, left = questUnseen(s, decks);
+    if (!left.length) throw HeistError(questPool(s, decks).length ? 'Every question in this set has been asked — tap Shuffle to play them again' : 'No questions match these filters — widen Era, Difficulty or Topic');
+    var rank = {}; q.order.forEach(function (id, i) { rank[id] = i; });
+    left.sort(function (a, b) { return (rank[a.id] == null ? 1e9 : rank[a.id]) - (rank[b.id] == null ? 1e9 : rank[b.id]); });
+    q.seen.push(left[0].id); q.idx = q.seen.length - 1; q.stage = 'question'; q.shown++;
+    s.timer.dismissed = false; armStageTimer(s, now);
+    return left[0];
+  }
+  function questNext(s, decks, now) {
+    questGuard(s); var q = s.quest;
+    if (q.stage === 'ready') { questDeal(s, decks, now); return { kind: 'question' }; }
+    if (q.stage === 'question') { questReveal(s, now); return { kind: 'reveal' }; }
+    if (q.idx < q.seen.length - 1) { q.idx++; q.stage = 'question'; q.shown++; s.timer.dismissed = false; armStageTimer(s, now); return { kind: 'question' }; } // replaying history after Prev
+    if (!questUnseen(s, decks).length) { questShuffle(s, decks); questDeal(s, decks, now); return { kind: 'reshuffled' }; }
+    questDeal(s, decks, now); return { kind: 'question' };
+  }
+  function questReveal(s, now) {
+    questGuard(s); var q = s.quest; if (q.idx < 0) throw HeistError('Start a question first');
+    q.stage = 'answer'; timerPause(s, now || Date.now());
+  }
+  function questHideAnswer(s) { questGuard(s); if (s.quest.stage === 'answer') s.quest.stage = 'question'; }
+  function questPrev(s, decks, now) {
+    questGuard(s); var q = s.quest;
+    if (q.stage === 'answer') { q.stage = 'question'; return 'question'; }
+    if (q.idx <= 0) { if (q.stage === 'question') { q.stage = 'ready'; q.idx = -1; q.seen = []; return 'ready'; } throw HeistError('Already at the start'); }
+    q.idx--; q.stage = 'question'; q.shown++; s.timer.dismissed = false; armStageTimer(s, now); return 'question';
+  }
+  function questSkip(s, decks, now) {
+    questGuard(s); var q = s.quest; if (q.stage === 'ready') throw HeistError('Start first'); q.skipped++;
+    if (q.idx < q.seen.length - 1) { q.idx++; q.stage = 'question'; q.shown++; s.timer.dismissed = false; armStageTimer(s, now); return; }
+    questDeal(s, decks, now);
+  }
+  function questShuffle(s, decks, now, rand) {
+    questGuard(s); var q = s.quest; q.seen = []; q.idx = -1; q.stage = 'ready'; q.skipped = 0; q.rounds++; questReshuffle(s, decks, rand);
+  }
+  function questSetFilter(s, decks, f) {
+    questGuard(s); var q = s.quest; f = f || {};
+    if (f.difficulty != null) { if (QUEST_DIFFS.indexOf(f.difficulty) < 0) throw HeistError('Difficulty must be all, easy, medium or hard'); q.difficulty = f.difficulty; }
+    if (f.era != null) { if (QUEST_ERAS.indexOf(f.era) < 0) throw HeistError('Unknown era'); q.era = f.era; }
+    if (f.topic != null) q.topic = String(f.topic || 'all');
+    if (f.useCustom != null) q.useCustom = !!f.useCustom && !!(q.customQ && q.customQ.length);
+    if (f.timerOn != null) q.timerOn = !!f.timerOn;
+    if (!questPool(s, decks).length) throw HeistError('No questions match that mix — try a wider one');
+    questReshuffleKeep(s, decks);
+  }
+  // after a filter change keep what was already asked, and put the new pool in a fresh random order
+  function questReshuffleKeep(s, decks) { questReshuffle(s, decks); }
+
   /* v1.4.0 Rehearsal mode: a 5-minute dry run on sample family data. The real game is copied to its OWN storage key first (and read back to
    * prove it saved); Exit Rehearsal puts it back exactly as it was — roster, gifts, chips, phase and undo history. */
   var REHEARSAL_BACKUP_KEY = 'holiday_heist_real_backup_v1', REHEARSAL_MINUTES = 5;
@@ -2034,9 +2150,40 @@
       timerSyncVisibility(state, now());
       emit({ action: 'undo' }); return true;
     }
-    function reset() { if (isRehearsal(state)) throw HeistError('Exit Rehearsal first — your real game is waiting safely'); history.push(JSON.stringify(state)); state = createInitialState(); emit({ action: 'reset' }); }
+    function reset() { if (isQuest(state)) throw HeistError('Exit Trivia Only first — your real game is waiting safely'); if (isRehearsal(state)) throw HeistError('Exit Rehearsal first — your real game is waiting safely'); history.push(JSON.stringify(state)); state = createInitialState(); emit({ action: 'reset' }); }
     var memBackup = null;
+    function startQuest() {
+      if (isQuest(state)) throw HeistError('Trivia Only is already running');
+      if (isRehearsal(state)) throw HeistError('Exit Rehearsal first — your real game is waiting safely');
+      var payload = JSON.stringify({ v: 1, savedAt: now(), state: state, undo: history.slice(-40) });
+      if (storage) {
+        try { storage.setItem(QUEST_BACKUP_KEY, payload); } catch (e) { throw HeistError('Could not save your real game safely, so Trivia Only did not start'); }
+        if (storage.getItem(QUEST_BACKUP_KEY) !== payload) throw HeistError('Could not save your real game safely, so Trivia Only did not start');
+      }
+      questMem = payload;
+      state = makeQuestState(state, decks, now()); history = [];
+      emit({ action: 'questStart' });
+      return { pool: questPool(state, decks).length };
+    }
+    var questMem = null;
+    function readQuestBackup() {
+      var raw = null; try { raw = storage ? storage.getItem(QUEST_BACKUP_KEY) : null; } catch (e) { raw = null; }
+      raw = raw || questMem; if (!raw) return null;
+      try { var o = JSON.parse(raw); return o && o.state && o.state.v === 1 ? o : null; } catch (e) { return null; }
+    }
+    function exitQuest() {
+      if (!isQuest(state)) throw HeistError('Trivia Only is not running');
+      var b = readQuestBackup(), restored = !!b, asked = state.quest.seen.length;
+      if (b) { state = migrate(b.state); history = Array.isArray(b.undo) ? b.undo : []; state.quest = null; }
+      else { state = createInitialState(); history = []; }
+      emit({ action: 'questExit' });
+      try { if (storage && restored && storage.getItem(STORAGE_KEY)) storage.removeItem(QUEST_BACKUP_KEY); } catch (e) {}
+      questMem = null;
+      return { restored: restored, asked: asked, players: state.players.length, gifts: state.gifts.length, phase: state.phase };
+    }
+    function questBackupInfo() { var b = readQuestBackup(); return b ? { savedAt: b.savedAt, players: (b.state.players || []).length, gifts: (b.state.gifts || []).length, phase: b.state.phase } : null; }
     function startRehearsal() {
+      if (isQuest(state)) throw HeistError('Exit Trivia Only first — your real game is waiting safely');
       if (isRehearsal(state)) throw HeistError('Rehearsal is already running');
       var payload = JSON.stringify({ v: 1, savedAt: now(), state: state, undo: history.slice(-40) });
       if (storage) {
@@ -2071,6 +2218,7 @@
     function exportJSON() { return JSON.stringify({ app: 'holiday-heist', v: 1, exportedAt: new Date(now()).toISOString(), state: state }, null, 2); }
     function importJSON(text) {
       var obj = JSON.parse(text);
+      if (isQuest(state)) throw HeistError('Exit Trivia Only first — your real game is waiting safely');
       if (isRehearsal(state)) throw HeistError('Exit Rehearsal first — your real game is waiting safely');
       var st = obj && obj.state ? obj.state : obj;
       if (!st || st.v !== 1 || !Array.isArray(st.players)) throw HeistError('Not a Holiday Heist backup');
@@ -2087,7 +2235,7 @@
       adopt: function () { load(); listeners.forEach(function (fn) { fn(state, { action: 'external' }); }); },
       subscribe: function (fn) { listeners.push(fn); return function () { listeners = listeners.filter(function (f) { return f !== fn; }); }; },
       publicView: function () { return publicView(state, decks); },
-      startRehearsal: startRehearsal, exitRehearsal: exitRehearsal, rehearsalBackupInfo: rehearsalBackupInfo,
+      startRehearsal: startRehearsal, exitRehearsal: exitRehearsal, rehearsalBackupInfo: rehearsalBackupInfo, startQuest: startQuest, exitQuest: exitQuest, questBackupInfo: questBackupInfo,
       persist: persist
     };
   }
@@ -2123,6 +2271,9 @@
       priceSelect: function (s, id) { return priceSelect(s, d(), id); }, priceNext: function (s, decade) { roundGuard(s, 'price'); return priceNext(s, d(), decade); },
       priceSetGuess: priceSetGuess, priceReveal: function (s) { return priceReveal(s, d()); }, priceAutoScore: function (s) { return priceAutoScore(s, d()); },
       truthsSetPresenter: truthsSetPresenter, truthsSetLabel: truthsSetLabel, truthsPrompt: truthsPrompt, truthsSetLie: truthsSetLie, truthsReveal: truthsReveal, truthsResult: truthsResult,
+      questNext: function (s) { return questNext(s, d(), now()); }, questReveal: function (s) { return questReveal(s, now()); }, questHideAnswer: questHideAnswer,
+      questPrev: function (s) { return questPrev(s, d(), now()); }, questSkip: function (s) { return questSkip(s, d(), now()); }, questShuffle: function (s) { return questShuffle(s, d(), now()); },
+      questSetFilter: function (s, f) { return questSetFilter(s, d(), f); },
       auctionSelect: auctionSelect, auctionNext: auctionNext, auctionBid: auctionBid, auctionSetLeader: auctionSetLeader, auctionSell: auctionSell,
       claimLeftover: claimLeftover, autoAssignLeftovers: autoAssignLeftovers,
       swapStart: swapStart, swapAction: swapAction, lastCallStart: lastCallStart, lastCallAction: lastCallAction,
@@ -2138,9 +2289,10 @@
     return A;
   }
   var CLEARS_TIMESUP = { setPhase: 1, triviaNext: 1, triviaForward: 1, triviaPrev: 1, triviaPlayMore: 1, triviaShowQuestion: 1, priceNext: 1, priceForward: 1, pricePrev: 1, pricePlayMore: 1,
-    resetRound: 1, resetGame: 1, saveChipTotals: 1, shuffleTrivia: 1, shufflePrice: 1, scriptNext: 1, startTransition: 1, triviaApplyMarks: 1, awardBonusToLeaders: 1, priceAutoScore: 1, lcrRollStep: 1, lcrRollBack: 1, lcrNextRoller: 1, lcrSkipPlayer: 1, lcrApplyRoll: 1, lcrSetRound: 1, lcrAwardPot: 1, truthsStep: 1, auctionStep: 1, auctionNext: 1, turnStep: 1, swapAction: 1, lastCallAction: 1 };
+    resetRound: 1, resetGame: 1, saveChipTotals: 1, shuffleTrivia: 1, shufflePrice: 1, scriptNext: 1, questNext: 1, questPrev: 1, questSkip: 1, questReveal: 1, questShuffle: 1, startTransition: 1, triviaApplyMarks: 1, awardBonusToLeaders: 1, priceAutoScore: 1, lcrRollStep: 1, lcrRollBack: 1, lcrNextRoller: 1, lcrSkipPlayer: 1, lcrApplyRoll: 1, lcrSetRound: 1, lcrAwardPot: 1, truthsStep: 1, auctionStep: 1, auctionNext: 1, turnStep: 1, swapAction: 1, lastCallAction: 1 };
 
   var api = {
+    QUEST_BACKUP_KEY: QUEST_BACKUP_KEY, isQuest: isQuest, questPool: questPool, questUnseen: questUnseen, makeQuestState: makeQuestState, questTopics: questTopics, questCurrent: questCurrent,
     REHEARSAL_BACKUP_KEY: REHEARSAL_BACKUP_KEY, REHEARSAL_MINUTES: REHEARSAL_MINUTES, isRehearsal: isRehearsal, rehearsalLeftMs: rehearsalLeftMs, lastLookTurn: lastLookTurn,
     STORAGE_KEY: STORAGE_KEY, TV_KEY: TV_KEY, UNDO_KEY: UNDO_KEY, START_CHIPS: START_CHIPS, STEAL_COST: STEAL_COST, SHIELD_COST: SHIELD_COST, AUCTION_LOCK_COST: AUCTION_LOCK_COST, COUNTER_SHIELD_COST: COUNTER_SHIELD_COST, SPOT_BONUS: SPOT_BONUS, teamChips: teamChips, houseWager: houseWager, stealCost: stealCost, auctionLock: auctionLock, swapSetOrder: swapSetOrder, truthsSpotted: truthsSpotted,
     LAST_CALL_MIN: LAST_CALL_MIN, WAGER_MIN: WAGER_MIN, WAGER_MAX: WAGER_MAX, LCR_ROUNDS: LCR_ROUNDS, PHASES: PHASES, RULE_CARDS: RULE_CARDS, TEAM_PRESETS: TEAM_PRESETS,
