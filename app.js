@@ -641,6 +641,13 @@
       mid += btn('Start Game →', 'setPhase', ['lobby'], 'gold', ' id="dkStartGame"');
       if (!s.players.length) mid += btn('Load sample family', 'loadSample');
       mid += uiBtn('Setup Drawer', 'tvDrawer', '', ' id="dkSetup2"');
+      if (!E.isRehearsal(s)) mid += uiBtn('🎲 Trivia Only', 'questStart', '', ' id="dkQuest" title="Stand-alone trivia — no teams, chips or winners. Your game is untouched."');
+    }
+    if (s.phase === 'quest') {
+      var QQ = s.quest;
+      mid += '<button data-act="questSkip" id="dkQSkip"' + (QQ.stage === 'ready' ? ' disabled' : '') + ' title="Skip this question">Skip ↷</button>' +
+        '<button data-act="questShuffle" id="dkQShuffle" title="Start a new shuffled round — back to the Start card">🔀 Shuffle</button>' + popBtn('Filters', 'qfilters', '', 'dkQFilters') +
+        uiBtn('Exit Trivia', 'questExit', 'quest-exit', ' id="dkQuestExit" title="Back to your real game, exactly as it was"');
     }
     if (s.phase === 'lobby') {
       mid += '<span class="dk-k">' + s.players.length + ' players · ' + s.teams.length + ' teams · ' + s.gifts.length + ' gifts</span>';
@@ -720,7 +727,7 @@
     if (s.phase === 'recap') {
       mid += uiBtn('New Game', 'tvNewGame', 'danger', ' id="dkNewGame"') + uiBtn('Export Backup', 'export', '', ' id="dkExport"') + btn('Back to Board', 'setPhase', ['welcome'], 'gold', ' id="dkBoard"');
     }
-    mid += uiBtn('⋯ More', 'tvPop', '', ' id="dkMore" data-pop="more" title="More actions"');
+    if (s.phase !== 'quest') mid += uiBtn('⋯ More', 'tvPop', '', ' id="dkMore" data-pop="more" title="More actions"');
     mid += '<button data-ui="tvStep" data-dir="-1" id="dkPrevTurn" hidden>←</button>';
     return '<div class="action-rail tv-actions tvc" data-rail data-ctl>' +
       '<button data-ui="scriptBack" id="dkBack" class="rail-back" title="Back (← / Page Up)">← Back</button>' +
@@ -769,9 +776,10 @@
     auction: { level: 'Level 3 · Gift Auction', title: 'The Blind Auction' },
     swap: { level: 'Level 3 · Swap', title: 'Steal &amp; Shield' },
     lastcall: { level: 'Level 3 · Last Call', title: 'Last Call' },
-    recap: { level: 'Grand Finale', title: 'The Heist Recap' }
+    recap: { level: 'Grand Finale', title: 'The Heist Recap' },
+    quest: { level: 'Side Quest', title: 'Trivia Only' }
   };
-  var PILL_LABEL = { welcome: 'Welcome', lobby: 'Lobby', lcr: 'Dice', trivia: 'Trivia', price: 'Price Is Right', truths: 'Two Truths', auction: 'Auction', swap: 'Steal & Shield', lastcall: 'Last Call', recap: 'Recap' };
+  var PILL_LABEL = { welcome: 'Welcome', lobby: 'Lobby', lcr: 'Dice', trivia: 'Trivia', price: 'Price Is Right', truths: 'Two Truths', auction: 'Auction', swap: 'Steal & Shield', lastcall: 'Last Call', recap: 'Recap', quest: 'Trivia Only' };
   var FOOT_TIP = {
     welcome: 'Everyone starts with 5 chips · Stay seated — runners handle dice, chips &amp; gifts',
     lobby: 'Find your seat · Teams pair up across generations for Level 2',
@@ -782,7 +790,8 @@
     auction: 'Highest bid wins &amp; opens it right away · Lock at Auction = 3 more chips · 0 chips = free leftover gift',
     swap: 'Lowest chips first · STEAL 4 chips → to the victim (no instant steal-back) · SHIELD 5 chips → bank, Frozen forever · or PASS',
     lastcall: '6+ chips, highest first · ALL-IN STEAL = all your chips → victim · victim can Counter-Shield for 5 · Frozen gifts are safe',
-    recap: 'Merry Christmas from the Heist crew!'
+    recap: 'Merry Christmas from the Heist crew!',
+    quest: 'Just for fun · no teams, chips, wagers or winners · say your answer out loud · Space = Reveal / Next · ← = Back'
   };
   function footTip(v) {
     var tip = FOOT_TIP[v.phase] || '';
@@ -799,10 +808,29 @@
   function teamChip(t, extra) { return '' + tdot(t) + '' + esc(t.name) + (extra || ''); }
 
   function tvLedger(v) {
+    if (v.sideQuest) return '';
     if (!v.settings.showLedgerOnTv || !v.players.length) return '';
     var h = '<div class="ledger">';
     v.players.forEach(function (p) { h += '<span class="lg"><b>' + esc(p.name) + '</b><i>' + p.chips + '</i></span>'; });
     return h + '</div>';
+  }
+
+
+  /* ---------- v1.4.2 Trivia Only (Side Quest) ---------- */
+  var Q_ERAS = [['all', 'All'], ['classics', 'Classics'], ['movies', 'Movies'], ['modern', 'Modern']], Q_DIFFS = [['all', 'All'], ['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']];
+  function questSummaryHTML(Q) {
+    var era = (Q_ERAS.filter(function (e) { return e[0] === Q.era; })[0] || ['', 'Family'])[1], dif = (Q_DIFFS.filter(function (d) { return d[0] === Q.difficulty; })[0] || ['', 'All'])[1];
+    return '<div class="qr-chips" data-quest-summary><span>' + Q.poolSize + ' questions</span><span>' + esc(era) + ' era</span><span>' + esc(dif) + ' difficulty</span>' + (Q.topic && Q.topic !== 'all' ? '<span>' + esc(Q.topic) + '</span>' : '') + (Q.useCustom ? '<span>+ family questions</span>' : '') + '<span>' + (Q.timerOn ? 'Timer on' : 'Timer off') + '</span></div>';
+  }
+  function questFiltersHTML(s, pre) {
+    var Q = s.quest; if (!Q) return '';
+    var seg = function (label, items, key, cur) { return '<div class="rl-row"><span class="rl-k">' + label + '</span><span class="rl-seg" role="group" aria-label="' + label + '">' + items.map(function (e) { var o = {}; o[key] = e[0]; return btn(e[1], 'questSetFilter', [o], 'seg-b' + (cur === e[0] ? ' on' : ''), ' id="' + pre + key + '-' + e[0] + '" aria-pressed="' + (cur === e[0]) + '"'); }).join('') + '</span></div>'; };
+    var h = seg('Era', Q_ERAS.concat(Q.customQ && Q.customQ.length ? [['custom', 'Family']] : []), 'era', Q.era) + seg('Difficulty', Q_DIFFS, 'difficulty', Q.difficulty);
+    var topics = E.questTopics(s, D);
+    h += '<div class="rl-row"><span class="rl-k">Topic</span><select data-change="questTopic" id="' + pre + 'topic" aria-label="Topic"><option value="all">All topics</option>' + topics.map(function (t) { return '<option value="' + esc(t) + '"' + (Q.topic === t ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select></div>';
+    h += '<div class="rl-row"><span class="rl-k">Extras</span><span class="rl-seg">' + btn(Q.timerOn ? 'Timer On' : 'Timer Off', 'questSetFilter', [{ timerOn: !Q.timerOn }], 'seg-b' + (Q.timerOn ? ' on' : ''), ' id="' + pre + 'timer" aria-pressed="' + !!Q.timerOn + '"') +
+      (Q.customQ && Q.customQ.length ? btn(Q.useCustom ? 'Family Questions On' : 'Family Questions Off', 'questSetFilter', [{ useCustom: !Q.useCustom }], 'seg-b' + (Q.useCustom ? ' on' : ''), ' id="' + pre + 'custom" aria-pressed="' + !!Q.useCustom + '"') : '') + '</span></div>';
+    return h;
   }
 
   /* ---------- v1.1.0 festive backdrop scenes (inline SVG, 100% offline) ----------
@@ -975,7 +1003,7 @@
   function renderTV(v, C, live) {
     var meta = PHASE_META[v.phase] || PHASE_META.welcome;
     var sLive = (live && typeof store !== 'undefined' && store) ? S() : null;
-    var rib = (v.settings && v.settings.ribbon) || 'top';
+    var rib = v.sideQuest ? 'off' : ((v.settings && v.settings.ribbon) || 'top');
     var title = (v.phase === 'lobby' || v.phase === 'welcome') ? GAME_TITLE : meta.title;
     var framed = slideshowOn(v) && slideSources(v).length;
     if (live) trackBeat(v);
@@ -1013,8 +1041,9 @@
   }
   function musicChrome(v) {
     var on = v.settings.music && v.settings.music.on !== false && !v.settings.muted;
-    return '<div class="music-hint" data-music-hint data-ui="musicUnlock" hidden>Click to start music</div>' +
-      '<button type="button" class="music-fab" data-ui="musicToggle" id="dkMusic" data-music-on aria-pressed="' + on + '" title="Lobby music">🎵 <span data-nowplaying></span></button>';
+    // v1.4.2: the hint and the chip live in ONE row (.music-dock) so the hint can never sit on top of the Level cards
+    return '<div class="music-dock" data-music-dock><div class="music-hint" data-music-hint data-ui="musicUnlock" hidden>Click to start music</div>' +
+      '<button type="button" class="music-fab" data-ui="musicToggle" id="dkMusic" data-music-on aria-pressed="' + on + '" title="Lobby music">🎵 <span data-nowplaying></span></button></div>';
   }
 
   function onTimerExpired() {
@@ -1169,6 +1198,7 @@
     h += '<h2>Gift / auction order</h2><ol>' + ros.auction.map(function (g) { return '<li>#' + g.num + ' · ' + esc(g.clue) + '</li>'; }).join('') + '</ol>';
     h += '<div class="cs-script"><h2>Host script — say this, then press Next</h2><p class="muted">Read the quoted line, then press <b>Next</b> (Space / → / Page Down on the TV). ' + esc(E.UNDO_LINE) + '</p><table class="cs-steps"><tbody>';
     E.HOST_SCRIPT.forEach(function (b) {
+      if (b.key === 'quest') return; // v1.4.2: the Trivia Only side quest has its own on-screen coach; the printed sheet stays two pages
       b.steps.forEach(function (st, k) {
         h += '<tr><th>' + (k === 0 ? esc(b.title) : '') + '</th><td><b>Say:</b> “' + esc(st.say) + '”<br><span class="cs-next">Next → ' + esc(st.next) + '</span></td></tr>';
       });
@@ -1201,6 +1231,7 @@
     var st = E.timerState(s.timer, Date.now());
     if (E.timerVisible(s)) h += '<div class="remote-timer">' + st.sec + 's <small>' + esc(st.label || '') + '</small></div>';
     h += '<div class="remote-row"><button data-ui="scriptBack" id="rmBack">← Back</button><button data-act="scriptNext" id="rmNext" class="gold big">' + esc(lab) + '</button></div>';
+    if (E.isQuest(s)) h += '<div class="remote-row remote-quest" id="remoteQuest"><button data-act="questSkip" id="rmSkip"' + (s.quest.stage === 'ready' ? ' disabled' : '') + '>Skip ↷</button><button data-act="questShuffle" id="rmShuffle">🔀 Shuffle</button><button data-ui="questExit" id="rmQuestExit" class="quest-exit">Exit Trivia</button></div>';
     h += '<div class="remote-say" id="remoteSay"><b>Say:</b> “' + esc(coach.say) + '”<small>' + esc(coach.undo) + '</small></div>';
     if (s.phase === 'trivia' && E.triviaStage(s) === 'answer' && !E.triviaAllScored(s)) {
       h += '<div class="remote-score">';
@@ -1329,6 +1360,21 @@
   }
 
   var TV = {
+    quest: function (v, C) {
+      var Q = v.quest; if (!Q) return '<section class="qa"></section>';
+      if (Q.stage === 'ready') {
+        return '<section class="qa quest-ready" data-stage="ready"><div class="qr-card"><div class="qr-kicker">Side Quest</div><div class="qr-title">Trivia Only</div>' +
+          '<p class="qr-sub">Just for fun — no teams, no chips, no winners.</p>' + questSummaryHTML(Q) +
+          '<div class="qr-go">Press <b>Space</b> or tap <b>Start Trivia</b></div></div></section>';
+      }
+      var q = Q.q || {}, h = '<section class="qa quest-qa" data-stage="' + esc(Q.stage) + '"><div class="q-meta"><span class="era era-' + esc(q.era) + '">' + esc(q.eraLabel) + '</span>' + (q.topic ? '<span class="q-topic">' + esc(q.topic) + '</span>' : '') +
+        (q.difficulty ? '<span class="q-diff d-' + esc(q.difficulty) + '">' + esc(q.difficulty.charAt(0).toUpperCase() + q.difficulty.slice(1)) + '</span>' : '') + '<span class="qnum" data-qnum>Question ' + Q.number + '</span></div>';
+      h += '<div class="q-text">' + esc(q.q) + '</div>';
+      if (q.choices && Q.stage !== 'answer') h += '<div class="choices">' + q.choices.map(function (c, i) { return '<span><i>' + 'ABCD'[i] + '</i>' + esc(c) + '</span>'; }).join('') + '</div>';
+      if (Q.stage === 'answer') h += '<div class="answer reveal-in" data-answer><div class="ans-k">Answer</div><div class="ans">' + esc(q.a) + '</div>' + (q.fact ? '<div class="fact">' + esc(q.fact) + '</div>' : '') + '<div class="src">Source: ' + esc(q.source) + '</div></div>';
+      else h += '<div class="answer hidden-ans"><div class="ans-k">Answer hidden</div><div class="ans">Say it out loud!</div></div>';
+      return h + '</section>';
+    },
     welcome: function (v, C) {
       var h = '<section class="welcome"><div class="wl-hero"><div class="wl-kicker">Our $40 Christmas Gift Exchange</div><div class="wl-big">The Peoples Seated<br><em>Holiday Heist</em></div>';
       h += '<div class="wl-facts"><span><b>5</b> starting chips</span><span>Stay <b>seated</b> — runners do the walking</span><span><b>$40</b> gift or <b>2×$20</b> bundle + 3-word clue</span></div>' + (C ? '<div class="wl-host" data-welcome-host>Guests watch this screen. You run the night with <b>Next</b>.</div>' : '') + '</div>';
@@ -1869,8 +1915,9 @@
   function playMoreBtn(kind) { return btn('Play 1 More', kind === 'price' ? 'pricePlayMore' : 'triviaPlayMore', kind === 'price' ? (ui.priceDecade && ui.priceDecade !== 'all' ? [ui.priceDecade] : null) : null, 'gold-o', ' id="dkPlayMore" title="Add a bonus ' + (kind === 'price' ? 'item' : 'question') + ' to this round"'); }
   function roundCount(s, kind) { var ri = E.roundInfo(s, kind); return ri.number ? '<span class="dk-k dk-count" id="dkCount" title="Round progress">' + (ri.bonus ? 'Bonus ' : '') + ri.number + (ri.limit ? '/' + ri.limit : '') + '</span>' : ''; }
   var DOCK = {
+    quest: function () { return ''; },
     welcome: function (s) {
-      return btn('Start Game →', 'setPhase', ['lobby'], 'gold', ' id="dkStartGame"') + (s.players.length ? '' : btn('Load sample family', 'loadSample')) + uiBtn('Setup Drawer', 'tvDrawer', '', ' id="dkSetup2"') + (E.isRehearsal(s) ? '' : uiBtn('Rehearsal', 'rehearsalStart', '', ' id="dkRehearseDock" title="5-minute dry run on sample data — your real game is kept safe"'));
+      return btn('Start Game →', 'setPhase', ['lobby'], 'gold', ' id="dkStartGame"') + (s.players.length ? '' : btn('Load sample family', 'loadSample')) + uiBtn('Setup Drawer', 'tvDrawer', '', ' id="dkSetup2"') + (E.isRehearsal(s) ? '' : uiBtn('🎲 Trivia Only', 'questStart', '', ' id="dkQuestDock"') + uiBtn('Rehearsal', 'rehearsalStart', '', ' id="dkRehearseDock" title="5-minute dry run on sample data — your real game is kept safe"'));
     },
     lobby: function (s) {
       return '<span class="dk-k">' + s.players.length + ' players · ' + s.teams.length + ' teams · ' + s.gifts.length + ' gifts</span>' + (s.players.length ? '' : btn('Load sample 12-player family', 'loadSample')) +
@@ -1949,7 +1996,8 @@
     return h + '<button data-ui="tvStep" data-dir="1" id="dkNext" title="Next turn = pass (→)">Next →</button>';
   }
   function popHTML(s, pop) {
-    var h = popHead(({ wagers: 'Team wagers &amp; scoring', guesses: 'Whiteboard price guesses', labels: 'Story labels (shown on TV)', award: 'Award the Center Pot', bonus: 'Trivia Bonus Pot', steal: s.phase === 'lastcall' ? 'All-In Steal (every chip → victim)' : 'Steal a gift (4 chips → victim)', spotted: 'Who spotted the lie? (+1 each)', more: 'More actions' }[pop] || ''));
+    var h = popHead(({ qfilters: 'Trivia filters', wagers: 'Team wagers &amp; scoring', guesses: 'Whiteboard price guesses', labels: 'Story labels (shown on TV)', award: 'Award the Center Pot', bonus: 'Trivia Bonus Pot', steal: s.phase === 'lastcall' ? 'All-In Steal (every chip → victim)' : 'Steal a gift (4 chips → victim)', spotted: 'Who spotted the lie? (+1 each)', more: 'More actions' }[pop] || ''));
+    if (pop === 'qfilters') return h + '<div class="quest-filters">' + questFiltersHTML(s, 'qf-') + '<div class="gear-note">Changing a filter re-deals from the questions you have not seen yet.</div></div>';
     if (pop === 'more') {
       h += '<div class="pop-list">';
       h += uiBtn('Undo', 'undo', '', ' id="moreUndo"');
@@ -2008,8 +2056,8 @@
     var nav = PHASE_NAV.filter(function (p) { return p[0] === s.phase; })[0];
     var C = { used: false }, tmOn = E.timerVisible(s);
     if (!tmOn && tvui.pop === 'timer') tvui.pop = null;
-    C.round = '<button class="tvc-pill round-pill" data-ui="tvPop" data-pop="rounds" id="dkRound" aria-expanded="' + (tvui.pop === 'rounds') + '" title="Jump to another round">' + esc(PILL_LABEL[s.phase] || (nav ? nav[1] : s.phase)) + ' ▾</button>';
-    C.corner = '<div class="tv-corner tvc" data-ctl><div class="tc-row tc-util">' + (E.isRehearsal(s) ? uiBtn('Exit Rehearsal', 'rehearsalExit', 'rehearsal-exit', ' id="dkRehExit2" title="Leave the practice run — your real game comes back exactly as it was"') : '') + uiBtn('? Rules', 'tvRules', 'subtle', ' id="dkRules" title="Rules Card (R)"') + fsBtn('subtle', 'dkFullscreen') +
+    C.round = E.isQuest(s) ? '<span class="tvc-pill round-pill quest-pill" id="dkRound">Trivia Only</span>' : '<button class="tvc-pill round-pill" data-ui="tvPop" data-pop="rounds" id="dkRound" aria-expanded="' + (tvui.pop === 'rounds') + '" title="Jump to another round">' + esc(PILL_LABEL[s.phase] || (nav ? nav[1] : s.phase)) + ' ▾</button>';
+    C.corner = '<div class="tv-corner tvc" data-ctl><div class="tc-row tc-util">' + (E.isRehearsal(s) ? uiBtn('Exit Rehearsal', 'rehearsalExit', 'rehearsal-exit', ' id="dkRehExit2" title="Leave the practice run — your real game comes back exactly as it was"') : '') + (E.isQuest(s) ? uiBtn('Exit Trivia', 'questExit', 'rehearsal-exit quest-exit', ' id="dkQuestExit2" title="Leave Trivia Only — your real game comes back exactly as it was"') : uiBtn('? Rules', 'tvRules', 'subtle', ' id="dkRules" title="Rules Card (R)"')) + fsBtn('subtle', 'dkFullscreen') +
       '<button class="gear' + (tvui.pop === 'gear' ? ' on' : '') + '" data-ui="tvPop" data-pop="gear" id="dkGear" title="Settings &amp; more" aria-label="Settings" aria-expanded="' + (tvui.pop === 'gear') + '">⚙</button></div>' +
       (tmOn ? '<div class="tc-row tc-timer" role="group" aria-label="Timer controls">' + (s.timer.running ? btn('❚❚ Pause', 'timerPause', null, '', ' id="dkPause" title="Space"') : btn('▶ Start', 'timerStart', null, 'go', ' id="dkStart" title="Space"')) +
       btn('+15s', 'timerAdd', [15], '', ' id="dkPlus"') + btn('Reset', 'timerReset', null, 'subtle', ' id="dkReset"') +
@@ -2090,7 +2138,7 @@
   function writeSpare(reason, force) {
     try {
       if (typeof store === 'undefined' || !store) return false; var s = S();
-      if ((s.settings.spareBackup === false && !force) || (s.rehearsal && s.rehearsal.on)) return false;
+      if ((s.settings.spareBackup === false && !force) || (s.rehearsal && s.rehearsal.on) || E.isQuest(s)) return false;
       if (!s.players.length && !force) return false;
       localStorage.setItem(SPARE_KEY, JSON.stringify({ at: Date.now(), reason: reason || 'manual', phase: s.phase, players: s.players.length, json: store.exportJSON() }));
       var chip = document.getElementById('spareChip'); if (chip) chip.textContent = spareChipText();
@@ -2211,6 +2259,15 @@
     var t = String(text); if (ctx.measureText(t).width > maxW) { while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1); t += '…'; }
     return t;
   }
+  var posterLayout = {}; // v1.4.2: geometry of the last awards block drawn on the 16:9 poster (read by the tests)
+  window.__heist.posterLayout = posterLayout;
+  function pwrap(ctx, text, maxW, maxLines, font) {
+    ctx.font = font; var words = String(text).split(' '), out = [], cur = '';
+    words.forEach(function (w) { var t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width <= maxW || !cur) cur = t; else { out.push(cur); cur = w; } });
+    if (cur) out.push(cur);
+    if (out.length > maxLines) { var rest = out.slice(maxLines - 1).join(' '); out = out.slice(0, maxLines - 1); out.push(rest); }
+    return out.map(function (ln) { if (ctx.measureText(ln).width <= maxW) return ln; var t = ln; while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1); return t + '…'; });
+  }
   function drawPosterOn(canvas, s, opts, img) {
     var sq = opts.fmt === 'square', W = sq ? 1080 : 1920, H = sq ? 1080 : 1080; canvas.width = W; canvas.height = H;
     var c = canvas.getContext('2d'), d = posterData(s), SANS = 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
@@ -2241,6 +2298,37 @@
         c.fillStyle = '#cfe0d4'; c.fillText(pfit(c, a.detail, cw - 24, 20, '500', SANS), cx + 12, cy + 98);
       });
     }
+    // v1.4.2 wide poster: variable-height award cards — long names (a two-gift Most Stolen tie) wrap to a second line instead of crowding the next card
+    function awardsWide(x, y, w, maxY, max) {
+      label('Awards', x, y);
+      var items = d.sups.slice(0, max), tw = w - 28, top = y + 14, avail = maxY - top, PAD = 10, rects = [];
+      function lay(maxName, maxDet) {
+        return items.map(function (a) {
+          c.font = '700 28px ' + SANS; var fits = c.measureText(a.name).width <= tw, npx = fits ? 28 : 26;
+          var nm = fits ? [a.name] : maxName > 1 ? pwrap(c, a.name, tw, maxName, '700 26px ' + SANS) : [pfit(c, a.name, tw, 28, '700', SANS)];
+          c.font = '500 19px ' + SANS; var dt = c.measureText(a.detail).width <= tw ? [a.detail] : maxDet > 1 ? pwrap(c, a.detail, tw, maxDet, '500 19px ' + SANS) : [pfit(c, a.detail, tw, 19, '500', SANS)];
+          return { a: a, nm: nm, dt: dt, npx: npx, h: 8 + 20 + nm.length * 32 + 6 + dt.length * 24 + PAD };
+        });
+      }
+      var rows = lay(2, 2), gap = 10, sum = function () { return rows.reduce(function (t, r) { return t + r.h; }, 0) + gap * Math.max(0, rows.length - 1); };
+      if (sum() > avail) gap = 6;
+      if (sum() > avail) { rows = lay(2, 1); }
+      if (sum() > avail) { rows = lay(1, 1); gap = 6; }
+      var cy = top;
+      rows.forEach(function (r) {
+        var a = r.a, ty = cy + 8 + 18, rect = { title: a.title, x: x, y: cy, w: w, h: r.h, text: [] };
+        c.fillStyle = 'rgba(255,255,255,.10)'; c.fillRect(x, cy, w, r.h);
+        c.fillStyle = '#f4c95d'; c.font = '700 18px ' + SANS; c.fillText(pfit(c, a.title.toUpperCase(), tw, 18, '700', SANS), x + 14, ty); rect.text.push({ y: ty - 16, h: 20, s: a.title });
+        var ny = ty + 6;
+        c.fillStyle = '#fff'; c.font = '700 ' + r.npx + 'px ' + SANS;
+        r.nm.forEach(function (ln, k) { var by = ny + 26 + k * 32; c.fillText(ln, x + 14, by); rect.text.push({ y: by - r.npx + 4, h: r.npx + 8, s: ln, kind: 'name' }); });
+        var dy = ny + r.nm.length * 32 + 20;
+        c.fillStyle = '#cfe0d4'; c.font = '500 19px ' + SANS;
+        r.dt.forEach(function (ln, k) { var by = dy + k * 24; c.fillText(ln, x + 14, by); rect.text.push({ y: by - 17, h: 22, s: ln, kind: 'detail' }); });
+        rects.push(rect); cy += r.h + gap;
+      });
+      posterLayout.awards = rects; posterLayout.awardsBottom = cy - gap;
+    }
     function giftsCol(x, y, w, max, rowH) {
       label('Gifts', x, y);
       d.gifts.slice(0, max).forEach(function (r, i) { var yy = y + 44 + i * rowH; c.fillStyle = '#fff'; c.font = '600 24px ' + SANS; c.fillText(pfit(c, r.name, w * 0.38, 24, '600', SANS), x, yy); c.fillStyle = '#cfe0d4'; c.fillText(pfit(c, r.gift, w * 0.58, 24, '500', SANS), x + w * 0.4, yy); });
@@ -2248,13 +2336,14 @@
     }
     if (!sq) {
       var y1 = leaders(70, 250, 540); teams(70, y1 + 60, 540);
-      awards(660, 250, 600, 1, 92, 7);
+      awardsWide(660, 250, 600, H - 52, 7);
       giftsCol(1320, 250, 540, 14, 44);
     } else {
       var ya = leaders(60, 230, 460); teams(560, 230, 460);
       awards(60, 500, 960, 2, 92, 6);
       giftsCol(60, 500 + 20 + 3 * 106 + 50, 960, 3, 34);
     }
+    posterLayout.fmt = sq ? 'square' : 'wide'; posterLayout.W = W; posterLayout.H = H; if (sq) { posterLayout.awards = null; }
     if (img && opts.frame) { // optional family-photo frame
       var fw = sq ? 250 : 420, fh = sq ? 190 : 300, fx = sq ? W - fw - 50 : 70, fy = sq ? H - fh - 70 : H - fh - 80;
       c.save(); c.translate(fx + fw / 2, fy + fh / 2); c.rotate(-0.04); c.fillStyle = '#fff'; c.fillRect(-fw / 2 - 12, -fh / 2 - 12, fw + 24, fh + 52);
@@ -2340,6 +2429,21 @@
       btn(mr ? 'Enforce min raise: On' : 'Enforce min raise: Off', 'setEnforceMinRaise', [!mr], mr ? 'on' : '', ' id="dkMinRaise" aria-pressed="' + mr + '" title="Reject auction bids below current bid + the raise step"') +
       '</div><div class="gear-note"><b>Last Look</b> — gift holders on 4–5 chips who missed Last Call each get one optional ' + E.STEAL_COST + '-chip steal right after it (paid to the victim, no Counter-Shield). <b>Min raise</b> — an auction bid below current bid + the raise step is rejected with a message.</div></div>';
   }
+  function questBtnHTML(s, gold, id) {
+    if (E.isRehearsal(s)) return '';
+    return E.isQuest(s) ? uiBtn('Exit Trivia Only', 'questExit', 'gold', ' id="' + (id || 'hostQuestExit') + '"')
+      : uiBtn('🎲 Trivia Only · side quest', 'questStart', gold ? 'gold-o' : '', ' id="' + (id || 'hostQuest') + '" title="Stand-alone trivia — no teams, chips, wagers or winners. Your real game is saved untouched and comes back when you exit."');
+  }
+  function questStart() {
+    try { store.startQuest(); ui.menu = false; tvui.pop = null; tvui.drawer = false; ui.rulesOpen = false; ui.wizard = false; showToast('Trivia Only — your real game is saved safely'); }
+    catch (e) { showToast(e.heist ? e.message : 'Oops: ' + e.message, true); }
+    render();
+  }
+  function questExit() {
+    try { var r = store.exitQuest(); ui.menu = false; tvui.pop = null; showToast(r && r.restored ? 'Welcome back — your game is exactly as you left it' : 'Trivia Only closed'); }
+    catch (e) { showToast(e.heist ? e.message : 'Oops: ' + e.message, true); }
+    render();
+  }
   function rehearsalBtnHTML(s, gold) {
     return E.isRehearsal(s) ? uiBtn('Exit Rehearsal', 'rehearsalExit', 'gold', ' id="dkRehExit"')
       : uiBtn('Rehearsal mode · 5-min dry run', 'rehearsalStart', gold ? 'gold-o' : '', ' id="dkRehearse" title="Practice on sample family data — your real roster, gifts and progress are saved untouched and come back when you exit"');
@@ -2364,14 +2468,27 @@
       uiBtn('Re-count Chips', 'chipOpen', '', ' id="dkRecount" title="Check the real chips at the table any time — the table is the truth"') + '</div>';
     return g + '<div class="gear-note">Short dice: fewer rolls each for big groups (players with no chips in front always skip). The raise is the suggested bid step shown on the TV.</div>' + houseRulesHTML(s) + '</div>' + displayPrefsHTML(s);
   }
+  function questGearHTML(s, mode) {
+    var g = popHead('⚙ Trivia Only');
+    g += '<div class="gear-sec"><div class="gear-h">Filters</div>' + questFiltersHTML(s, 'qg-') + '</div>';
+    g += '<div class="gear-sec"><div class="gear-h">Display &amp; audio</div><div class="pop-list">' +
+      btn(s.settings.muted ? 'Sound Off' : 'Sound On', 'setMuted', [!s.settings.muted], s.settings.muted ? '' : 'on', ' id="dkSound"') +
+      btn(s.settings.snow ? 'Snow On' : 'Snow Off', 'setSnow', [!s.settings.snow], s.settings.snow ? 'on' : '', ' id="dkSnow"') +
+      btn(s.settings.scenes !== false ? 'Scenes On' : 'Scenes Off', 'setScenes', [s.settings.scenes === false], s.settings.scenes !== false ? 'on' : '', ' id="dkScenes"') +
+      uiBtn('Hide On-Screen Controls <kbd>H</kbd>', 'dockToggle', '', ' id="dkHide"') +
+      (mode === 'tv' ? uiBtn('Switch to Host Console', 'tvHost', '', ' id="dkHost"') : uiBtn('Exit Presentation', 'present', '', ' id="dkExit"')) + '</div></div>';
+    g += '<div class="gear-sec"><div class="gear-h">Leave</div><div class="pop-list">' + uiBtn('Exit Trivia Only — back to my game', 'questExit', 'gold', ' id="dkQuestExit3"') + '</div><div class="gear-note">Your roster, chips, gifts and progress were saved first and come back exactly as they were.</div></div>';
+    return g + paceGearHTML(s) + autoTimerGearHTML(s) + musicGearHTML(s);
+  }
   function gearHTML(s, mode) {
+    if (E.isQuest(s)) return questGearHTML(s, mode);
     var g = popHead('⚙ Settings &amp; Controls');
     g += '<div class="gear-sec"><div class="gear-h">Game &amp; round settings</div>' + roundLengthsHTML(s, true);
     g += '<div class="rl-row shuffle-row"><span class="rl-k">Shuffle</span><span class="rl-seg">' + btn('🔀 Shuffle Trivia', 'shuffleTrivia', null, '', ' id="dkShuffleTrivia" title="New random question order · back to Question 1"') + btn('🔀 Shuffle Price Items', 'shufflePrice', null, '', ' id="dkShufflePrice" title="New random item order · back to Item 1"') + '</span></div>';
     g += '<div class="rl-row"><span class="rl-k">Trivia era</span><span class="rl-seg">' + [['all', 'All'], ['classics', 'Classics'], ['movies', 'Movies'], ['modern', 'Modern']].map(function (e) { return btn(e[1], 'setEraFilter', [e[0]], 'seg-b' + ((s.trivia.eraFilter || 'all') === e[0] ? ' on' : ''), ' id="era-' + e[0] + '"'); }).join('') + '</span></div>';
     g += '<div class="rl-row"><span class="rl-k">Price decade</span><span class="rl-seg">' + [['all', 'All'], ['1950s', '50s'], ['1960s', '60s'], ['1970s', '70s'], ['1980s', '80s']].map(function (d) { return segBtn(d[1], (ui.priceDecade || 'all') === d[0], 'data-ui="tvDecade" data-v="' + d[0] + '" id="dec-' + d[0] + '"'); }).join('') + '</span></div>' + shuffleModesHTML(s) + '</div>';
     g += '<div class="gear-sec"><div class="gear-h">Rounds</div><div class="pop-list rounds-list">' + PHASE_NAV.map(function (p) { return btn(p[1], 'setPhase', [p[0]], p[0] === s.phase ? 'on' : '', ' id="gp-' + p[0] + '"'); }).join('') + '</div></div>';
-    g += '<div class="gear-sec"><div class="gear-h">Setup</div><div class="pop-list">' + uiBtn('Players · Teams · Gifts…', 'tvDrawer', 'gold-o', ' id="dkSetup"') + uiBtn('＋ Family questions &amp; items…', 'openQuestions', '', ' id="dkQuestions"') + hostQuickGear(s) + uiBtn('Rules Cards', 'tvRules') + rehearsalBtnHTML(s) + '</div></div>';
+    g += '<div class="gear-sec"><div class="gear-h">Setup</div><div class="pop-list">' + uiBtn('Players · Teams · Gifts…', 'tvDrawer', 'gold-o', ' id="dkSetup"') + uiBtn('＋ Family questions &amp; items…', 'openQuestions', '', ' id="dkQuestions"') + questBtnHTML(s, false, 'dkQuestGear') + hostQuickGear(s) + uiBtn('Rules Cards', 'tvRules') + rehearsalBtnHTML(s) + '</div></div>';
     g += '<div class="gear-sec"><div class="gear-h">Display, audio &amp; backup</div><div class="pop-list">' +
       btn(s.settings.muted ? 'Sound Off' : 'Sound On', 'setMuted', [!s.settings.muted], s.settings.muted ? '' : 'on', ' id="dkSound"') +
       btn(s.settings.snow ? 'Snow On' : 'Snow Off', 'setSnow', [!s.settings.snow], s.settings.snow ? 'on' : '', ' id="dkSnow"') +
@@ -2446,7 +2563,7 @@
   }
   function timesUpNow() { var s = S(); return !!(s && s.timer && E.timerState(s.timer, Date.now()).timesUp); }
   var TV_UI = {
-    chipOpen: function () { tvui.pop = null; act('chipPrompt', true); },
+    chipOpen: function () { if (E.isQuest(S())) return; tvui.pop = null; act('chipPrompt', true); },
     chipClose: function () { act('chipPrompt', false); },
     chipStep: function (el) {
       var pid = el.getAttribute('data-pid'), p = E.player(S(), pid); if (!p) return;
@@ -2495,7 +2612,7 @@
       act('autoAssignLeftovers');
     },
     tvAward: function (el) { if (act('lcrAwardPot', el.getAttribute('data-pid'))) { tvui.pop = null; render(); } },
-    scriptBack: function () { if (S().tv && S().tv.overlay === 'transition') { act('scriptNext'); return; } if (store.undo()) showToast('Undone'); else showToast('Nothing to undo'); },
+    scriptBack: function () { if (E.isQuest(S())) { var QS = S().quest; if (QS.stage === 'answer') act('questHideAnswer'); else if (QS.idx > 0 && QS.stage !== 'ready') act('questPrev'); else showToast('This is the first question'); return; } if (S().tv && S().tv.overlay === 'transition') { act('scriptNext'); return; } if (store.undo()) showToast('Undone'); else showToast('Nothing to undo'); },
     skipBonus: function () { act('skipBonusPrompt'); act('startTransition', 'price'); },
     musicToggle: function () {
       Music.unlock();
@@ -2552,7 +2669,7 @@
     wizardPrint: function () { window.print(); },
     photoDrop: function () {},
 
-    tvRules: function () { var s = S(); tvui.pop = null; tvui.drawer = false; if (s.tv.overlay === 'rules') act('setOverlay', null); else act('showRules', E.defaultRuleCard(s.phase)); },
+    tvRules: function () { var s = S(); if (E.isQuest(s)) return; tvui.pop = null; tvui.drawer = false; if (s.tv.overlay === 'rules') act('setOverlay', null); else act('showRules', E.defaultRuleCard(s.phase)); },
     tvNewGame: function () { if (window.confirm('Start a brand-new game? (You can Undo once.)')) { store.reset(); showToast('New game'); } }
   };
 
@@ -2592,9 +2709,9 @@
     h += hostHeader(s) + pieBarHTML(s);
     if (ui.present) h += presentHTML(s);
     else {
-      h += '<nav class="phase-nav" role="tablist">' + PHASE_NAV.map(function (p) { return '<button role="tab" class="' + (s.phase === p[0] ? 'on' : '') + '" data-act="setPhase" data-args=\'' + JSON.stringify([p[0]]) + '\'>' + p[1] + '</button>'; }).join('') + '</nav>';
+      if (!E.isQuest(s)) h += '<nav class="phase-nav" role="tablist">' + PHASE_NAV.map(function (p) { return '<button role="tab" class="' + (s.phase === p[0] ? 'on' : '') + '" data-act="setPhase" data-args=\'' + JSON.stringify([p[0]]) + '\'>' + p[1] + '</button>'; }).join('') + '</nav>';
       h += '<div class="host-grid"><div class="host-main">' + hostCoachHTML(s) + (E.timerVisible(s) ? timerDock(s) : '') + '<section class="panel phase-panel">' + (PANELS[s.phase] || PANELS.welcome)(s) + '</section></div>';
-      h += '<aside class="host-side">' + previewHTML(s) + ledgerHTML(s) + logHTML(s) + '</aside></div>';
+      h += '<aside class="host-side">' + previewHTML(s) + (E.isQuest(s) ? '' : ledgerHTML(s) + logHTML(s)) + '</aside></div>';
     }
     if (ui.rulesOpen) h += rulesModal(s);
     if (ui.wizard) h += wizardHTML(s);
@@ -2634,23 +2751,24 @@
   }
   function hostHeader(s) {
     return '<header class="host-head"><div class="hh-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><b>The Peoples Seated Holiday Heist</b><small>Game Master Controls</small></div></div>' +
+      (E.isQuest(s) ? '<div class="rehearsal-badge host quest-badge" data-quest-badge role="status"><b>TRIVIA ONLY</b><span>side quest · no chips or winners</span><button type="button" data-ui="questExit" id="hostQuestExitHead">Exit Trivia Only</button></div>' : '') +
       (E.isRehearsal(s) ? '<div class="rehearsal-badge host" data-rehearsal role="status"><b>REHEARSAL</b><span data-rehearsal-left>' + rehearsalLeftText(s) + '</span><button type="button" data-ui="rehearsalExit" id="hostRehExit">Exit Rehearsal</button></div>' : '') +
       '<div class="hh-util" role="group" aria-label="Display and sound">' + spareChipHTML(s) + fsBtn('', 'hostFullscreen') +
       '<button data-act="setMuted" data-args="' + args([!s.settings.muted]) + '" title="Sound effects" aria-pressed="' + !s.settings.muted + '"><span>' + (s.settings.muted ? 'Sound Off' : 'Sound On') + '</span></button>' +
       '<button data-act="setSnow" data-args="' + args([!s.settings.snow]) + '" title="Falling snow on TV"><span>' + (s.settings.snow ? 'Snow On' : 'Snow Off') + '</span></button>' +
       '<button data-act="setScenes" data-args="' + args([s.settings.scenes === false]) + '" id="scenesBtn" title="Festive backdrop scenes on TV"><span>' + (s.settings.scenes !== false ? 'Scenes On' : 'Scenes Off') + '</span></button>' +
       '<button data-ui="openClicker" id="clickerBtn" title="A Next / Back clicker for another tab on THIS computer — it will not work from a different phone"><span>Clicker (this computer)</span></button>' +
-      '<div class="menu-wrap"><button data-ui="menu" aria-expanded="' + ui.menu + '"><span>Backup ▾</span></button>' + (ui.menu ? '<div class="menu"><button data-ui="spareOpen" id="menuSpare">Spare backup…</button><button data-ui="openQuestions" id="menuQuestions">Family questions &amp; items…</button><button data-act="setHighContrast" data-args="' + args([!s.settings.highContrast]) + '" id="menuContrast">High contrast ' + (s.settings.highContrast ? 'On' : 'Off') + '</button><button data-act="setHostBig" data-args="' + args([!s.settings.hostBig]) + '" id="menuHostBig">Larger host text ' + (s.settings.hostBig ? 'On' : 'Off') + '</button><button data-ui="export">Export JSON backup</button><label class="filebtn">Import JSON backup<input type="file" accept="application/json,.json" data-ui-change="import"></label><button data-ui="reset" class="danger">Reset Game…</button></div>' : '') + '</div>' + '</div>' +
+      '<div class="menu-wrap"><button data-ui="menu" aria-expanded="' + ui.menu + '"><span>Backup ▾</span></button>' + (ui.menu ? '<div class="menu">' + (E.isQuest(s) || E.isRehearsal(s) ? '' : '<button data-ui="questStart" id="menuQuest">Trivia Only (side quest)…</button>') + '<button data-ui="spareOpen" id="menuSpare">Spare backup…</button><button data-ui="openQuestions" id="menuQuestions">Family questions &amp; items…</button><button data-act="setHighContrast" data-args="' + args([!s.settings.highContrast]) + '" id="menuContrast">High contrast ' + (s.settings.highContrast ? 'On' : 'Off') + '</button><button data-act="setHostBig" data-args="' + args([!s.settings.hostBig]) + '" id="menuHostBig">Larger host text ' + (s.settings.hostBig ? 'On' : 'Off') + '</button><button data-ui="export">Export JSON backup</button><label class="filebtn">Import JSON backup<input type="file" accept="application/json,.json" data-ui-change="import"></label><button data-ui="reset" class="danger">Reset Game…</button></div>' : '') + '</div>' + '</div>' +
       '<div class="hh-tools"><div class="hh-grp hh-launch" role="group" aria-label="Open the game">' +
       '<button class="gold" data-ui="launchTV" title="Open the TV display window">' + ICON.tv + '<span>Launch TV Display</span></button>' +
       '<button data-ui="tvMode" id="tvModeBtn" title="Run everything from one TV screen (controls on the TV)"><span>TV Mode (Single Screen)</span></button>' +
       '<button data-ui="present" class="' + (ui.present ? 'on' : '') + '" title="Single-screen presentation mode (P)"><span>' + (ui.present ? 'Exit Presentation' : 'Presentation Mode') + '</span></button>' +
-      '</div><div class="hh-grp hh-game" role="group" aria-label="Game aids">' +
+      '</div>' + (E.isQuest(s) ? '' : '<div class="hh-grp hh-game" role="group" aria-label="Game aids">' +
       '<button data-ui="rules" title="Rules Cards (R)" id="rulesBtn">' + ICON.book + '<span>Rules Cards</span><kbd>R</kbd></button>' +
       hostQuickHTML(s) +
       '<button data-ui="undo" ' + (store.canUndo() ? '' : 'disabled') + ' title="Undo (Ctrl+Z)"><span>Undo</span></button>' +
       '<button data-ui="chipOpen" id="hostChipsBtn" title="Count the real chips at the table and fix the totals — works in every round (C)"><span>Chip Totals…</span></button>' +
-      '</div></div></header>';
+      '</div>') + '</div></header>';
   }
 
   function hostCoachHTML(s) {
@@ -2669,7 +2787,7 @@
   }
   function previewHTML(s) {
     return '<section class="panel preview"><div class="pv-head"><b>TV Preview</b><span>exactly what the room sees</span></div><div class="pv-frame" id="tvPreview"></div>' +
-      '<div class="row tv-ovl">' + btn('Rules Card on TV', 'showRules', [E.defaultRuleCard(s.phase)], s.tv.overlay === 'rules' ? 'on' : '') + btn('Leaderboard on TV', 'setOverlay', [s.tv.overlay === 'leaderboard' ? null : 'leaderboard'], s.tv.overlay === 'leaderboard' ? 'on' : '') + (s.tv.overlay ? btn('Clear TV overlay', 'setOverlay', [null]) : '') + '</div></section>';
+      (s.quest && s.quest.on ? '' : '<div class="row tv-ovl">' + btn('Rules Card on TV', 'showRules', [E.defaultRuleCard(s.phase)], s.tv.overlay === 'rules' ? 'on' : '') + btn('Leaderboard on TV', 'setOverlay', [s.tv.overlay === 'leaderboard' ? null : 'leaderboard'], s.tv.overlay === 'leaderboard' ? 'on' : '') + (s.tv.overlay ? btn('Clear TV overlay', 'setOverlay', [null]) : '') + '</div>') + '</section>';
   }
   function ledgerHTML(s) {
     var h = '<section class="panel ledger-panel"><div class="pv-head"><b>Chip Ledger</b><span>Bank: ' + s.bank + ' · match physical stacks</span></div>' +
@@ -2745,9 +2863,20 @@
   }
 
   var PANELS = {
+    quest: function (s) {
+      var Q = s.quest, v = store.publicView(), lab = (v.script && v.script.next) || 'Next →', q = Q.stage === 'ready' ? null : (v.quest && v.quest.q);
+      var h = '<h2>Trivia Only <small class="muted">· side quest</small></h2><p class="muted">Just for fun — no teams, chips, wagers or winners. Your real game is saved and comes back exactly as it was when you exit.</p>';
+      h += '<div class="quest-now" id="questNow" data-stage="' + esc(Q.stage) + '">';
+      if (q) h += '<div class="qn-meta"><span class="era era-' + esc(q.era) + '">' + esc(q.eraLabel) + '</span>' + (q.topic ? '<span class="q-topic">' + esc(q.topic) + '</span>' : '') + (q.difficulty ? '<span class="q-diff d-' + esc(q.difficulty) + '">' + esc(q.difficulty) + '</span>' : '') + '<span>Question ' + v.quest.number + '</span></div><div class="qn-q">' + esc(q.q) + '</div>' +
+        (Q.stage === 'answer' ? '<div class="qn-a"><b>Answer:</b> ' + esc(q.a) + (q.fact ? '<small>' + esc(q.fact) + '</small>' : '') + '</div>' : '<div class="qn-a muted">Answer hidden — reveal it when they have guessed.</div>');
+      else h += questSummaryHTML(v.quest);
+      h += '</div><div class="row quest-ctl"><button data-ui="scriptBack" id="hostQBack">← Back</button>' + btn(lab, 'scriptNext', null, 'gold big', ' id="hostQNext"') + btn('Skip ↷', 'questSkip', null, '', ' id="hostQSkip"' + (Q.stage === 'ready' ? ' disabled' : '')) + btn('🔀 Shuffle', 'questShuffle', null, '', ' id="hostQShuffle"') + uiBtn('Exit Trivia Only', 'questExit', 'danger-o', ' id="hostQExit"') + '</div>';
+      h += '<div class="quest-meter muted" id="questMeter">' + v.quest.asked + ' asked · ' + v.quest.left + ' left in this set' + (v.quest.skipped ? ' · ' + v.quest.skipped + ' skipped' : '') + (v.quest.rounds > 1 ? ' · reshuffled ' + (v.quest.rounds - 1) + '×' : '') + '</div>';
+      return h + '<h3>Filters</h3><div class="quest-filters">' + questFiltersHTML(s, 'qh-') + '</div>';
+    },
     welcome: function (s) {
       return '<h2>Welcome Screen</h2><p>The TV shows the big welcome + level overview while everyone takes their seats. Pop up any <b>Rules Card</b> with the button up top or press <kbd>R</kbd>.</p>' +
-        '<div class="row">' + uiBtn('Run of Show setup wizard', 'wizardOpen', 'gold', ' id="welcomeWizard"') + btn('Go to Lobby / Roster →', 'setPhase', ['lobby'], 'gold') + btn('Show Overview Rules on TV', 'showRules', ['overview']) + (s.players.length ? '' : btn('Load sample 12-player family', 'loadSample')) + rehearsalBtnHTML(s, true) + '</div>' + rehearsalNote(s) +
+        '<div class="row">' + uiBtn('Run of Show setup wizard', 'wizardOpen', 'gold', ' id="welcomeWizard"') + btn('Go to Lobby / Roster →', 'setPhase', ['lobby'], 'gold') + btn('Show Overview Rules on TV', 'showRules', ['overview']) + (s.players.length ? '' : btn('Load sample 12-player family', 'loadSample')) + rehearsalBtnHTML(s, true) + questBtnHTML(s, true, 'hostQuest') + '</div>' + rehearsalNote(s) +
         '<ol class="howto"><li>Click <b>Launch TV Display</b> and drag that window onto the TV (double-click it for fullscreen).</li><li>Or use <b>Presentation Mode</b> if you are mirroring one screen — spoilers hide, a small GM bar floats at the bottom.</li><li>Want a Next/Back clicker? Open <b>Clicker (this computer)</b> in a second tab — it only works on this same computer, not from a different phone.</li><li>Everything saves automatically on this device and works offline.</li></ol>';
     },
     lobby: function (s) {
@@ -2938,6 +3067,7 @@
 
   /* ---------- events ---------- */
   var CHANGE_MAP = {
+    questTopic: function (id, v) { act('questSetFilter', { topic: v }); },
     renamePlayer: function (id, v) { act('renamePlayer', id, v); },
     setPlayerGen: function (id, v) { act('setPlayerGen', id, v); },
     assignTeam: function (id, v) { act('assignTeam', id, v); },
@@ -2999,7 +3129,7 @@
     render();
   }
   var UI = {
-    rehearsalStart: rehearsalStart, rehearsalExit: rehearsalExit,
+    rehearsalStart: rehearsalStart, rehearsalExit: rehearsalExit, questStart: questStart, questExit: questExit,
     launchTV: openTV,
     rules: function () { if (ui.rulesOpen) closeRules(); else openRules(); },
     closeRules: closeRules,

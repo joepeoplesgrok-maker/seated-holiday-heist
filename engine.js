@@ -1781,7 +1781,7 @@
     switch (s.phase) {
       case 'quest':
         if (!s.quest || s.quest.stage === 'ready') return o('Trivia Only · Side Quest', 'Just for fun — no teams, chips or winners');
-        return o('Trivia Only · Question ' + (s.quest.idx + 1), s.quest.stage === 'question' ? 'Think it over — say your answer out loud' : 'Here\'s the answer — how did you do?');
+        return o('Trivia Only · Question ' + (s.quest.idx + 1), s.quest.stage === 'question' ? 'Think it over — say your answer out loud' : 'Here\'s the answer — did you get it?');
       case 'welcome': return o('Welcome', 'Find a seat · the game is about to begin');
       case 'lobby': return o('Take your seats', 'Find your seat and your team');
       case 'lcr':
@@ -1885,7 +1885,7 @@
     var st = blk.steps[Math.min(idx, blk.steps.length - 1)];
     var label = '';
     try { label = scriptLabel(s, decks); } catch (e) { label = st.next; }
-    return { title: blk.title, say: st.say, next: label || st.next, undo: UNDO_LINE };
+    return { title: blk.title, say: st.say, next: label || st.next, undo: key === 'quest' ? 'Back goes to the previous step or question — nothing here counts for points.' : UNDO_LINE };
   }
 
   /* ---------------- Public (TV) projection: NO answers, prices, or lie before reveal ---------------- */
@@ -2079,7 +2079,7 @@
   function questShuffle(s, decks, now, rand) {
     questGuard(s); var q = s.quest; q.seen = []; q.idx = -1; q.stage = 'ready'; q.skipped = 0; q.rounds++; questReshuffle(s, decks, rand);
   }
-  function questSetFilter(s, decks, f) {
+  function questSetFilter(s, decks, f, now) {
     questGuard(s); var q = s.quest; f = f || {};
     if (f.difficulty != null) { if (QUEST_DIFFS.indexOf(f.difficulty) < 0) throw HeistError('Difficulty must be all, easy, medium or hard'); q.difficulty = f.difficulty; }
     if (f.era != null) { if (QUEST_ERAS.indexOf(f.era) < 0) throw HeistError('Unknown era'); q.era = f.era; }
@@ -2088,6 +2088,9 @@
     if (f.timerOn != null) q.timerOn = !!f.timerOn;
     if (!questPool(s, decks).length) throw HeistError('No questions match that mix — try a wider one');
     questReshuffleKeep(s, decks);
+    // v1.4.2: a question already on screen that no longer fits the new mix is replaced by a fresh one that does (timer starts over)
+    var cur = q.stage === 'ready' ? null : questFind(s, decks, q.seen[q.idx]);
+    if (cur && !questMatches(cur, q) && (f.era != null || f.difficulty != null || f.topic != null || f.useCustom != null)) { try { questDeal(s, decks, now == null ? Date.now() : now); } catch (e) { /* nothing unseen in this mix: keep the card; Next offers Play Again */ } }
   }
   // after a filter change keep what was already asked, and put the new pool in a fresh random order
   function questReshuffleKeep(s, decks) { questReshuffle(s, decks); }
@@ -2273,7 +2276,7 @@
       truthsSetPresenter: truthsSetPresenter, truthsSetLabel: truthsSetLabel, truthsPrompt: truthsPrompt, truthsSetLie: truthsSetLie, truthsReveal: truthsReveal, truthsResult: truthsResult,
       questNext: function (s) { return questNext(s, d(), now()); }, questReveal: function (s) { return questReveal(s, now()); }, questHideAnswer: questHideAnswer,
       questPrev: function (s) { return questPrev(s, d(), now()); }, questSkip: function (s) { return questSkip(s, d(), now()); }, questShuffle: function (s) { return questShuffle(s, d(), now()); },
-      questSetFilter: function (s, f) { return questSetFilter(s, d(), f); },
+      questSetFilter: function (s, f) { return questSetFilter(s, d(), f, now()); },
       auctionSelect: auctionSelect, auctionNext: auctionNext, auctionBid: auctionBid, auctionSetLeader: auctionSetLeader, auctionSell: auctionSell,
       claimLeftover: claimLeftover, autoAssignLeftovers: autoAssignLeftovers,
       swapStart: swapStart, swapAction: swapAction, lastCallStart: lastCallStart, lastCallAction: lastCallAction,

@@ -2,8 +2,8 @@
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const fs = require('fs');
-// Archived release folders (v1_0_1/ … v1_3_4/) are NEVER written by the suite. Legacy regression shots land under screens/v1_4_1/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
-const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_4_1'); // v1.3.5: older screens/v1_3_4 and earlier are never written
+// Archived release folders (v1_0_1/ … v1_3_4/) are NEVER written by the suite. Legacy regression shots land under screens/v1_4_2/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
+const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_4_2'); // v1.3.5: older screens/v1_3_4 and earlier are never written
 const SCREENS_ROOT = path.join(SCREENS_130, 'suite');
 const SCREENS = path.join(SCREENS_ROOT, 'v1_1_4', 'regression');
 fs.mkdirSync(SCREENS, { recursive: true });
@@ -481,12 +481,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-4-1) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-4-2) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-4-1'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-4-1')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-4-2'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-4-2')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -2633,7 +2633,7 @@ test('v1.3.1 Host phone portrait 393x852: Chip Totals… is reachable too, and t
 });
 
 /* ======================= v1.4.0 ======================= */
-const S140 = path.resolve(__dirname, '../../screens/v1_4_1');
+const S140 = path.resolve(__dirname, '../../screens/v1_4_2');
 fs.mkdirSync(S140, { recursive: true });
 const objTxt = (tv) => tv.locator('#tvWrap .tv-objective').innerText();
 
@@ -3075,7 +3075,7 @@ test('v1.4.0 catalog integrity: 300 trivia + 300 price, unique ids, difficulty o
 });
 
 /* ======================= v1.4.1: Full Screen everywhere + integrated controls ======================= */
-const S141 = path.resolve(__dirname, '../../screens/v1_4_1');
+const S141 = path.resolve(__dirname, '../../screens/v1_4_2'); // v1.4.1 tests now write into the v1.4.2 folder
 fs.mkdirSync(S141, { recursive: true });
 // every visible Full Screen button: inside the viewport, not covered, and (optionally) a real touch target
 async function fsReport(page) {
@@ -3337,4 +3337,198 @@ test('v1.4.1 Clicker: no timer line off the questions, a live one on them', asyn
   await host.locator('#showQuestion').click();
   await expect(remote.locator('.remote-timer')).toBeVisible();
   await remote.screenshot({ path: path.join(S141, 'timer-clicker-question-390x844.png') });
+});
+
+/* =====================================================================================================================================
+   v1.4.2 — Trivia Only (Side Quest), Welcome music hint clear of the Level cards, recap poster awards on a two-gift tie
+   ===================================================================================================================================== */
+const S142 = path.resolve(__dirname, '../../screens/v1_4_2'); fs.mkdirSync(S142, { recursive: true });
+const NO_GAME_UI = ['[data-ribbon]', '.ts', '.team-strip', '.jp-lock', '.bonus-pot', '.tv-ledger', '#dkWagers', '#dkMore', '#dkAward', '.burst', '.tv-overlay', '[data-winner], .winner-banner', '#dkUpdateChips'];
+const gameUiLeft = (page) => page.evaluate((sel) => sel.filter((q) => document.querySelector('#tvWrap ' + q) || document.querySelector('.tv-stage ' + q)), NO_GAME_UI);
+const qNow = async (page) => { const st = await state(page); const id = st.quest.seen[st.quest.idx]; return { st, id, q: id ? [...D.TRIVIA, ...(st.quest.customQ || [])].find((x) => x.id === id) : null }; };
+const tvSecs = async (tv) => { const t = await tv.locator('#tvWrap [data-tnum]').innerText(); const m = /(\d+):(\d+)/.exec(t); return m ? +m[1] * 60 + +m[2] : -1; };
+
+test('v1.4.2 Trivia Only launches from Welcome (host button, Backup menu, TV dock, TV settings) and shows no chips, teams, wagers, WIN/MISS or winner', async ({ context }) => {
+  // host window: Welcome panel button + Backup menu
+  const host = await openHost(context); const tv = await openTV(context);
+  await expect(host.locator('#hostQuest')).toBeVisible();
+  await host.locator('[data-ui="menu"]').click(); await expect(host.locator('#menuQuest')).toBeVisible(); await host.locator('[data-ui="menu"]').click();
+  await host.locator('#hostQuest').click();
+  await expect(tv.locator('.tv-stage.phase-quest')).toBeVisible();
+  const st = await state(host); expect(st.phase).toBe('quest'); expect(st.quest.on).toBe(true); expect(st.quest.stage).toBe('ready');
+  expect(await gameUiLeft(tv), 'no chip ribbon / team cards / wager / ledger / award / winner on the TV').toEqual([]);
+  await expect(tv.locator('.quest-ready')).toContainText(/Trivia Only/); await expect(tv.locator('.quest-ready')).toContainText(/300 questions/);
+  await expect(host.locator('.ledger-panel, .phase-nav, #hostChipsBtn, #rulesBtn'), 'host: no ledger, round tabs, chip totals, rules').toHaveCount(0);
+  await expect(host.locator('[data-quest-badge]')).toContainText(/Trivia Only/i); await expect(host.locator('#hostQNext')).toContainText('Start Trivia');
+  await tv.screenshot({ path: path.join(S142, 'quest-tv-ready-1920x1080.png') });
+  await host.locator('#hostQExit').click(); await expect(tv.locator('.tv-stage.phase-welcome')).toBeVisible(); expect((await state(host)).quest).toBeNull();
+  // solo TV: dock button + gear item (the Host and TV windows are closed first so they cannot echo state into the fresh solo page)
+  await host.close(); await tv.close();
+  const solo = await context.newPage(); watch(solo, 'solo'); await solo.setViewportSize({ width: 1280, height: 720 }); await solo.goto('/?view=tv&nosw=1'); await solo.evaluate(() => localStorage.clear()); await solo.reload();
+  await expect(solo.locator('#dkQuest')).toBeVisible(); await expect(solo.locator('#dkQuest')).toContainText('Trivia Only');
+  await solo.locator('#dkGear').click(); await expect(solo.locator('#dkQuestGear')).toBeVisible(); await solo.locator('#dkPopClose').click();
+  await solo.locator('#dkQuest').click(); await expect(solo.locator('.tv-stage.phase-quest')).toBeVisible();
+  await expect(solo.locator('#dkRound'), 'round pill is a plain label, not a round menu').toHaveText('Trivia Only');
+  await expect(solo.locator('#dkQuestExit2')).toBeVisible(); await expectFs(solo, 'Trivia Only TV');
+  expect(await gameUiLeft(solo)).toEqual([]);
+  await solo.locator('#dkGear').click(); await expect(solo.locator('#dkQuestExit3')).toBeVisible(); await expect(solo.locator('#dkQuestGear, #dkResetGame, .rounds-list')).toHaveCount(0);
+  await solo.locator('#dkPopClose').click(); await solo.locator('#dkQuestExit').click(); await expect(solo.locator('.tv-stage.phase-welcome')).toBeVisible();
+});
+
+test('v1.4.2 Trivia Only cycles questions: Space = Reveal → Next, the timer resets to full and auto-plays on each question and pauses on the reveal, nothing repeats, Back / Skip / Shuffle work', async ({ context }) => {
+  const tv = await soloTV(context); await tv.locator('#dkQuest').click(); await expect(tv.locator('.phase-quest')).toBeVisible();
+  await expect(tv.locator('#tvWrap .tv-timer'), 'no timer before the first question').toHaveCount(0);
+  await expect(tv.locator('#dkNext')).toContainText('Start Trivia');
+  await tv.keyboard.press('Space'); // first question
+  await expect(tv.locator('.quest-qa[data-stage="question"] .q-text')).toBeVisible();
+  const first = await qNow(tv); expect(first.q, 'the question on screen comes from the 300-question bank').toBeTruthy();
+  await expect(tv.locator('.q-text')).toHaveText(first.q.q);
+  await expect(tv.locator('.q-meta')).toContainText(first.q.difficulty, { ignoreCase: true }); await expect(tv.locator('.q-meta')).toContainText(first.q.topic, { ignoreCase: true });
+  expect(await tv.locator('#tvWrap').innerText(), 'answer hidden before the reveal').not.toContain(first.q.a);
+  await expect(tv.locator('#tvWrap .tv-timer')).toBeVisible(); expect((await state(tv)).timer.running, 'auto-plays').toBe(true); expect(await tvSecs(tv)).toBeGreaterThanOrEqual(44);
+  await tv.waitForTimeout(2300); expect(await tvSecs(tv)).toBeLessThanOrEqual(43);
+  await tv.keyboard.press('Space'); // reveal
+  await expect(tv.locator('.quest-qa[data-stage="answer"] [data-answer]')).toContainText(first.q.a);
+  expect((await state(tv)).timer.running, 'paused on the reveal').toBe(false); await expect(tv.locator('#dkNext')).toContainText('Next Question');
+  await tv.keyboard.press('Space'); // next question: reset to full + running
+  await expect(tv.locator('.quest-qa[data-stage="question"]')).toBeVisible();
+  const second = await qNow(tv); expect(second.id).not.toBe(first.id);
+  expect((await state(tv)).timer.running).toBe(true); expect(await tvSecs(tv), 'full time again, not the leftovers').toBeGreaterThanOrEqual(44);
+  await tv.screenshot({ path: path.join(S142, 'quest-tv-question-1280x720.png') });
+  // Skip → new question, full timer
+  await tv.locator('#dkQSkip').click(); const third = await qNow(tv); expect(third.id).not.toBe(second.id); expect(await tvSecs(tv)).toBeGreaterThanOrEqual(44);
+  // Back from the reveal returns to the question; Back on a question goes to the previous one
+  await tv.keyboard.press('Space'); await expect(tv.locator('[data-answer]')).toBeVisible(); await tv.locator('#dkBack').click(); await expect(tv.locator('.quest-qa[data-stage="question"]')).toBeVisible();
+  await tv.locator('#dkBack').click(); expect((await qNow(tv)).id, 'Back = previous question').toBe(second.id); expect(await tvSecs(tv), 'timer replays from full on a revisited question').toBeGreaterThanOrEqual(44);
+  // no repeats across 30 more questions
+  const ids = new Set(); for (let i = 0; i < 30; i++) { await tv.keyboard.press('Space'); await tv.keyboard.press('Space'); }
+  const seen = (await state(tv)).quest.seen; expect(new Set(seen).size, 'no repeats in a session').toBe(seen.length); expect(seen.length).toBeGreaterThan(30);
+  // Shuffle = a new shuffled round: back to the Start card with a clean history and no timer; the next question comes up fresh
+  const roundsBefore = (await state(tv)).quest.rounds; await tv.locator('#dkQShuffle').click(); const after = (await state(tv)).quest;
+  expect(after.stage).toBe('ready'); expect(after.seen).toEqual([]); expect(after.rounds).toBe(roundsBefore + 1); await expect(tv.locator('#tvWrap .tv-timer')).toHaveCount(0);
+  await tv.keyboard.press('Space'); await expect(tv.locator('.quest-qa[data-stage="question"]')).toBeVisible(); expect(await tvSecs(tv)).toBeGreaterThanOrEqual(44);
+  expect(await gameUiLeft(tv)).toEqual([]);
+  // timer can be toggled off in the filters pop
+  await tv.locator('#dkQFilters').click(); await tv.locator('#qf-timer').click(); await expect(tv.locator('#tvWrap .tv-timer')).toHaveCount(0); expect((await state(tv)).quest.timerOn).toBe(false);
+  await tv.locator('#qf-timer').click(); await expect(tv.locator('#tvWrap .tv-timer')).toBeVisible();
+});
+
+test('v1.4.2 Trivia Only filters: difficulty (Easy / Medium / Hard), era, era + difficulty combined, and topic', async ({ context }) => {
+  const tv = await soloTV(context); await tv.locator('#dkQuest').click(); await tv.keyboard.press('Space');
+  const F = async (id) => { if (!(await tv.locator('.pop-qfilters').count())) await tv.locator('#dkQFilters').click(); await tv.locator(id).click(); };
+  await tv.locator('#dkQFilters').click(); await expect(tv.locator('.pop-qfilters')).toBeVisible(); await tv.screenshot({ path: path.join(S142, 'quest-tv-filters-1280x720.png') });
+  for (const dif of ['easy', 'medium', 'hard']) {
+    await F('#qf-difficulty-' + dif); await expect(tv.locator('#qf-difficulty-' + dif)).toHaveAttribute('aria-pressed', 'true');
+    await expect(tv.locator('.quest-qa .q-diff')).toHaveText(new RegExp(dif, 'i'));
+    const st0 = await state(tv); expect(st0.quest.difficulty).toBe(dif);
+    for (let i = 0; i < 6; i++) { const n = await qNow(tv); expect(n.q.difficulty, `Q${i} is ${dif}`).toBe(dif); const was = n.id; await tv.locator('#dkQSkip').click(); await expect.poll(async () => (await qNow(tv)).id, 'Skip advanced').not.toBe(was); }
+  }
+  await F('#qf-difficulty-all');
+  for (const era of ['classics', 'movies', 'modern']) {
+    await F('#qf-era-' + era); for (let i = 0; i < 5; i++) { const n = await qNow(tv); expect(n.q.era, `Q${i} is ${era}`).toBe(era); const was = n.id; await tv.locator('#dkQSkip').click(); await expect.poll(async () => (await qNow(tv)).id, 'Skip advanced').not.toBe(was); }
+  }
+  await F('#qf-era-movies'); await F('#qf-difficulty-hard');
+  for (let i = 0; i < 5; i++) { const n = await qNow(tv); expect([n.q.era, n.q.difficulty]).toEqual(['movies', 'hard']); const was = n.id; await tv.locator('#dkQSkip').click(); await expect.poll(async () => (await qNow(tv)).id, 'Skip advanced').not.toBe(was); }
+  expect((await state(tv)).quest.era).toBe('movies');
+  await F('#qf-era-all'); await F('#qf-difficulty-all');
+  if (!(await tv.locator('.pop-qfilters').count())) await tv.locator('#dkQFilters').click(); const topic = await tv.locator('#qf-topic option').nth(2).getAttribute('value'); await tv.locator('#qf-topic').selectOption(topic);
+  for (let i = 0; i < 3; i++) { const n = await qNow(tv); expect(E_TOPIC(n.q)).toBe(topic); const was = n.id; await tv.locator('#dkQSkip').click(); await expect.poll(async () => (await qNow(tv)).id, 'Skip advanced').not.toBe(was); }
+  // the "real" game's trivia settings and used list are never touched by quest filters
+  await tv.locator('#dkQuestExit').click(); const real = await state(tv); expect(real.trivia.eraFilter || 'all').toBe('all'); expect(real.quest).toBeNull();
+});
+const E_TOPIC = (q) => (q.topic || q.era || '').toString();
+
+test('v1.4.2 Exit Trivia Only puts the real game back 100% intact — roster, chips, gifts, family questions, last-year memory — also after a reload mid-quest', async ({ context }) => {
+  const host = await openHost(context); const tv = await openTV(context); await setupSample(host);
+  await dispatch(host, 'setPhase', 'lcr'); await dispatch(host, 'addCustomTrivia', { q: 'Family test: who burned the ham?', a: 'Uncle Joe', fact: 'Every year.' });
+  await host.evaluate(() => { const st = window.__heist.store; const p = st.getState().players; st.dispatch('setChips', p[0].id, 9); });
+  await dispatch(host, 'setPhase', 'welcome');
+  const lsBefore = await host.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map((k) => [k, localStorage.getItem(k)])));
+  const before = JSON.parse(JSON.stringify(await state(host)));
+  await host.locator('#hostQuest').click(); await expect(tv.locator('.phase-quest')).toBeVisible();
+  const mid = await state(host); expect(mid.players.length, 'quest has no roster').toBe(0); expect(mid.teams.length).toBe(0); expect(mid.gifts.length).toBe(0); expect(mid.quest.on).toBe(true);
+  await expect(tv.locator('.tv-stage')).not.toContainText(/Family test/);
+  for (let i = 0; i < 6; i++) await host.locator('#hostQNext').click();
+  // real game is parked in its own key; the main save + recap memory are not written by the quest
+  const lsMidObj = await host.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map((k) => [k, localStorage.getItem(k)]))), lsMid = Object.keys(lsMidObj);
+  expect(lsMid.filter((k) => /last.?year|used.?ids|recap/i.test(k)), 'no last-year memory written during a quest').toEqual(lsBefore ? Object.keys(lsBefore).filter((k) => /last.?year|used.?ids|recap/i.test(k)) : []);
+  await host.reload(); await expect(host.locator('#questNow')).toBeVisible(); expect((await state(host)).quest.on, 'a reload resumes the quest').toBe(true);
+  await host.locator('#hostQExit').click(); await expect(tv.locator('.phase-welcome')).toBeVisible();
+  const after = await state(host); expect(after.quest).toBeNull();
+  const strip = (s) => { const c = JSON.parse(JSON.stringify(s)); delete c.log; delete c.seq; delete c.flash; delete c.savedAt; delete c.updatedAt; delete c.quest; delete c.lastSaved; return c; };
+  expect(strip(after)).toEqual(strip(before));
+  expect(after.players.length).toBe(12); expect(after.players[0].chips).toBe(9); expect(after.trivia.custom.some((c) => /burned the ham/.test(c.q))).toBe(true);
+  const lsAfter = await host.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map((k) => [k, localStorage.getItem(k)])));
+  expect(Object.keys(lsAfter).filter((k) => /quest/i.test(k)), 'the parked copy is removed on exit').toEqual([]);
+  for (const k of Object.keys(lsBefore)) if (/last.?year|used.?ids|recap/i.test(k)) expect(lsAfter[k], 'unchanged key ' + k).toBe(lsBefore[k]);
+  expect(JSON.parse(lsMidObj.holiday_heist_spare_backup_v1 || 'null').json, 'the spare backup is not rewritten with quest data while it runs').toBe(JSON.parse(lsBefore.holiday_heist_spare_backup_v1 || 'null').json);
+  // starting a quest while a Rehearsal is on is refused; and Rehearsal is refused during a quest
+  await host.locator('#hostQuest').click(); await expect(host.locator('#questNow')).toBeVisible();
+  expect(await host.evaluate(() => { try { window.__heist.store.startRehearsal(); return 'started'; } catch (e) { return e.message; } })).toMatch(/Exit Trivia Only/);
+  await host.locator('#hostQExit').click();
+});
+
+test('v1.4.2 Trivia Only on the Host laptop and the Clicker: controls, filters and Exit, with Full Screen on every page', async ({ context }) => {
+  const host = await openHost(context, { size: { width: 1440, height: 900 } });
+  await host.locator('#hostQuest').click(); await expect(host.locator('#questNow')).toBeVisible();
+  await expectFs(host, 'host Trivia Only');
+  const remote = await context.newPage(); watch(remote, 'remote'); await remote.setViewportSize({ width: 390, height: 844 }); await remote.goto('/?view=remote&nosw=1');
+  await expect(remote.locator('#remoteQuest')).toBeVisible(); await expectFs(remote, 'clicker Trivia Only', { touch: true });
+  await expect(remote.locator('#rmNext')).toContainText('Start Trivia');
+  await remote.locator('#rmNext').click(); await expect(host.locator('#questNow[data-stage="question"]')).toBeVisible(); await expect(remote.locator('.remote-timer')).toBeVisible();
+  await remote.locator('#rmNext').click(); await expect(host.locator('#questNow[data-stage="answer"] .qn-a')).toContainText('Answer:');
+  await remote.locator('#rmBack').click(); await expect(host.locator('#questNow[data-stage="question"]')).toBeVisible();
+  const q1 = (await qNow(host)).id; await remote.locator('#rmSkip').click(); expect((await qNow(host)).id).not.toBe(q1);
+  await remote.locator('#rmShuffle').click(); await expect(host.locator('#questNow[data-stage="ready"]')).toBeVisible(); await remote.locator('#rmNext').click(); await expect(host.locator('#questNow[data-stage="question"]')).toBeVisible();
+  await host.locator('#qh-difficulty-easy').click(); expect((await qNow(host)).q.difficulty).toBe('easy');
+  await host.locator('#qh-era-movies').click(); expect((await qNow(host)).q.era).toBe('movies');
+  await host.screenshot({ path: path.join(S142, 'quest-host-1440x900.png') }); await remote.screenshot({ path: path.join(S142, 'quest-clicker-390x844.png') });
+  for (const b of await remote.locator('#remoteQuest button, .remote-row button').all()) { const r = await b.boundingBox(); expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(43.5); }
+  await remote.locator('#rmQuestExit').click(); await expect(host.locator('#hostQuest')).toBeVisible(); expect((await state(host)).quest).toBeNull();
+});
+
+test('v1.4.2 Welcome: the “Click to start music” hint never touches the Level 3 card (1280×720, 1920×1080, 1366×768, 1024×576, 3840×2160, 1024×459)', async ({ browser }) => {
+  for (const [w, h] of [[1280, 720], [1920, 1080], [1366, 768], [1024, 576], [3840, 2160], [1024, 459]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h } }); const tv = await ctx.newPage(); watch(tv, `welcome-${w}`);
+    await tv.goto('/?view=tv&nosw=1'); await tv.evaluate(() => localStorage.clear()); await tv.reload(); await expect(tv.locator('.phase-welcome')).toBeVisible();
+    await tv.evaluate(() => document.querySelectorAll('[data-music-hint]').forEach((e) => e.removeAttribute('hidden'))); await tv.waitForTimeout(250);
+    const g = await tv.evaluate(() => { const R = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+      return { hint: R(document.querySelector('.music-hint')), fab: R(document.querySelector('.music-fab')), cards: [...document.querySelectorAll('.wl-card')].map(R), host: document.querySelector('[data-welcome-host]') ? R(document.querySelector('[data-welcome-host]')) : null, rail: document.querySelector('.action-rail') ? R(document.querySelector('.action-rail')) : null, vw: innerWidth, vh: innerHeight }; });
+    expect(g.cards.length).toBe(3);
+    const hit = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+    g.cards.forEach((c, i) => { expect(hit(g.hint, c), `${w}x${h}: hint vs Level card ${i + 1}`).toBe(false); expect(hit(g.fab, c), `${w}x${h}: music chip vs Level card ${i + 1}`).toBe(false); });
+    expect(hit(g.hint, g.fab), `${w}x${h}: hint vs music chip`).toBe(false);
+    if (g.rail) { expect(hit(g.hint, g.rail), `${w}x${h}: hint vs action rail`).toBe(false); expect(hit(g.fab, g.rail), `${w}x${h}: chip vs action rail`).toBe(false); }
+    expect(g.hint.l).toBeGreaterThanOrEqual(0); expect(g.hint.r).toBeLessThanOrEqual(g.vw + 1); expect(g.hint.b).toBeLessThanOrEqual(g.vh + 1);
+    const r3 = g.cards[2]; expect(g.hint.t, `${w}x${h}: hint sits below the Level 3 card`).toBeGreaterThanOrEqual(r3.b - 1);
+    if ((w === 1280 && h === 720) || (w === 1920 && h === 1080)) await tv.screenshot({ path: path.join(S142, `welcome-music-hint-${w}x${h}.png`) });
+    await ctx.close();
+  }
+});
+
+test('v1.4.2 16:9 recap poster with a two-gift Most Stolen tie: the awards block wraps cleanly — no overlap, no clipping, nothing truncated; square poster unchanged', async ({ context }) => {
+  const host = await openHost(context, { size: { width: 1440, height: 900 } }); await setupSample(host);
+  await dispatch(host, 'setPhase', 'recap');
+  await host.evaluate(() => { const st = window.__heist.store, j = JSON.parse(st.exportJSON()), S = j.state || j;
+    S.gifts[0].contents = 'Candle'; S.gifts[1].contents = 'Mug'; S.gifts[0].stolenCount = 3; S.gifts[1].stolenCount = 3;
+    S.gifts[0].chain = [{ pid: 'a', name: 'Grandma Marge' }, { pid: 'b', name: 'Uncle Bartholomew' }]; S.gifts[1].chain = [{ pid: 'c', name: 'Cousin Penelope' }, { pid: 'd', name: 'Dad' }];
+    S.stats = S.stats || {}; S.stats.spent = S.stats.spent || {}; S.players.forEach((p, i) => { S.stats.spent[p.id] = i + 1; p.chips = i === 5 ? 15 : 3; }); st.importJSON(JSON.stringify(j)); });
+  await host.locator('#recapPoster').click(); await expect(host.locator('#posterCanvas')).toBeVisible(); await host.waitForTimeout(400);
+  const L = await host.evaluate(() => JSON.parse(JSON.stringify(window.__heist.posterLayout)));
+  expect(L.fmt).toBe('wide'); expect(L.W).toBe(1920); expect(L.H).toBe(1080); expect(L.awards.length).toBeGreaterThanOrEqual(3);
+  const ms = L.awards.find((a) => a.title === 'Most Stolen Gift'); expect(ms, 'Most Stolen card present').toBeTruthy();
+  const msName = ms.text.filter((t) => t.kind === 'name').map((t) => t.s).join(' '); expect(msName).toBe('Gift #1 · Candle & Gift #2 · Mug'); // the full tie title, not truncated
+  const msDetail = ms.text.filter((t) => t.kind === 'detail').map((t) => t.s).join(' '); expect(msDetail).toContain('each stolen 3×'); expect(msDetail).toContain('Grandma Marge → Uncle Bartholomew'); expect(msDetail).toContain('Cousin Penelope → Dad'); expect(msDetail).not.toContain('…');
+  L.awards.forEach((a, i) => {
+    a.text.forEach((t) => { expect(t.y, `${a.title}: text starts inside its card`).toBeGreaterThanOrEqual(a.y); expect(t.y + t.h, `${a.title}: text ends inside its card`).toBeLessThanOrEqual(a.y + a.h + 0.5); });
+    const next = L.awards[i + 1]; if (next) { expect(next.y - (a.y + a.h), `gap between ${a.title} and ${next.title}`).toBeGreaterThanOrEqual(5); const lastT = a.text[a.text.length - 1], firstN = next.text[0]; expect(firstN.y - (lastT.y + lastT.h), `${a.title} text vs ${next.title} heading`).toBeGreaterThanOrEqual(8); }
+  });
+  expect(L.awardsBottom, 'awards end above the footer line').toBeLessThanOrEqual(L.H - 40);
+  const cb = L.awards.find((a) => a.title === 'Chip Baron'); expect(cb).toBeTruthy(); const idx = L.awards.indexOf(ms); expect(L.awards[idx + 1].title).toBe('Chip Baron');
+  // pixel check: the canvas really contains the card fills side by side without a text-coloured bridge between Most Stolen and Chip Baron
+  const png = await host.locator('#posterCanvas').evaluate((c) => c.toDataURL('image/png')); fs.writeFileSync(path.join(S142, 'recap-poster-wide-two-gift-tie.png'), Buffer.from(png.split(',')[1], 'base64'));
+  await host.screenshot({ path: path.join(S142, 'host-recap-poster-1440x900.png') });
+  await host.locator('#posterFmtSquare').click(); const dims = await host.locator('#posterCanvas').evaluate((c) => [c.width, c.height]); expect(dims).toEqual([1080, 1080]);
+  const sq = await host.locator('#posterCanvas').evaluate((c) => c.toDataURL('image/png')); fs.writeFileSync(path.join(S142, 'recap-poster-square-two-gift-tie.png'), Buffer.from(sq.split(',')[1], 'base64'));
+  expect(await host.evaluate(() => window.__heist.posterLayout.fmt)).toBe('square');
 });

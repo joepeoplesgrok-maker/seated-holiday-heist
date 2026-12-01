@@ -1524,3 +1524,53 @@ button:focus-visible, .tvc button:focus-visible { outline: 3px solid var(--gold-
 
 /* v1.4.1: no timer ring on Welcome / Lobby / Dice / Rules / transitions / Recap / Pie / the Trivia subject + wager screen */
 .tv-head.has-obj.no-timer { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand corner" "obj obj"; }
+
+/* ===== v1.4.2 — Welcome music hint: one row with the music chip, always below the Level cards ===== */
+.music-dock { position: absolute; right: calc(2.2 * var(--u)); bottom: calc(11 * var(--u)); z-index: 8; display: flex; flex-direction: row; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: calc(.7 * var(--u)); max-width: calc(100% - 4.4 * var(--u)); pointer-events: none; }
+.music-dock > * { pointer-events: auto; }
+.tv-stage.has-rail .music-dock { bottom: calc(10.2 * var(--u)); }
+.tv-stage.has-photo-frame .music-dock { right: auto; left: calc(2.6 * var(--u)); bottom: calc(13.8 * var(--u)); justify-content: flex-start; }
+.tv-stage.pie-on .music-dock { z-index: 40; }
+.tv-mode .tv-stage .music-dock, .tv-mode .tv-stage.has-rail .music-dock, .tv-mode .tv-stage.has-photo-frame .music-dock { bottom: calc(var(--rail-top, calc(10.2 * var(--u))) + 6px); right: calc(2.2 * var(--u)); left: auto; justify-content: flex-end; }
+.music-dock .music-fab, .music-dock .music-hint, .tv-stage .music-dock .music-fab, .tv-stage .music-dock .music-hint, .tv-mode .tv-stage .music-dock .music-fab, .tv-mode .tv-stage .music-dock .music-hint { position: static; transform: none; inset: auto; margin: 0; flex: 0 1 auto; }
+.music-dock .music-hint[hidden] { display: none; }
+
+/* ===== v1.4.2 — Trivia Only (Side Quest): no teams, chips, wagers or winners ===== */
+.q-diff { font: 800 calc(1.25 * var(--u))/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; padding: calc(.5 * var(--u)) calc(1 * var(--u)); border-radius: calc(3 * var(--u)); border: calc(.12 * var(--u)) solid currentColor; }
+.q-diff.d-easy { color: #8fe3a4; } .q-diff.d-medium { color: #ffd36b; } .q-diff.d-hard { color: #ff9a8a; }
+.quest-qa { justify-content: center; }
+.quest-qa .q-text { font-size: calc(4.2 * var(--u)); }
+.tv-stage.has-rail .quest-qa .q-text { font-size: calc(3.3 * var(--u)); }
+.tv-stage.tv-large .quest-qa .q-text { font-size: calc(4.4 * var(--u)); }
+.phase-quest .qnum { font-size: calc(1.6 * var(--u)); }
+.quest-ready { display: flex; align-items: center; justify-content: center; }
+.qr-card { text-align: center; max-width: calc(72 * var(--u)); padding: calc(2.4 * var(--u)) calc(4 * var(--u)); border: calc(.14 * var(--u)) solid rgba(232,194,122,.5); border-radius: calc(2.4 * var(--u)); background: rgba(6,19,13,.55); }
+.qr-kicker { font: 800 calc(1.5 * var(--u))/1 var(--sans); letter-spacing: .3em; text-transform: uppercase; color: var(--gold-2); }
+.qr-title { font: 700 calc(6.4 * var(--u))/1.05 var(--serif); margin: calc(.8 * var(--u)) 0; color: var(--cream); }
+.qr-sub { font: 500 calc(2 * var(--u))/1.3 var(--sans); color: var(--muted); margin: 0 0 calc(1.4 * var(--u)); }
+.qr-chips { display: flex; flex-wrap: wrap; gap: calc(.8 * var(--u)); justify-content: center; }
+.qr-chips span { font: 700 calc(1.5 * var(--u))/1 var(--sans); padding: calc(.7 * var(--u)) calc(1.3 * var(--u)); border-radius: 99px; background: rgba(255,255,255,.1); color: var(--cream); }
+.qr-go { margin-top: calc(1.6 * var(--u)); font: 600 calc(1.7 * var(--u))/1.2 var(--sans); color: var(--gold-2); }
+.quest-pill { cursor: default; }
+.quest-exit { background: #f4b73a !important; color: #1a1408 !important; font-weight: 800; border-color: #ffd36b !important; }
+.rehearsal-badge.quest-badge button { min-height: 44px; padding: 0 14px; }
+.quest-filters .rl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; }
+.quest-filters .rl-seg { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.quest-filters .seg-b, .quest-filters select { min-height: 44px; min-width: 44px; }
+.quest-filters select { max-width: 100%; }
+.pop-qfilters { max-width: min(92vw, 520px); }
+.quest-now { background: rgba(255,255,255,.06); border: 1px solid rgba(232,194,122,.35); border-radius: 12px; padding: 12px 14px; margin: 10px 0; }
+.qn-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; font-size: 13px; }
+.qn-meta .era, .qn-meta .q-topic, .qn-meta .q-diff { font-size: 12px; padding: 4px 9px; }
+.qn-q { font: 600 20px/1.3 var(--serif); }
+.qn-a { margin-top: 8px; font-size: 16px; }
+.qn-a small { display: block; opacity: .8; margin-top: 4px; }
+.quest-ctl { display: flex; flex-wrap: wrap; gap: 8px; }
+.quest-ctl button, .remote-quest button { min-height: 44px; }
+.remote-quest { display: flex; flex-wrap: wrap; gap: 8px; }
+.remote-quest button { flex: 1 1 30%; min-width: 44px; }
+.quest-meter { margin: 6px 0 2px; font-size: 13px; }
+.phase-quest .tv-foot .tip { max-width: 100%; }
+.rehearsal-badge.host { flex-wrap: wrap; justify-content: center; max-width: 100%; box-sizing: border-box; border-radius: 22px; }
+.rehearsal-badge.host.quest-badge { width: 100%; }
+@media (max-width: 700px) { .rehearsal-badge.host button { flex: 1 1 100%; } }

@@ -5,7 +5,7 @@ const { test, expect, chromium, webkit, firefox } = require('@playwright/test');
 const ENGINES = { chromium, webkit, firefox };
 const path = require('path');
 const fs = require('fs');
-const SHOTS = path.resolve(__dirname, '../../screens/v1_4_1'); // older screens/ folders are never written
+const SHOTS = path.resolve(__dirname, '../../screens/v1_4_2'); // older screens/ folders are never written
 fs.mkdirSync(path.join(SHOTS, 'suite'), { recursive: true });
 
 const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
@@ -152,6 +152,35 @@ for (const s of SIZES) {
       if (cm[0] < -1 || cm[2] > cm[4] + 1 || cm[1] < -1 || cm[3] > cm[5] + 1) problems.push('chip totals modal outside viewport ' + cm);
       await page.keyboard.press('Escape');
       await page.locator('#rulesBtn').click(); await page.waitForSelector('.rules-modal'); await check(page, 'host-rules', o);
+      await ctx.close();
+    });
+    test(`v1.4.2 Trivia Only: TV ready / question / answer / filters, Host panel and Clicker fit — no overflow, no chips or teams, 44px targets`, async ({ browser }) => {
+      let { ctx, page } = await open(browser, s, '/?view=tv&nosw=1');
+      await page.waitForSelector('.tv-stage');
+      await page.evaluate(() => { window.__heist.store.dispatch('loadSample'); window.__heist.store.startQuest(); });
+      await page.waitForSelector('.phase-quest'); await page.waitForTimeout(500);
+      const o = { tv: true, touch, next: true };
+      await check(page, 'quest-ready', o);
+      await D(page, 'scriptNext'); await page.waitForTimeout(450); await check(page, 'quest-question', o);
+      const none = await page.evaluate(() => ['[data-ribbon]', '.ts', '.team-strip', '.jp-lock', '.bonus-pot', '[data-ledger]', '.tv-ledger', '#dkWagers', '#dkMore', '.win, .lose'].filter((q) => document.querySelector(q)));
+      expect(none, 'no chip ribbon / team cards / wager / ledger / more-menu in Trivia Only').toEqual([]);
+      await D(page, 'scriptNext'); await page.waitForTimeout(300); await check(page, 'quest-answer', o);
+      await page.locator('#dkQFilters').click(); await page.waitForSelector('.pop-qfilters'); await page.waitForTimeout(250);
+      { const g = await page.evaluate(() => { const e = document.querySelector('.pop-qfilters'), r = e.getBoundingClientRect(), small = [...e.querySelectorAll('.seg-b, select')].map((b) => b.getBoundingClientRect()).filter((b) => b.width > 0 && Math.min(b.width, b.height) < 43.5).length; return { l: r.left, t: r.top, r: r.right, b: r.bottom, vw: innerWidth, vh: innerHeight, small, sh: e.scrollHeight, ch: e.clientHeight, de: document.documentElement.scrollWidth - innerWidth }; });
+        if (g.l < -1 || g.t < -1 || g.r > g.vw + 1 || g.b > g.vh + 1) problems.push('[quest-filters-pop] outside the viewport ' + [g.l, g.t, g.r, g.b].map(Math.round) + ' in ' + g.vw + 'x' + g.vh);
+        if (touch && g.small) problems.push('[quest-filters-pop] ' + g.small + ' filter controls < 44px');
+        if (g.de > 1) problems.push('[quest-filters-pop] horizontal scroll ' + g.de + 'px'); }
+      await page.screenshot({ path: path.join(SHOTS, `quest-tv-filters-${s.w}x${s.h}.png`) });
+      await ctx.close();
+      ({ ctx, page } = await open(browser, s, '/?nosw=1'));
+      await page.waitForSelector('.host-head');
+      await page.evaluate(() => { window.__heist.store.dispatch('loadSample'); window.__heist.store.startQuest(); }); await page.waitForSelector('#questNow'); await D(page, 'scriptNext'); await page.waitForTimeout(300);
+      await check(page, 'quest-host', { touch, host: true });
+      expect(await page.locator('.ledger-panel, .phase-nav, #hostChipsBtn').count(), 'no chip ledger, round tabs or chip button on the host in Trivia Only').toBe(0);
+      await page.screenshot({ path: path.join(SHOTS, `quest-host-${s.w}x${s.h}.png`) });
+      { const rp = await ctx.newPage(); rp.on('pageerror', (e) => problems.push('pageerror: ' + e.message)); await rp.goto('/?view=remote&nosw=1'); await rp.waitForSelector('#remoteQuest');
+        await check(rp, 'quest-clicker', { touch }); expect(await rp.locator('.remote-score, #rmNext').count()).toBe(1);
+        await rp.screenshot({ path: path.join(SHOTS, `quest-clicker-${s.w}x${s.h}.png`) }); }
       await ctx.close();
     });
     test(`Clicker (?view=remote)`, async ({ browser }) => {

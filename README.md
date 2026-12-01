@@ -1,6 +1,6 @@
 # The Peoples Seated Holiday Heist 🎄
 
-**Version 1.4.1**
+**Version 1.4.2**
 
 An offline-first PWA for running a family Christmas gift exchange. The game master runs it from a laptop or phone, and a TV shows the big screen. Dice, chips, whiteboards and gifts all stay physical. The app keeps the round, a huge timer, the questions and clues, an optional chip ledger, the gift board and the rules.
 
@@ -12,7 +12,7 @@ python3 -m http.server 8080      # from this folder
 # open http://localhost:8080/            (host controls)
 # click "Launch TV Display" → opens ?view=tv; drag it onto the TV and full-screen it (F11)
 ```
-Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-2-2`). You can also install it as an app.
+Host on GitHub Pages: push this folder to a repo, then Settings → Pages → deploy from branch (root). After the first load it works with no network (the service worker caches `holiday-heist-v1-4-2`). You can also install it as an app.
 
 **Single screen?** Click **TV Mode (Single Screen)** on the host, or open `?view=tv`. The controls are part of the presentation itself, so there is no separate control bar:
 - **Top left:** a round pill next to the title. Click it to jump to any round.
@@ -93,6 +93,16 @@ npx playwright test                        # UI: sync/no-leak, timer, rules card
 ```
 
 ## Changelog
+- **v1.4.2**: Trivia Only (Side Quest), plus two layout fixes from the v1.4.1 QA report.
+  - **Trivia Only (Side Quest):** a stand-alone trivia mode for passing the time, outside the game. No roster, teams, chips, wagers, scoring or winners. Start it from the host Welcome panel (**Trivia Only · side quest**), the host **Backup ▾** menu, the TV Welcome rail and dock (**🎲 Trivia Only**), or the TV ⚙ menu.
+  - **How it plays:** the TV shows a big question with an era / topic / difficulty badge. **Space** (or the big button, or the Clicker) does *Start → Reveal Answer → Next Question*. **Back** steps back (answer → question, question → the previous one). **Skip**, **Shuffle** (a new shuffled round), **Filters**, **Full Screen** (`F`) and **Exit Trivia** are always on screen. It draws at random from all 300 questions with no repeats in a session, and offers Play Again when a set is used up.
+  - **Filters:** Era (All / Classics / Movies / Modern, plus Family when you have your own questions), Difficulty (All / Easy / Medium / Hard), Topic, a Timer on/off switch and a Family Questions switch. Changing a filter replaces an on-screen question that no longer fits.
+  - **Timer:** the v1.4.1 rule. Hidden before the first question, resets to full and plays on every question that appears, pauses on the reveal, and can be turned off.
+  - **Safe by design:** like Rehearsal, your real game is copied to its own storage key and read back first; **Exit Trivia** restores it exactly (roster, chips, gifts, family questions, phase, undo history). Trivia Only never writes the saved game, the family roster, the last-year used-question memory or the spare backup, and a reload mid-quest resumes it. Rounds, Rehearsal, Reset and Import are refused until you exit.
+  - **Every view:** TV (1080p, 720p, 4K), the Host console (a quest panel, no ledger or chip tools), the Clicker (Skip / Shuffle / Exit) and phones at 320 to 915 px, with 44 px touch targets and no overflow.
+  - **Fix (Welcome):** the "Click to start music" hint and the music chip now share one row below the Level cards, so the hint can no longer cover the *Auction & Final Swap* card at 1280×720 or 1920×1080.
+  - **Fix (recap poster, 16:9):** the awards block uses variable-height cards. Long titles, such as a two-gift *Most Stolen Gift* tie, wrap onto a second line, the steal-chain detail wraps instead of being cut, and spacing between cards is kept. The square poster is unchanged.
+  - Service-worker cache is `holiday-heist-v1-4-2`.
 - **v1.4.1**: Full Screen on every view, and a more game-like control layout.
   - **Full Screen button (`⤢ Full Screen` / `⤡ Exit Full Screen`, also the `F` key):** on every TV round, in TV overlays (Rules card, chip prompt, Pause for Pie), on the TV with on-screen controls hidden, on the Host console (every round, plus a floating copy over the wizard, sheets and modals) and on the Clicker. It uses the Fullscreen API (with the `webkit` prefix), listens for `fullscreenchange` so every button shows the real state (`aria-pressed`, tooltip, label), and on browsers with no fullscreen support (iPhone Safari) shows a hint: Share → Add to Home Screen. A blocked request shows a message instead of failing silently. It is at least 44×44 px on touch.
   - **TV controls:** the top-right corner is now a tidy cluster: `? Rules`, `Full Screen`, `⚙` in one row and Start / +15s / Reset / Set as one segmented timer pill. Long titles shrink to fit their column, which fixes the 1280×720 lobby title running under the timer buttons. The "Click to start music" prompt sits above the music chip instead of over the cards.

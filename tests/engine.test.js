@@ -2006,3 +2006,16 @@ test('v1.4.2 Trivia Only: never touches last-year memory, survives a reload, and
   const r = st2.exitQuest(); assert.equal(r.players, 12); assert.equal(st2.getState().prior.trivia.length, 0);
   const lone = E.createStore({ decks: D }); lone.startQuest(); lone.exitQuest(); assert.equal(E.isQuest(lone.getState()), false);
 });
+
+test('v1.4.2 Trivia Only: changing a filter replaces an on-screen question that no longer fits, with a fresh timer; Shuffle starts a new shuffled round', () => {
+  const { st, now, adv } = questStore(); st.startQuest();
+  st.dispatch('questNext'); // first question up
+  const S = () => st.getState();
+  st.dispatch('questSetFilter', { difficulty: 'hard' });
+  let cur = E.questCurrent(S(), D); assert.equal(cur.difficulty, 'hard', 'the card on screen now fits the Hard filter');
+  adv(20000); st.dispatch('questSetFilter', { era: 'movies' });
+  cur = E.questCurrent(S(), D); assert.equal(cur.era, 'movies'); assert.equal(cur.difficulty, 'hard'); assert.equal(Math.round(E.timerRemaining(S().timer, now()) / 1000), 45, 'a re-dealt question starts from full time');
+  const asked = S().quest.seen.length; st.dispatch('questSetFilter', { timerOn: false }); assert.equal(S().quest.seen.length, asked, 'a non-matching-filter tweak (timer) never re-deals');
+  const ids = S().quest.seen.slice(); assert.equal(new Set(ids).size, ids.length);
+  st.dispatch('questShuffle'); assert.equal(S().quest.stage, 'ready'); assert.equal(S().quest.seen.length, 0); assert.equal(S().quest.rounds, 2);
+});
