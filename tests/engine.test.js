@@ -1418,3 +1418,192 @@ test('v1.3.0 settings: bid step, large type, time\'s-up chime, auction timer lab
   assert.equal(r.players[0].chips, 9); assert.equal(E.publicView(r, D).recount, false);
   E.chipPrompt(r, true); E.setPhase(r, 'price'); assert.equal(r.lcr.chipPrompt, false);
 });
+
+/* ---------------- v1.4.0: recap superlatives, house rules, rehearsal ---------------- */
+function sampleGame() { const s = E.createInitialState(); E.loadSample(s); return s; }
+function giveGifts(s) { s.gifts.forEach((g, i) => { g.status = 'owned'; g.ownerId = s.players[i].id; g.contents = 'G' + (i + 1); }); }
+const by = (sup, k) => sup.find(x => x.key === k);
+
+test('v1.4.0 superlatives: a fresh / v1.3.5-shaped save shows no new awards and does not crash', () => {
+  const s = sampleGame();
+  const old = JSON.parse(JSON.stringify(s));
+  delete old.rehearsal; delete old.lastcall.near; delete old.lastcall.lookFrom; delete old.settings.lastLook; delete old.settings.enforceMinRaise;
+  const m = E.migrateState(old);
+  assert.equal(m.settings.lastLook, false); assert.equal(m.settings.enforceMinRaise, false); assert.equal(m.rehearsal, null);
+  assert.equal(m.lastcall.lookFrom, -1); assert.deepEqual(m.lastcall.near, []);
+  const keys = E.superlatives(m, D).map(x => x.key);
+  for (const k of ['targeted', 'lastcall', 'triviaTeam', 'triviaStreak', 'price']) assert.ok(!keys.includes(k), k + ' must not show when it did not happen');
+});
+
+test('v1.4.0 superlatives: Biggest Thief, Most Targeted, Most Shielded are tie-aware and data-backed', () => {
+  const { s, a, b, c } = swapGame();
+  E.swapAction(s, 'steal', b);   // a steals from b
+  E.swapAction(s, 'pass');       // b passes
+  E.swapAction(s, 'shield');     // c shields
+  E.swapAction(s, 'pass');
+  const sup = E.superlatives(s, D);
+  assert.equal(by(sup, 'thief').title, 'Biggest Thief'); assert.equal(by(sup, 'thief').name, 'P1');
+  assert.equal(by(sup, 'targeted').title, 'Most Targeted'); assert.equal(by(sup, 'targeted').name, 'P2'); assert.match(by(sup, 'targeted').detail, /1×/);
+  assert.equal(by(sup, 'shield').title, 'Most Shielded'); assert.equal(by(sup, 'shield').name, 'P3');
+  s.stats.steals[b] = 1; // tie → both names
+  assert.equal(by(E.superlatives(s, D), 'thief').name, 'P1 & P2');
+});
+
+test('v1.4.0 superlatives: Closest to Last Call = most chips under 6 when Last Call began', () => {
+  const s = sampleGame(); giveGifts(s);
+  const [p1, p2, p3, p4] = s.players;
+  s.players.forEach(p => { p.chips = 1; });
+  p1.chips = 7; p2.chips = 5; p3.chips = 5; p4.chips = 3;
+  E.setPhase(s, 'lastcall');
+  const a = by(E.superlatives(s, D), 'lastcall');
+  assert.equal(a.name, p2.name + ' & ' + p3.name); assert.match(a.detail, /5 chips.*one chip short/);
+  const none = sampleGame(); giveGifts(none); none.players.forEach(p => { p.chips = 8; }); E.setPhase(none, 'lastcall');
+  assert.ok(!by(E.superlatives(none, D), 'lastcall'), 'nobody under 6 → no award');
+});
+
+test('v1.4.0 superlatives: Best Trivia Team and Best Trivia Streak come from scored questions', () => {
+  const s = sampleGame(); const [t1, t2] = s.teams;
+  const mark = (key, w1, w2) => { s.phase = 'trivia'; E.resolveTeam(s, t1.id, w1, key); E.resolveTeam(s, t2.id, w2, key); };
+  mark('trivia:c01', true, false); mark('trivia:c02', true, true); mark('trivia:c03', true, false); mark('trivia:c04', false, true);
+  const sup = E.superlatives(s, D);
+  assert.equal(by(sup, 'triviaTeam').name, t1.name); assert.equal(by(sup, 'triviaTeam').detail, '3 of 4 right');
+  assert.equal(by(sup, 'triviaStreak').name, t1.name); assert.equal(by(sup, 'triviaStreak').detail, '3 right in a row');
+  const s2 = sampleGame(); s2.phase = 'trivia'; E.resolveTeam(s2, s2.teams[0].id, true, 'trivia:c01'); E.resolveTeam(s2, s2.teams[1].id, false, 'trivia:c01');
+  assert.ok(by(E.superlatives(s2, D), 'triviaTeam')); assert.ok(!by(E.superlatives(s2, D), 'triviaStreak'), 'a streak needs 2+');
+});
+
+test('v1.4.0 superlatives: Sharpest Price Guesser = closest winning under-bid (exact beats close)', () => {
+  const s = sampleGame(); const [t1, t2] = s.teams; s.phase = 'price';
+  const it = D.PRICE.find(p => p.price >= 10), it2 = D.PRICE.filter(p => p.price >= 10)[1];
+  s.price.currentId = it.id; E.priceSetGuess(s, t1.id, it.price - 2); E.priceSetGuess(s, t2.id, it.price + 5);
+  E.priceAutoScore(s, D);
+  let a = by(E.superlatives(s, D), 'price');
+  assert.equal(a.name, t1.name); assert.match(a.detail, /\$2 under the price on /); assert.ok(a.detail.includes(it.name));
+  s.price.currentId = it2.id; s.price.revealed = false; s.price.result = null; s.price.guesses = {};
+  E.priceSetGuess(s, t2.id, it2.price); E.priceAutoScore(s, D);
+  a = by(E.superlatives(s, D), 'price'); assert.equal(a.name, t2.name); assert.match(a.detail, /Nailed the exact price/);
+  const bust = sampleGame(); bust.phase = 'price'; bust.price.currentId = it.id; E.priceSetGuess(bust, bust.teams[0].id, it.price + 9); E.priceAutoScore(bust, D);
+  assert.ok(!by(E.superlatives(bust, D), 'price'), 'a bust is not a sharp guess');
+});
+
+test('v1.4.0 house rules are OFF by default and the TV projection says so', () => {
+  const s = E.createInitialState();
+  assert.equal(s.settings.lastLook, false); assert.equal(s.settings.enforceMinRaise, false);
+  const v = E.publicView(s, D); assert.equal(v.settings.lastLook, false); assert.equal(v.settings.enforceMinRaise, false); assert.equal(v.rehearsal, null);
+});
+
+test('v1.4.0 enforce minimum raise: bids below current + step are rejected with a clear message', () => {
+  const s = sampleGame(); s.phase = 'auction';
+  E.auctionBid(s, 1, 'add'); E.auctionBid(s, 1, 'add'); assert.equal(s.auction.bid, 2, 'off by default: any raise works');
+  E.setBidStep(s, 2); E.setEnforceMinRaise(s, true);
+  assert.throws(() => E.auctionBid(s, 1, 'add'), /minimum raise is \+2.*at least 4.*current bid 2/);
+  assert.equal(s.auction.bid, 2, 'rejected bid changes nothing');
+  assert.throws(() => E.auctionBid(s, 3, 'set'), /at least 4/);
+  E.auctionBid(s, 2, 'add'); assert.equal(s.auction.bid, 4);
+  E.auctionBid(s, 7, 'set'); assert.equal(s.auction.bid, 7);
+  E.auctionBid(s, -1, 'add'); assert.equal(s.auction.bid, 6, 'the −1 correction is allowed');
+  E.auctionBid(s, 0, 'set'); assert.equal(s.auction.bid, 0, 'clearing is allowed');
+  E.setEnforceMinRaise(s, false); E.auctionBid(s, 1, 'add'); assert.equal(s.auction.bid, 1);
+});
+
+function lookGame(on) {
+  const s = sampleGame(); giveGifts(s);
+  const [p1, p2, p3, p4, p5] = s.players;
+  p1.chips = 7; p2.chips = 5; p3.chips = 4; p4.chips = 3; p5.chips = 2;
+  s.players.slice(5).forEach(p => { p.chips = 1; });
+  E.setLastLook(s, on);
+  E.setPhase(s, 'lastcall');
+  return { s, p1, p2, p3, p4, p5 };
+}
+
+test('v1.4.0 Last Look OFF: only 6+ chips get Last Call (unchanged)', () => {
+  const { s, p1 } = lookGame(false);
+  assert.deepEqual(s.lastcall.queue, [p1.id]); assert.equal(s.lastcall.lookFrom, -1); assert.equal(E.lastLookTurn(s), false);
+});
+
+test('v1.4.0 Last Look ON: 4–5 chip gift holders who missed Last Call get one optional 4-chip steal after it', () => {
+  const { s, p1, p2, p3, p4 } = lookGame(true);
+  assert.deepEqual(s.lastcall.queue, [p1.id, p2.id, p3.id]); assert.equal(s.lastcall.lookFrom, 1);
+  assert.equal(E.lastLookTurn(s), false);
+  E.lastCallAction(s, 'pass');                      // p1 passes regular Last Call
+  assert.equal(E.lastLookTurn(s), true); assert.equal(E.lastCallActive(s), p2.id);
+  assert.equal(E.stealCost(s, p2.id), 4, 'Last Look costs the plain 4 chips, not all-in');
+  assert.match(E.objective(s).text, /optional 4-chip steal or pass/); assert.equal(E.objective(s).kicker, 'Last Look');
+  assert.equal(E.publicView(s, D).lastcall.look, true);
+  assert.match(E.hostCoach(s, D).say, /LAST LOOK/);
+  const t0 = total(s) + s.bank, victimGift = E.giftOf(s, p4.id).id;
+  assert.throws(() => E.lastCallAction(s, 'counter'), /Last Look/);
+  E.lastCallAction(s, 'steal', p4.id);              // p2 (5 chips) steals p4's gift: 4 chips to p4, no counter-shield prompt
+  assert.equal(s.lastcall.pending, null);
+  assert.equal(E.player(s, p2.id).chips, 1); assert.equal(E.player(s, p4.id).chips, 7);
+  assert.equal(E.giftOf(s, p2.id).id, victimGift);
+  assert.equal(total(s) + s.bank, t0, 'chips conserved');
+  assert.equal(E.lastCallActive(s), p3.id);
+  E.lastCallAction(s, 'pass'); assert.equal(s.lastcall.done, true);
+});
+
+test('v1.4.0 Last Look: frozen gifts are safe, and a toggle mid-Last-Call rebuilds the queue', () => {
+  const { s, p1, p2, p3 } = lookGame(true);
+  E.giftOf(s, p3.id).frozen = true;
+  E.lastCallAction(s, 'pass');
+  assert.throws(() => E.lastCallAction(s, 'steal', p3.id), /FROZEN/);
+  E.setLastLook(s, false); // switch off before the Look portion is over? we're already in it → no change
+  assert.equal(E.lastLookTurn(s), true);
+  const g = lookGame(false); assert.deepEqual(g.s.lastcall.queue, [g.p1.id]);
+  E.setLastLook(g.s, true);
+  assert.deepEqual(g.s.lastcall.queue, [g.p1.id, g.p2.id, g.p3.id]); assert.equal(g.s.lastcall.lookFrom, 1);
+  E.setLastLook(g.s, false); assert.deepEqual(g.s.lastcall.queue, [g.p1.id]); assert.equal(g.s.lastcall.lookFrom, -1);
+});
+
+test('v1.4.0 Last Look counts toward the thief stats', () => {
+  const { s, p1, p2, p4 } = lookGame(true);
+  E.lastCallAction(s, 'pass'); E.lastCallAction(s, 'steal', p4.id);
+  assert.equal(s.stats.steals[p2.id], 1); assert.equal(s.stats.timesStolenFrom[p4.id], 1);
+});
+
+test('v1.4.0 rehearsal: sample data, 5-minute badge state, and the real game comes back untouched', () => {
+  const storage = memStorage(); let t = 1000000;
+  const store = E.createStore({ storage, decks: D, now: () => t });
+  store.dispatch('addPlayers', 'Mom, Dad, Gran'); store.dispatch('addGift', 'warm cozy socks', 'single');
+  store.dispatch('setChips', store.getState().players[0].id, 9);
+  const real = JSON.stringify(store.getState());
+  const depth = store.undoDepth();
+  const r = store.startRehearsal(); assert.equal(r.minutes, 5);
+  let s = store.getState();
+  assert.equal(E.isRehearsal(s), true); assert.equal(s.players.length, 12); assert.equal(s.gifts.length, 12); assert.equal(s.rehearsal.endsAt - s.rehearsal.startedAt, 5 * 60000);
+  assert.equal(E.rehearsalLeftMs(s, t + 60000), 4 * 60000); assert.equal(E.rehearsalLeftMs(s, t + 9e6), 0);
+  assert.equal(E.publicView(s, D).rehearsal.on, true);
+  assert.ok(JSON.parse(storage.getItem(E.STORAGE_KEY)).rehearsal.on, 'the badge state is in the shared save so Host and TV both see it');
+  assert.ok(storage.getItem(E.REHEARSAL_BACKUP_KEY), 'real game is in its own key'); assert.equal(store.rehearsalBackupInfo().players, 3);
+  // play around in the rehearsal: nothing may touch the real backup
+  store.dispatch('setPhase', 'lcr'); store.dispatch('setChips', store.getState().players[0].id, 0);
+  assert.throws(() => store.startRehearsal(), /already running/);
+  assert.throws(() => store.reset(), /Exit Rehearsal first/);
+  assert.throws(() => store.importJSON(JSON.stringify({ state: JSON.parse(real) })), /Exit Rehearsal first/);
+  const out = store.exitRehearsal();
+  assert.equal(out.restored, true); assert.equal(out.players, 3);
+  s = store.getState();
+  assert.equal(E.isRehearsal(s), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(s)), JSON.parse(JSON.stringify(E.migrateState(JSON.parse(real)))), 'roster, gifts, chips and progress are exactly as before');
+  assert.equal(store.undoDepth(), depth, 'undo history came back too');
+  assert.equal(storage.getItem(E.REHEARSAL_BACKUP_KEY), null, 'backup cleared once restored');
+  assert.deepEqual(JSON.parse(storage.getItem(E.STORAGE_KEY)).players.map(p => p.name), ['Mom', 'Dad', 'Gran']);
+  assert.throws(() => store.exitRehearsal(), /Not in rehearsal/);
+});
+
+test('v1.4.0 rehearsal: a second window (reload from storage) sees it, and exit from there still restores the real game', () => {
+  const storage = memStorage();
+  const a = E.createStore({ storage, decks: D });
+  a.dispatch('addPlayers', 'Mom, Dad'); const real = JSON.stringify(a.getState());
+  a.startRehearsal();
+  const b = E.createStore({ storage, decks: D }); assert.equal(E.isRehearsal(b.getState()), true);
+  b.exitRehearsal(); a.adopt();
+  assert.equal(E.isRehearsal(a.getState()), false); assert.deepEqual(JSON.parse(JSON.stringify(a.getState())), JSON.parse(JSON.stringify(E.migrateState(JSON.parse(real)))));
+});
+
+test('v1.4.0 rehearsal: refuses to start if the real game cannot be saved safely', () => {
+  const m = memStorage(); const bad = { getItem: m.getItem, removeItem: m.removeItem, setItem: (k, v) => { if (k === E.REHEARSAL_BACKUP_KEY) throw new Error('quota'); m.setItem(k, v); } };
+  const store = E.createStore({ storage: bad, decks: D }); store.dispatch('addPlayers', 'Mom, Dad');
+  assert.throws(() => store.startRehearsal(), /did not start/);
+  assert.equal(E.isRehearsal(store.getState()), false); assert.equal(store.getState().players.length, 2);
+});
