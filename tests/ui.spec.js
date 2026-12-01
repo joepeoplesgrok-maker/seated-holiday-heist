@@ -83,11 +83,11 @@ test('Host ↔ TV live sync (BroadcastChannel + localStorage) and zero spoilers 
   await inputs.nth(2).fill('1'); await inputs.nth(2).press('Tab');
   await expect(tv.locator('.ts-guess').nth(0)).toHaveText('$2.50');
   expect(await tvHTML(tv)).not.toContain('$3.00');
-  expect(await tvHTML(tv)).not.toContain('Barbie Media');
+  expect(await tvHTML(tv)).not.toContain(require('../decks.js').PRICE.find((x) => x.id === 'p04').source);
   expect(await tv.locator('.ts.winner, .ts.bust').count()).toBe(0); // winner highlight would leak the price
   await host.locator('#revealPrice').click();
   await expect(tv.locator('[data-price] b')).toHaveText('$3.00');
-  await expect(tv.locator('[data-price] .src')).toContainText('Source: Mattel / Barbie Media');
+  await expect(tv.locator('[data-price] .src')).toContainText('Source: ' + require('../decks.js').PRICE.find((x) => x.id === 'p04').source);
   await expect(tv.locator('.ts.winner')).toHaveCount(1);
   await expect(tv.locator('.ts.winner .ts-name')).toHaveText(teams[0].name);
   await expect(tv.locator('.ts.bust .ts-name')).toHaveText(teams[1].name);
@@ -324,7 +324,8 @@ test('End-to-end playthrough: Welcome → LCR → Trivia → Price → Truths �
   if ((await state(host)).lastcall.pending) await host.locator('#allowBtn').click();   // victim declines the Counter-Shield
   while ((await state(host)).lastcall.done === false) await host.locator('#passBtn').click();
   await host.locator('#toRecap').click();
-  await expect(tv.locator('.phase-recap .sp')).toHaveCount(5);
+  await expect.poll(() => tv.locator('.phase-recap .sp').count()).toBeGreaterThanOrEqual(5); // the five classic awards plus v1.4.0's data-backed ones
+  await expect(tv.locator('.phase-recap')).toContainText(/Most Stolen Gift[\s\S]*→/i); // v1.4.0 steal chain
   await expect(tv.locator('.sp-shield b')).toHaveText(st.players[0].name);
   await expect(tv.locator('.rg.frozen')).toHaveCount(1);
   await expect(host.locator('.recap-t tbody tr')).toHaveCount(12);
@@ -1705,7 +1706,7 @@ test('v1.1.4 🔀 Shuffle Trivia + Shuffle Price Items: TV ⚙ drawer and Host p
   await expect.poll(async () => JSON.stringify((await state(tv)).price.order)).not.toBe(JSON.stringify(p1));
   expect((await state(tv)).price.order).toEqual((await state(host)).price.order);
   await host.locator('#nextPrice').click();
-  st = await state(host); expect(st.price.currentId).toBe(st.price.order[0]);
+  st = await state(host); expect(st.price.currentId).toBe(st.price.order.find((id) => (D.PRICE.find((x) => x.id === id) || {}).lane === 'stocking'));
   await expect.poll(async () => (await state(tv)).price.currentId).toBe(st.price.currentId);
   // ---- Reset Whole Game reshuffles both decks
   const before = await state(host);
@@ -3044,4 +3045,16 @@ test('v1.4.0 ⚙ on a TV-only setup has Questions, Backup & spare, Export and th
   await openGear(tv);
   await expect(tv.locator('#dkQuestions')).toBeVisible(); await expect(tv.locator('#dkSpare')).toBeVisible(); await expect(tv.locator('#dkExport')).toBeVisible(); await expect(tv.locator('#dkContrast')).toBeVisible();
   await tv.locator('#dkSpare').click(); await expect(tv.locator('#sheetBack')).toContainText(/Photos and music stay/);
+});
+
+test('v1.4.0 catalog integrity: 300 trivia + 300 price, unique ids, difficulty on all, lanes on all, every id has a verified source in the manifest', async () => {
+  const M = require('./sources_v1_4_0.json'); const rows = Array.isArray(M) ? M : (M.items || M.rows || Object.values(M).find(Array.isArray));
+  expect(D.TRIVIA.length).toBe(300); expect(D.PRICE.length).toBe(300);
+  expect(new Set(D.TRIVIA.map((q) => q.id)).size).toBe(300); expect(new Set(D.PRICE.map((q) => q.id)).size).toBe(300);
+  expect(D.TRIVIA.every((q) => ['easy', 'medium', 'hard'].includes(q.difficulty) && q.topic)).toBe(true);
+  expect(D.PRICE.every((p) => ['stocking', 'showcase'].includes(p.lane) && p.tier)).toBe(true);
+  expect(D.PRICE.filter((p) => p.lane === 'stocking').length + D.PRICE.filter((p) => p.lane === 'showcase').length).toBe(300);
+  const ids = new Set(rows.map((r) => r.id)); expect(ids.size).toBe(600);
+  [...D.TRIVIA, ...D.PRICE].forEach((x) => expect(ids.has(x.id), x.id).toBe(true));
+  expect(rows.every((r) => /^https?:\/\//.test(r.primary_source_url) && r.http_status === 200)).toBe(true);
 });

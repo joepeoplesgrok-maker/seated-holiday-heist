@@ -1421,3 +1421,17 @@ body.hc .panel, body.hc .active-card { border-color: #fff !important; }
 body.hc button:focus-visible, body.hc input:focus-visible, body.hc select:focus-visible { outline: 4px solid #ffe27a; outline-offset: 2px; }
 body.host-big.host-mode { font-size: 120%; }
 body.host-big.host-mode button, body.host-big.host-mode input, body.host-big.host-mode select { font-size: 1em; min-height: 44px; }
+@media (max-width: 700px) {
+  .hh-tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hh-tools > * { min-width: 0; }
+  .hh-tools button { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
+  .hh-tools > .spare-chip { grid-column: 1 / -1; white-space: normal; text-align: center; }
+  .pie-bar { margin: 6px 8px; font-size: 13px; }
+  .pie-bar .pie-in { width: 7em; }
+}
+.sheet-back .sheet-modal { position: relative; left: auto; top: auto; transform: none; width: min(780px, 94vw); max-height: 92vh; margin: 0; }
+.sheet-back .sheet-modal .ov-x { top: 10px; right: 10px; }
+.sheet-back .sheet-modal.poster-sheet { width: min(980px, 96vw); }
+.tv-stage.pie-on .music-hint { top: auto; bottom: 22%; z-index: 40; }
+.tv-stage.pie-on .tv-ribbon, .tv-stage.pie-on .chip-ribbon, .tv-stage.pie-on [class*="ribbon"] { opacity: 0; }
+.pie-ov { background: radial-gradient(ellipse at center, rgba(10,25,15,.72), rgba(8,8,8,.9)); }

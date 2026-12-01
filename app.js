@@ -2140,15 +2140,16 @@
 
   // Recap poster (canvas → PNG)
   var posterState = { fmt: 'wide', frame: false };
+  function shortNames(name) { var parts = String(name).split(/ & | \+ /); if (parts.length > 2) return parts.slice(0, 2).join(' & ') + ' +' + (parts.length - 2) + ' more'; return name; }
   function posterData(s) {
     var ranked = s.players.slice().sort(function (a, b) { return b.chips - a.chips; });
     var teams = s.teams.map(function (t) { return { name: t.name, color: t.color, chips: E.teamChips(s, t.id) }; }).sort(function (a, b) { return b.chips - a.chips; });
     var gifts = s.players.map(function (p) { var g = E.giftOf(s, p.id); return { name: p.name, gift: g ? '#' + g.num + ' ' + (g.contents || 'Gift') : '—' }; });
-    return { year: new Date().getFullYear(), leaders: ranked.slice(0, 3), teams: teams, sups: E.superlatives(s, D), gifts: gifts, title: GAME_TITLE };
+    return { year: new Date().getFullYear(), leaders: ranked.slice(0, 3), teams: teams, sups: E.superlatives(s, D).map(function (a) { return { title: a.title, name: shortNames(a.name), detail: a.detail }; }), gifts: gifts, title: GAME_TITLE };
   }
   function pfit(ctx, text, maxW, px, weight, family) {
     var f = px; ctx.font = (weight || '600') + ' ' + f + 'px ' + (family || 'Georgia, serif');
-    while (f > 10 && ctx.measureText(text).width > maxW) { f -= 1; ctx.font = (weight || '600') + ' ' + f + 'px ' + (family || 'Georgia, serif'); }
+    while (f > 18 && ctx.measureText(text).width > maxW) { f -= 1; ctx.font = (weight || '600') + ' ' + f + 'px ' + (family || 'Georgia, serif'); }
     var t = String(text); if (ctx.measureText(t).width > maxW) { while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1); t += '…'; }
     return t;
   }
