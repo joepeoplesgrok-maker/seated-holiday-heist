@@ -115,6 +115,8 @@ test('TV countdown: start, pause, reset, +15s, −10s, urgency states and Time\'
   const num = tv.locator('[data-tnum]');
   await host.getByRole('button', { name: /^30s · Confer$/ }).waitFor({ state: 'detached' }).catch(() => {});
   await host.getByRole('tab', { name: '2A Trivia' }).click();
+  await host.locator('#dealTrivia').click(); await host.locator('#showQuestion').click(); // v1.4.1: the timer only exists once the question is on screen (and auto-plays)
+  await expect(num).toHaveText(/0:4[45]/); await host.locator('#tPause').click();
   await host.getByRole('button', { name: '30s · Confer' }).click();
   await expect(num).toHaveText('0:30');
   await expect(tv.locator('[data-tlabel]')).toHaveText('Confer');
@@ -412,7 +414,7 @@ for (const vp of [{ name: 'TV 1920x1080', w: 1920, h: 1080 }, { name: 'TV 1280x7
       expect(hs, `${ph}: host horizontal scroll`).toBeLessThanOrEqual(1);
     }
     if (vp.w === 393) {
-      await dispatch(host, 'setPhase', 'trivia'); await dispatch(host, 'triviaSelect', 'h01');
+      await dispatch(host, 'setPhase', 'trivia'); await dispatch(host, 'triviaSelect', 'h01'); await dispatch(host, 'triviaShowQuestion'); // v1.4.1: timer panel only on a shown question
       await host.evaluate(() => window.scrollTo(0, 0));
       await host.screenshot({ path: path.join(SCREENS, '06-mobile-host-controller.png') });
       // primary tap targets are reachable
@@ -680,6 +682,13 @@ async function soloSetup(tv) {
   await tv.locator('#tvWrap .tv-actions').getByRole('button', { name: 'Load sample 12-player family' }).click();
   await expect.poll(async () => (await state(tv)).players.length).toBe(12);
 }
+// v1.4.1: the timer exists only while a question is on screen — put a solo TV on a shown Trivia question (timer idle, controls visible)
+async function soloQuestion(tv) {
+  await soloSetup(tv); await goPhase(tv, 'trivia');
+  if ((await state(tv)).tv.overlay === 'transition') await dispatch(tv, 'dismissTransition');
+  await dispatch(tv, 'triviaNext'); await dispatch(tv, 'triviaShowQuestion');
+  await expect(tv.locator('#tvWrap .tv-timer')).toBeVisible();
+}
 async function goPhase(tv, ph) { // the round pill beside the title opens the round list
   await tv.locator('#dkRound').click(); await tv.locator('#go-' + ph).click();
   await expect(tv.locator('#tvWrap .tv-stage')).toHaveClass(new RegExp('phase-' + ph + '\\b'));
@@ -690,6 +699,7 @@ const tvNum = (tv) => tv.locator('#tvWrap [data-tnum]').innerText();
 
 test('v1.1.0 TV-only: type a time (75 / 1:15) → Set → Start → +15s → Pause → Reset, presets and Space', async ({ context }) => {
   const tv = await soloTV(context);
+  await soloQuestion(tv);
   await tv.locator('#dkTimeBtn').click(); await expect(tv.locator('#tvWrap .pop-timer')).toBeVisible();
   await tv.locator('#tvTime').fill('75'); await tv.locator('#dkTimeSet').click();
   await expect.poll(async () => (await state(tv)).timer.duration).toBe(75);
@@ -1313,10 +1323,12 @@ test('v1.1.2 every TV popover / drawer has a ✕ and also closes with Esc and a 
   await goPhase(tv, 'lcr');
   await cycle(() => tv.locator('#dkGear').click(), 'gear');
   await cycle(() => tv.locator('#dkRound').click(), 'rounds');
-  await cycle(() => tv.locator('#dkTimeBtn').click(), 'timer');
   await cycle(() => tv.locator('#dkAward').click(), 'award');
   await goPhase(tv, 'trivia'); await tv.locator('#dkNext').click();
   await cycle(() => tv.locator('#dkWagers').click(), 'wagers');
+  await expect(tv.locator('#dkTimeBtn'), 'v1.4.1: no timer controls on the wager screen').toHaveCount(0);
+  await tv.locator('#dkNext').click(); // the question appears → the timer (and its ⏱ Set popover) appear with it
+  await cycle(() => tv.locator('#dkTimeBtn').click(), 'timer');
   await goPhase(tv, 'price'); await tv.locator('#dkNext').click();
   await cycle(() => tv.locator('#dkGuesses').click(), 'guesses');
   // a click outside a popover still does its own job (e.g. Next →)
@@ -1449,7 +1461,7 @@ async function expireTimer(page) {
 test("v1.1.3 TV TIME'S UP! has a visible, unclipped ✕; ✕ / Esc / click-outside / Reset / +15s / Start / Next Question all clear it", async ({ context }) => {
   const tv = await soloTV(context);
   await soloSetup(tv);
-  await goPhase(tv, 'trivia');
+  await goPhase(tv, 'trivia'); await dispatch(tv, 'triviaNext'); await dispatch(tv, 'triviaShowQuestion'); // v1.4.1: a timer exists only on a shown question
   const tu = tv.locator('#tvWrap [data-timesup]'), x = tv.locator('#tuClose');
   await expect(tu).toBeHidden();
   await expireTimer(tv);
@@ -1473,6 +1485,7 @@ test("v1.1.3 TV TIME'S UP! has a visible, unclipped ✕; ✕ / Esc / click-outsi
   const q0 = (await state(tv)).trivia.currentId;
   await dispatch(tv, 'triviaForward'); await expect(tu).toBeHidden();
   await expect.poll(async () => (await state(tv)).trivia.currentId).not.toBe(q0);
+  await dispatch(tv, 'triviaShowQuestion');
   // Presentation-style controls hidden (H): ✕ still there and works
   await tv.keyboard.press('h'); await expireTimer(tv);
   expect(await topmost(tv, '#tuClose')).toBe('ok'); await x.click(); await expect(tu).toBeHidden();
@@ -1483,6 +1496,7 @@ test("v1.1.3 Host TIME'S UP! pill with ✕ (and Esc) dismisses it on the host, p
   const host = await openHost(context);
   await setupSample(host);
   const tv = await openTV(context);
+  await dispatch(host, 'setPhase', 'trivia'); await dispatch(host, 'triviaNext'); await dispatch(host, 'triviaShowQuestion'); // v1.4.1: a timer exists only on a shown question
   const hostUp = host.locator('.timer-dock [data-timesup]'), tvUp = tv.locator('[data-timesup]');
   await expect(hostUp).toBeHidden();
   await expireTimer(host);
@@ -2465,6 +2479,7 @@ test('v1.3.0 ⚙ Pace & display: bid raise suggestion, large TV type, chime togg
 
 test("v1.3.0 TIME'S UP plays a buzzer plus a friendly chime (can be turned off in ⚙)", async ({ context }) => {
   const tv = await soloTV(context);
+  await soloQuestion(tv);
   await expireTimer(tv);
   const log = await tv.evaluate(() => window.__heist.SFX.log.slice());
   expect(log.join(',')).toMatch(/timesUp\+chime|chime/);
@@ -2818,7 +2833,7 @@ test('v1.4.0 Rehearsal on a phone: Exit Rehearsal is a real 44px target and the 
 test('v1.4.0 Pause for Pie: pauses the timer, dims the card, hides answers, editable back-at time, Resume restores the exact card and timer', async ({ context }) => {
   const host = await openHost(context); const tv = await openTV(context, { width: 1280, height: 720 });
   await setupSample(host);
-  await dispatch(host, 'setPhase', 'trivia'); await dispatch(host, 'triviaNext');
+  await dispatch(host, 'setPhase', 'trivia'); await dispatch(host, 'triviaNext'); await dispatch(host, 'triviaShowQuestion');
   await dispatch(host, 'timerSet', 1, 30); await dispatch(host, 'timerStart');
   const before = await state(host); const qid = before.trivia.currentId; const phase = before.phase;
   await expect(host.locator('#hostPie')).toBeVisible();
@@ -3225,4 +3240,101 @@ test('v1.4.1 Host header is grouped and never overflows: launch / game aids / di
     if (w === 1440 || w === 390) await host.screenshot({ path: path.join(S141, `host-header-${w}x${h}.png`) });
     await ctx.close();
   }
+});
+
+/* ---------------- v1.4.1: the timer only exists while a question is on screen ---------------- */
+const tmText = async (page, sel = '#tvWrap .tv-timer .t-num') => (await page.locator(sel).first().innerText()).trim();
+const tmSecs = (txt) => { const m = /^(\d+):(\d\d)$/.exec(txt); return m ? Number(m[1]) * 60 + Number(m[2]) : -1; };
+async function expectNoTimerTV(tv, why) {
+  await expect(tv.locator('#tvWrap .tv-timer'), why + ': no timer ring').toHaveCount(0);
+  await expect(tv.locator('#tvWrap .tc-timer'), why + ': no timer controls').toHaveCount(0);
+  await expect(tv.locator('#tvWrap #dkRing, #tvWrap #dkStart, #tvWrap #dkPause, #tvWrap #dkTimeBtn'), why).toHaveCount(0);
+  const s = await state(tv); expect(s.timer.running, why + ': not running').toBe(false); expect(s.timer.armedFor, why + ': cleared').toBe(null);
+  expect(await tv.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), why + ': no horizontal scroll').toBe(true);
+}
+test('v1.4.1 TV timer: hidden (and stopped) on Welcome, Lobby, Dice, Rules, transition cards, Trivia subject/wager and Pause for Pie; reset + auto-play on every Trivia, Price and Two Truths appearance', async ({ context }) => {
+  const tv = await soloTV(context, { width: 1280, height: 720 });
+  await expectNoTimerTV(tv, 'welcome');
+  await soloSetup(tv); await expectNoTimerTV(tv, 'lobby');
+  await tv.screenshot({ path: path.join(S141, 'timer-hidden-tv-lobby-1280x720.png') });
+  await tv.keyboard.press('Space'); await expect(tv.locator('.tv-overlay').first()).toBeVisible(); await expectNoTimerTV(tv, 'transition card');
+  await tv.keyboard.press('Space'); await expect.poll(async () => (await state(tv)).tv.overlay).toBe(null); await expect(tv.locator('#tvWrap .tv-stage')).toHaveClass(/phase-lcr\b/); await expectNoTimerTV(tv, 'dice');
+  await goPhase(tv, 'trivia'); await expectNoTimerTV(tv, 'trivia before the first question');
+  if (await tv.locator('.trans-card').count()) await tv.keyboard.press('Space');
+  await tv.keyboard.press('Space'); // deal Q1 → subject / wager screen
+  await expect.poll(async () => (await state(tv)).trivia.stage).toBe('wager');
+  await expectNoTimerTV(tv, 'Q1 subject / wager');
+  await tv.screenshot({ path: path.join(S141, 'timer-hidden-tv-trivia-wager-1280x720.png') });
+  await tv.keyboard.press('Space'); // the question text appears → timer resets to full and runs
+  await expect(tv.locator('#tvWrap .tv-timer')).toBeVisible();
+  const q1 = tmSecs(await tmText(tv)); expect(q1, 'Q1 starts at the full 45s').toBeGreaterThanOrEqual(44);
+  await tv.waitForTimeout(2200);
+  const q1b = tmSecs(await tmText(tv)); expect(q1b, 'running by itself').toBeLessThan(q1);
+  expect((await state(tv)).timer.running).toBe(true);
+  await tv.screenshot({ path: path.join(S141, 'timer-running-tv-trivia-question-1280x720.png') });
+  await tv.keyboard.press('Space'); // Reveal → paused, still shown
+  await expect.poll(async () => (await state(tv)).trivia.stage).toBe('answer');
+  expect((await state(tv)).timer.running, 'paused on the Answer Reveal').toBe(false); await expect(tv.locator('#tvWrap .tv-timer')).toBeVisible();
+  // Q1 → Q2 subject: ring gone and stopped; Q2 question: back to the full 45s and running
+  await dispatch(tv, 'triviaForward');
+  await expect.poll(async () => (await state(tv)).trivia.stage).toBe('wager'); await expectNoTimerTV(tv, 'Q2 subject / wager');
+  await tv.keyboard.press('Space');
+  await expect(tv.locator('#tvWrap .tv-timer')).toBeVisible();
+  expect(tmSecs(await tmText(tv)), 'Q2 starts over from the full duration').toBeGreaterThanOrEqual(44); expect((await state(tv)).timer.running).toBe(true);
+  // Pause for Pie hides it (the paused clock is kept for Resume)
+  await dispatch(tv, 'pieStart'); await expect(tv.locator('.pie-ov')).toBeVisible(); await expect(tv.locator('#tvWrap .tv-timer')).toHaveCount(0);
+  await dispatch(tv, 'pieEnd'); await expect(tv.locator('#tvWrap .tv-timer')).toBeVisible();
+  // Price: the item appears → full 30s + running; next item starts over
+  await goPhase(tv, 'price'); if (await tv.locator('.trans-card').count()) await tv.keyboard.press('Space');
+  if (!(await state(tv)).price.currentId) await tv.keyboard.press('Space');
+  await expect(tv.locator('#tvWrap .tv-timer')).toBeVisible(); expect(tmSecs(await tmText(tv))).toBeGreaterThanOrEqual(29); expect((await state(tv)).timer.running).toBe(true);
+  await tv.waitForTimeout(2100); expect(tmSecs(await tmText(tv))).toBeLessThanOrEqual(28);
+  await tv.keyboard.press('Space'); // reveal
+  await expect.poll(async () => (await state(tv)).price.revealed).toBe(true); expect((await state(tv)).timer.running).toBe(false);
+  await tv.keyboard.press('Space'); // next item
+  await expect.poll(async () => (await state(tv)).price.revealed).toBe(false);
+  expect(tmSecs(await tmText(tv)), 'next Price item starts over').toBeGreaterThanOrEqual(29); expect((await state(tv)).timer.running).toBe(true);
+  // Two Truths: the prompt appears → full 30s + running
+  await goPhase(tv, 'truths'); if (await tv.locator('.trans-card').count()) await tv.keyboard.press('Space');
+  if (!(await state(tv)).truths.teamId) await tv.keyboard.press('Space');
+  await expect(tv.locator('#tvWrap .tv-timer')).toBeVisible(); expect(tmSecs(await tmText(tv))).toBeGreaterThanOrEqual(29); expect((await state(tv)).timer.running).toBe(true);
+  // the Recap never shows it
+  await goPhase(tv, 'recap'); await expectNoTimerTV(tv, 'recap');
+});
+
+test('v1.4.1 Host console: no timer panel on Welcome / Lobby (Space does not start one) or the Trivia subject/wager screen; it appears, reset and running, with every question', async ({ context }) => {
+  const host = await openHost(context);
+  await expect(host.locator('.timer-dock'), 'welcome').toHaveCount(0);
+  await setupSample(host); await expect(host.locator('.timer-dock'), 'lobby').toHaveCount(0);
+  await host.keyboard.press('Space'); expect((await state(host)).timer.running, 'Space does nothing on the lobby').toBe(false);
+  await host.screenshot({ path: path.join(S141, 'timer-hidden-host-lobby-1440x900.png') });
+  await host.getByRole('tab', { name: '2A Trivia' }).click(); await host.locator('#dealTrivia').click();
+  await expect.poll(async () => (await state(host)).trivia.stage).toBe('wager');
+  await expect(host.locator('.timer-dock'), 'Q1 subject / wager').toHaveCount(0);
+  await host.screenshot({ path: path.join(S141, 'timer-hidden-host-trivia-wager-1440x900.png') });
+  await host.locator('#showQuestion').click();
+  await expect(host.locator('.timer-dock')).toBeVisible();
+  await expect(host.locator('.timer-dock #tPause'), 'auto-playing').toBeVisible();
+  expect(tmSecs(await tmText(host, '.timer-dock .t-num'))).toBeGreaterThanOrEqual(44);
+  await host.screenshot({ path: path.join(S141, 'timer-running-host-trivia-question-1440x900.png') });
+  await host.locator('#revealTrivia').click(); await expect(host.locator('.timer-dock #tStart'), 'paused on the reveal').toBeVisible();
+  await host.locator('#dealTrivia').click(); await expect.poll(async () => (await state(host)).trivia.stage).toBe('wager');
+  await expect(host.locator('.timer-dock'), 'Q2 subject / wager').toHaveCount(0);
+  await host.locator('#showQuestion').click(); await expect(host.locator('.timer-dock #tPause')).toBeVisible();
+  expect(tmSecs(await tmText(host, '.timer-dock .t-num')), 'Q2 starts at full').toBeGreaterThanOrEqual(44);
+  await host.getByRole('tab', { name: 'Recap' }).click(); await expect(host.locator('.timer-dock')).toHaveCount(0);
+  expect((await state(host)).timer.running).toBe(false);
+});
+
+test('v1.4.1 Clicker: no timer line off the questions, a live one on them', async ({ context }) => {
+  const host = await openHost(context); await setupSample(host);
+  const remote = await context.newPage(); watch(remote, 'remote'); await remote.setViewportSize({ width: 390, height: 844 }); await remote.goto('/?view=remote&nosw=1');
+  await expect(remote.locator('#remoteApp, .remote')).toBeVisible();
+  await expect(remote.locator('.remote-timer'), 'lobby').toHaveCount(0);
+  await host.getByRole('tab', { name: '2A Trivia' }).click(); await host.locator('#dealTrivia').click();
+  await expect.poll(async () => (await state(host)).trivia.stage).toBe('wager');
+  await expect(remote.locator('.remote-timer'), 'Q1 subject / wager').toHaveCount(0);
+  await host.locator('#showQuestion').click();
+  await expect(remote.locator('.remote-timer')).toBeVisible();
+  await remote.screenshot({ path: path.join(S141, 'timer-clicker-question-390x844.png') });
 });
