@@ -1435,3 +1435,86 @@ body.host-big.host-mode button, body.host-big.host-mode input, body.host-big.hos
 .tv-stage.pie-on .music-hint { top: 6%; left: auto; right: 2%; transform: none; z-index: 40; }
 .tv-stage.pie-on .tv-ribbon, .tv-stage.pie-on .chip-ribbon, .tv-stage.pie-on [class*="ribbon"] { opacity: 0; }
 .pie-ov { background: radial-gradient(ellipse at center, rgba(10,25,15,.72), rgba(8,8,8,.9)); }
+
+/* =====================================================================
+ * v1.4.1 — Full Screen everywhere + a more game-like control layout
+ * ===================================================================== */
+/* tactile polish for every button: bevel, edge, press, focus */
+button { box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 2px 0 rgba(0,0,0,.32); }
+button:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 2px 4px rgba(0,0,0,.4), 0 0 0 rgba(0,0,0,0); }
+button:disabled { box-shadow: none; }
+button.gold { box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 3px 0 #8a6a1f, 0 8px 16px rgba(0,0,0,.32); }
+button.gold:hover:not(:disabled) { filter: brightness(1.08); }
+button:focus-visible, .tvc button:focus-visible { outline: 3px solid var(--gold-2, #f4c95d); outline-offset: 2px; }
+.tvc button.gold { box-shadow: inset 0 calc(.1 * var(--u)) 0 rgba(255,255,255,.5), 0 calc(.3 * var(--u)) 0 #8a6a1f, 0 calc(.7 * var(--u)) calc(1.4 * var(--u)) rgba(0,0,0,.35); }
+.tvc button.big.gold { animation: heroGlow 2.8s ease-in-out infinite; }
+@keyframes heroGlow { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.12); } }
+@media (prefers-reduced-motion: reduce) { .tvc button.big.gold { animation: none; } }
+
+/* the Full Screen button */
+.fs-btn { display: inline-flex; align-items: center; justify-content: center; gap: .4em; white-space: nowrap; }
+.fs-btn .fs-ico { font-size: 1.15em; line-height: 1; font-weight: 900; }
+.fs-btn.on { background: rgba(232,194,122,.22); border-color: var(--gold, #e8c27a); }
+.tvc .fs-btn { min-height: calc(2.9 * var(--u)); border-radius: calc(2 * var(--u)); }
+.tv-corner-min { margin-left: auto; }
+.fs-over { position: absolute; top: calc(1.2 * var(--u)); right: calc(1.4 * var(--u)); z-index: 60; }
+.fs-over .fs-btn { background: rgba(10,34,24,.92); border: calc(.1 * var(--u)) solid rgba(232,194,122,.6); color: var(--cream); font: 700 clamp(12px, calc(1.1 * var(--u)), 26px)/1 var(--sans); padding: calc(.6 * var(--u)) calc(1.1 * var(--u)); border-radius: calc(2 * var(--u)); min-height: 44px; min-width: 44px; }
+.fs-over.fs-fixed { position: fixed; top: 10px; right: 64px; z-index: 400; }
+.fs-over.fs-fixed .fs-btn { font: 700 14px/1 var(--sans); padding: 8px 14px; border-radius: 10px; }
+@media (pointer: coarse), (max-width: 700px) { .fs-btn { min-height: 44px; min-width: 44px; } }
+.tv-mode .tv-stage[data-tiny] .tv-corner .fs-lab { display: none; }
+
+/* TV: title stays in its column; utility cluster + one segmented timer pill */
+.tv-brand > div { min-width: 0; }
+.tv-title { white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.tv-corner { flex: none; }
+.tv-corner .tc-util { gap: calc(.5 * var(--u)); }
+.tv-corner .tc-timer { gap: calc(.15 * var(--u)); padding: calc(.25 * var(--u)); border-radius: 999px; background: rgba(6, 22, 15, .62); border: calc(.1 * var(--u)) solid rgba(232,194,122,.34); }
+.tvc .tc-timer button { border-radius: 999px; border-color: transparent; background: transparent; box-shadow: none; }
+.tvc .tc-timer button.subtle { background: transparent; color: var(--champ); }
+.tvc .tc-timer button.go { background: linear-gradient(180deg, #3fbf85, #1f7a52); border-color: #7fe2ae; box-shadow: 0 calc(.2 * var(--u)) 0 #14563a; }
+.tvc .tc-timer button:hover:not(:disabled):not(.go) { background: rgba(232,194,122,.2); }
+.tv-head { position: relative; }
+
+/* Host: brand + display/sound cluster on top, then grouped game bar */
+.host-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand util" "tools tools"; gap: 8px 14px; align-items: center; }
+.host-head .hh-brand { grid-area: brand; min-width: 0; }
+.host-head .hh-util { grid-area: util; display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.host-head .hh-tools { grid-area: tools; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.host-head .rehearsal-badge { grid-column: 1 / -1; }
+.hh-grp { display: flex; gap: 6px; align-items: stretch; flex-wrap: wrap; padding: 4px; border-radius: 14px; background: rgba(0,0,0,.24); border: 1px solid var(--line); }
+.hh-util button, .hh-grp button, .hh-util .menu-wrap > button { min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.hh-launch button.gold { padding-left: 16px; padding-right: 16px; font-size: 15px; }
+.hh-tools .spare-chip { margin-left: auto; min-height: 30px; }
+.hh-util .fs-btn { border-color: var(--gold, #e8c27a); }
+@media (pointer: coarse) { .hh-util button, .hh-grp button, .hh-util .menu-wrap > button { min-height: 44px; } }
+@media (max-width: 700px) {
+  .host-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "brand" "util" "tools"; gap: 8px; }
+  .host-head .hh-util { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); justify-content: stretch; }
+  .host-head .hh-util > * { min-width: 0; } .host-head .hh-util .menu-wrap > button { width: 100%; }
+  .host-head .hh-tools { display: flex; flex-direction: column; align-items: stretch; width: 100%; gap: 8px; }
+  .host-head .hh-grp { display: flex; width: 100%; box-sizing: border-box; }
+  .host-head .hh-grp button { flex: 1 1 28%; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.15; font-size: 12.5px; padding: 7px 6px; }
+  .host-head .hh-launch button.gold { flex: 1 1 100%; font-size: 14px; }
+  .host-head .hh-tools > .spare-chip { margin: 0; width: 100%; grid-column: auto; }
+  .host-head .hh-util .fs-btn .fs-lab { white-space: normal; }
+}
+
+/* Clicker */
+.remote-head { align-items: center; gap: 10px; }
+.remote-head .rh-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .remote-head .rh-t small { color: var(--muted); }
+.remote-head .fs-btn { flex: none; min-height: 44px; }
+.hh-util .spare-chip { margin-right: 4px; }
+@media (max-width: 700px) { .host-head .hh-util .spare-chip { grid-column: 1 / -1; order: 10; margin: 0; width: 100%; } }
+/* the "click to start music" prompt sits just above the music chip instead of over the cards */
+.tv-stage .music-hint { top: auto; left: auto; right: calc(2.2 * var(--u)); bottom: calc(13.4 * var(--u)); transform: none; font-size: clamp(11px, calc(1.2 * var(--u)), 26px); padding: calc(.55 * var(--u)) calc(1.1 * var(--u)); }
+.tv-mode .tv-stage .music-hint { bottom: calc(var(--rail-top, calc(10.2 * var(--u))) + 6px + 4.4 * var(--u)); right: calc(2.2 * var(--u)); }
+.tv-stage.pie-on .music-hint { top: auto; left: auto; right: calc(2.2 * var(--u)); transform: none; bottom: calc(13.4 * var(--u)); }
+.hh-brand small { white-space: nowrap; } .hh-brand b { white-space: normal; }
+@media (max-width: 1240px) and (min-width: 701px) {
+  .host-head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "brand" "util" "tools"; gap: 6px; }
+  .host-head .hh-util { justify-content: flex-start; }
+  .host-head .hh-util .spare-chip { margin-left: auto; order: 10; }
+}
+@media (max-height: 520px) and (min-width: 701px) { .host-head { padding-top: 6px; padding-bottom: 8px; } .hh-brand svg { width: 28px; height: 28px; } }
+.tv-mode .tv-stage .music-hint { bottom: calc(var(--rail-top, calc(10.2 * var(--u))) + 6px + 6 * var(--u)); }

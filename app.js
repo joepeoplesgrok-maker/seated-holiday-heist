@@ -986,7 +986,7 @@
     h += '<div class="garland">' + lightsSVG(24) + '</div>';
     if (v.rehearsal) h += rehearsalBadgeHTML(v, false);
     if (v.settings.snow && !reducedMotion()) h += snowLayer();
-    h += '<header class="tv-head' + (obj ? ' has-obj' : '') + '"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + title + '</h1></div></div>' + obj + (C ? C.corner : '') + timerRing(v.timer, C) + '</header>';
+    h += '<header class="tv-head' + (obj ? ' has-obj' : '') + '"><div class="tv-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><div class="tv-level">' + meta.level + (C ? C.round : '') + '</div><h1 class="tv-title">' + title + '</h1></div></div>' + obj + (C ? C.corner : ((IS_TV || ui.present) ? '<div class="tv-corner tv-corner-min" data-ctl>' + fsBtn('subtle', 'dkFullscreen') + '</div>' : '')) + timerRing(v.timer, C) + '</header>';
     if (rib === 'top') h += ribbonHTML(v);
     if (C) C.used = true; // v1.2.0 action rail owns the control IDs — skip mid-stage strip
     var body = (TV[v.phase] || TV.welcome)(v, C);
@@ -1006,6 +1006,7 @@
     if (slideshowOn(v) || v.phase === 'lobby' || v.phase === 'welcome' || v.phase === 'recap') h += musicChrome(v);
     if (v.pie) h += pieHTML(v, !!live && !!C);
     h += '<div class="timesup" data-timesup hidden><div class="tu-box"><span>Time\'s Up!</span><button class="tu-x"' + (live ? ' id="tuClose"' : '') + ' data-ui="timesUpDismiss" aria-label="Dismiss time\'s up" title="Dismiss (Esc)">✕</button></div></div>';
+    if ((IS_TV || ui.present) && (v.pie || h.indexOf('class="tv-overlay') >= 0)) h += '<div class="fs-over" data-fs-over>' + fsBtn('', 'ovFullscreen') + '</div>';
     if (C && C.layer) h += C.layer;
     return h + '</div>';
   }
@@ -1192,7 +1193,7 @@
   }
   function paintRemote() {
     var s = S(), v = store.publicView(), lab = (v.script && v.script.next) || 'Next →', coach = E.hostCoach(s, D);
-    var h = '<div class="remote-head"><b>Clicker on this computer</b><small>' + esc(GAME_SHORT) + ' · ' + esc(((PHASE_META[s.phase] || {}).title || s.phase).replace(/&amp;/g, '&')) + '</small></div>';
+    var h = '<div class="remote-head"><div class="rh-t"><b>Clicker on this computer</b><small>' + esc(GAME_SHORT) + ' · ' + esc(((PHASE_META[s.phase] || {}).title || s.phase).replace(/&amp;/g, '&')) + '</small></div>' + fsBtn('', 'rmFullscreen') + '</div>';
     h += '<p class="remote-note" id="remoteNote"><b>This only works in another tab or window of the same browser on the same computer as the TV.</b> It will not control the game from a different phone.</p>';
     h += '<div class="remote-row"><button data-ui="launchTV" id="rmOpenTV" class="gold">Open TV display</button></div>';
     h += '<p class="remote-how" id="remoteHow">Laptop to TV: plug in an HDMI cable, choose <b>Extend</b> (or Mirror) in your display settings, drag the TV window onto the TV, then press F11.</p>';
@@ -1648,6 +1649,7 @@
     if (v.flash && v.flash.id !== prevFlash && prevFlash !== null) toast(tvWrapEl.querySelector('.tv-stage'), v.flash);
   }
   function afterStagePaint(root, v) {
+    try { fitTitles(root); } catch (e) {}
     startSlideshow(root, v);
     if (root === tvWrapEl || root.id === 'presentStage') scheduleFx(v);
     Music.sync();
@@ -1707,7 +1709,7 @@
       requestAnimationFrame(frame);
     })();
     document.getElementById('tvArea').addEventListener('dblclick', function (ev) {
-      if (ev.target.closest && ev.target.closest('button,input,select,label,[data-ctl],[data-ui],[data-act]')) return; if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {}); });
+      if (ev.target.closest && ev.target.closest('button,input,select,label,[data-ctl],[data-ui],[data-act]')) return; toggleFullscreen(); });
     window.addEventListener('resize', function () { fitTV(tvWrapEl); });
     window.__heist.store = store;
     window.__heist.tvView = function () { return lastView; };
@@ -1756,7 +1758,7 @@
     }
   }
   function showToast(msg, bad) {
-    var el = document.getElementById('hostToast'); if (!el) return;
+    var el = document.getElementById('hostToast'); if (!el) { el = document.createElement('div'); el.id = 'hostToast'; el.className = 'host-toast'; document.body.appendChild(el); }
     el.textContent = msg; el.className = 'host-toast show' + (bad ? ' bad' : '');
     clearTimeout(showToast._t); showToast._t = setTimeout(function () { el.className = 'host-toast'; }, 2600);
   }
@@ -1996,9 +1998,9 @@
     var nav = PHASE_NAV.filter(function (p) { return p[0] === s.phase; })[0];
     var C = { used: false };
     C.round = '<button class="tvc-pill round-pill" data-ui="tvPop" data-pop="rounds" id="dkRound" aria-expanded="' + (tvui.pop === 'rounds') + '" title="Jump to another round">' + esc(PILL_LABEL[s.phase] || (nav ? nav[1] : s.phase)) + ' ▾</button>';
-    C.corner = '<div class="tv-corner tvc" data-ctl><div class="tc-row">' + (E.isRehearsal(s) ? uiBtn('Exit Rehearsal', 'rehearsalExit', 'rehearsal-exit', ' id="dkRehExit2" title="Leave the practice run — your real game comes back exactly as it was"') : '') + uiBtn('? Rules', 'tvRules', 'subtle', ' id="dkRules" title="Rules Card (R)"') +
+    C.corner = '<div class="tv-corner tvc" data-ctl><div class="tc-row tc-util">' + (E.isRehearsal(s) ? uiBtn('Exit Rehearsal', 'rehearsalExit', 'rehearsal-exit', ' id="dkRehExit2" title="Leave the practice run — your real game comes back exactly as it was"') : '') + uiBtn('? Rules', 'tvRules', 'subtle', ' id="dkRules" title="Rules Card (R)"') + fsBtn('subtle', 'dkFullscreen') +
       '<button class="gear' + (tvui.pop === 'gear' ? ' on' : '') + '" data-ui="tvPop" data-pop="gear" id="dkGear" title="Settings &amp; more" aria-label="Settings" aria-expanded="' + (tvui.pop === 'gear') + '">⚙</button></div>' +
-      '<div class="tc-row">' + (s.timer.running ? btn('❚❚ Pause', 'timerPause', null, '', ' id="dkPause" title="Space"') : btn('▶ Start', 'timerStart', null, 'go', ' id="dkStart" title="Space"')) +
+      '<div class="tc-row tc-timer" role="group" aria-label="Timer controls">' + (s.timer.running ? btn('❚❚ Pause', 'timerPause', null, '', ' id="dkPause" title="Space"') : btn('▶ Start', 'timerStart', null, 'go', ' id="dkStart" title="Space"')) +
       btn('+15s', 'timerAdd', [15], '', ' id="dkPlus"') + btn('Reset', 'timerReset', null, 'subtle', ' id="dkReset"') +
       '<button data-ui="tvPop" data-pop="timer" id="dkTimeBtn" class="' + (tvui.pop === 'timer' ? 'on' : 'subtle') + '" title="Type a time or pick a preset" aria-expanded="' + (tvui.pop === 'timer') + '">⏱ Set</button></div></div>';
     if (s.phase === 'lcr') {
@@ -2025,6 +2027,51 @@
       '<div class="row tp-row">' + [30, 45, 60, 90].map(function (p) { return '<button data-ui="tvPreset" data-secs="' + p + '" class="preset" id="dkPre' + p + '">' + p + 's</button>'; }).join('') + btn('−10s', 'timerAdd', [-10], '', ' id="dkMinus"') + btn('+15s', 'timerAdd', [15], '') + '</div>' +
       '<p class="muted">Type <b>75</b>, <b>1:15</b> or <b>2m</b> and press Enter. Click the timer ring (or Space) to start / pause.</p>';
   }
+  /* v1.4.1: Full Screen on every view (TV, Host, Clicker) */
+  var FS_IOS_HINT = 'Full screen isn\'t available in this browser. On iPhone or iPad: tap Share → Add to Home Screen, then open the game from your Home Screen.';
+  function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsCan() { var d = document.documentElement; return !!(d.requestFullscreen || d.webkitRequestFullscreen); }
+  function fsLabel(on) { return on ? 'Exit Full Screen' : 'Full Screen'; }
+  function fsBtn(cls, id) {
+    var on = !!fsEl();
+    return '<button type="button" class="fs-btn ' + (cls || '') + (on ? ' on' : '') + '" id="' + (id || 'dkFullscreen') + '" data-ui="fullscreen" aria-pressed="' + on + '" aria-label="' + fsLabel(on) + '" title="' + fsLabel(on) + ' (F)"><span class="fs-ico" aria-hidden="true">' + (on ? '⤡' : '⤢') + '</span><span class="fs-lab">' + fsLabel(on) + '</span></button>';
+  }
+  function fsSync() {
+    var on = !!fsEl();
+    Array.prototype.forEach.call(document.querySelectorAll('.fs-btn'), function (b) {
+      b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', fsLabel(on)); b.setAttribute('title', fsLabel(on) + ' (F)'); b.classList.toggle('on', on);
+      var i = b.querySelector('.fs-ico'), l = b.querySelector('.fs-lab'); if (i) i.textContent = on ? '⤡' : '⤢'; if (l) l.textContent = fsLabel(on);
+    });
+    try { window.__heist.fsOn = on; } catch (e) {}
+  }
+  function toggleFullscreen() {
+    var d = document.documentElement;
+    try {
+      if (fsEl()) { var x = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen && document.webkitExitFullscreen(); if (x && x.catch) x.catch(function () {}); return true; }
+      if (!fsCan()) { showToast(FS_IOS_HINT, true); return false; }
+      var r = d.requestFullscreen ? d.requestFullscreen() : d.webkitRequestFullscreen();
+      if (r && r.catch) r.catch(function () { showToast('Full screen was blocked here — try the button again, or press F11.', true); });
+      return true;
+    } catch (e) { showToast(fsCan() ? 'Full screen was blocked here — try again, or press F11.' : FS_IOS_HINT, true); return false; }
+  }
+  function syncFsOver() {
+    var need = !!document.querySelector('.modal-back, .sheet-back'), el = document.getElementById('fsOver');
+    if (need && !el) { var d = document.createElement('div'); d.id = 'fsOver'; d.className = 'fs-over fs-fixed'; d.innerHTML = fsBtn('', 'fsOverBtn'); document.body.appendChild(d); }
+    else if (!need && el) el.parentNode.removeChild(el);
+  }
+  function startFsWatch() {
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(function (n) { document.addEventListener(n, fsSync); });
+    var q = 0; try { new MutationObserver(function () { if (q) return; q = requestAnimationFrame(function () { q = 0; syncFsOver(); }); }).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+    fsSync(); syncFsOver();
+  }
+  /* v1.4.1: keep a long title inside its column instead of sliding under the controls */
+  function fitTitles(root) {
+    Array.prototype.forEach.call((root || document).querySelectorAll('.tv-title'), function (el) {
+      el.style.fontSize = ''; var base = parseFloat(getComputedStyle(el).fontSize) || 0, f = base, lim = base * 0.55, guard = 0;
+      while (base && el.scrollWidth > el.clientWidth + 1 && f > lim && guard++ < 40) { f -= Math.max(1, base * 0.03); el.style.fontSize = f + 'px'; }
+    });
+  }
+
   /* v1.4.0 part 2C: spare backup, display preferences (high contrast, larger host text), team icons, log filter */
   var SPARE_KEY = 'holiday_heist_spare_backup_v1', spareLastPhase = null, spareTimer = null;
   function spareInfo() { try { var r = JSON.parse(localStorage.getItem(SPARE_KEY) || 'null'); return r && r.json ? r : null; } catch (e) { return null; } }
@@ -2452,6 +2499,7 @@
     photoClear: function () { Media.clearPhotos().then(function () { ui.photoSkip = 0; render(); showToast('Photos cleared'); }); },
     musicClear: function () { Media.clearTracks().then(function () { ui.musicSkip = 0; render(); showToast('Music files cleared'); }); },
     sheetClose: function () { closeSheet(); },
+    fullscreen: function () { toggleFullscreen(); },
     logFilter: function (el) { ui.logFilter = el.getAttribute('data-v') || 'all'; render(); },
     spareOpen: function () { openSheet(spareSheetHTML(), 'spare-sheet'); },
     spareNow: function () { var ok = writeSpare('manual', true); showToast(ok ? 'Spare saved' : 'Could not save the spare', !ok); if (document.getElementById('sheetBack')) openSheet(spareSheetHTML(), 'spare-sheet'); },
@@ -2576,21 +2624,24 @@
   function hostHeader(s) {
     return '<header class="host-head"><div class="hh-brand"><span class="mini-ico">' + ICON.ornament + '</span><div><b>The Peoples Seated Holiday Heist</b><small>Game Master Controls</small></div></div>' +
       (E.isRehearsal(s) ? '<div class="rehearsal-badge host" data-rehearsal role="status"><b>REHEARSAL</b><span data-rehearsal-left>' + rehearsalLeftText(s) + '</span><button type="button" data-ui="rehearsalExit" id="hostRehExit">Exit Rehearsal</button></div>' : '') +
-      '<div class="hh-tools">' +
-      '<button class="gold" data-ui="launchTV" title="Open the TV display window">' + ICON.tv + '<span>Launch TV Display</span></button>' +
-      '<button data-ui="tvMode" id="tvModeBtn" title="Run everything from one TV screen (controls on the TV)"><span>TV Mode (Single Screen)</span></button>' +
-      '<button data-ui="rules" title="Rules Cards (R)" id="rulesBtn">' + ICON.book + '<span>Rules Cards</span><kbd>R</kbd></button>' +
-      '<button data-ui="present" class="' + (ui.present ? 'on' : '') + '" title="Single-screen presentation mode (P)"><span>' + (ui.present ? 'Exit Presentation' : 'Presentation Mode') + '</span></button>' +
-      hostQuickHTML(s) + spareChipHTML(s) +
-      '<button data-ui="undo" ' + (store.canUndo() ? '' : 'disabled') + ' title="Undo (Ctrl+Z)"><span>Undo</span></button>' +
-      '<button data-ui="chipOpen" id="hostChipsBtn" title="Count the real chips at the table and fix the totals — works in every round (C)"><span>Chip Totals…</span></button>' +
+      '<div class="hh-util" role="group" aria-label="Display and sound">' + spareChipHTML(s) + fsBtn('', 'hostFullscreen') +
       '<button data-act="setMuted" data-args="' + args([!s.settings.muted]) + '" title="Sound effects" aria-pressed="' + !s.settings.muted + '"><span>' + (s.settings.muted ? 'Sound Off' : 'Sound On') + '</span></button>' +
       '<button data-act="setSnow" data-args="' + args([!s.settings.snow]) + '" title="Falling snow on TV"><span>' + (s.settings.snow ? 'Snow On' : 'Snow Off') + '</span></button>' +
       '<button data-act="setScenes" data-args="' + args([s.settings.scenes === false]) + '" id="scenesBtn" title="Festive backdrop scenes on TV"><span>' + (s.settings.scenes !== false ? 'Scenes On' : 'Scenes Off') + '</span></button>' +
       '<button data-ui="openClicker" id="clickerBtn" title="A Next / Back clicker for another tab on THIS computer — it will not work from a different phone"><span>Clicker (this computer)</span></button>' +
-      '<div class="menu-wrap"><button data-ui="menu" aria-expanded="' + ui.menu + '"><span>Backup ▾</span></button>' + (ui.menu ? '<div class="menu"><button data-ui="spareOpen" id="menuSpare">Spare backup…</button><button data-ui="openQuestions" id="menuQuestions">Family questions &amp; items…</button><button data-act="setHighContrast" data-args="' + args([!s.settings.highContrast]) + '" id="menuContrast">High contrast ' + (s.settings.highContrast ? 'On' : 'Off') + '</button><button data-act="setHostBig" data-args="' + args([!s.settings.hostBig]) + '" id="menuHostBig">Larger host text ' + (s.settings.hostBig ? 'On' : 'Off') + '</button><button data-ui="export">Export JSON backup</button><label class="filebtn">Import JSON backup<input type="file" accept="application/json,.json" data-ui-change="import"></label><button data-ui="reset" class="danger">Reset Game…</button></div>' : '') + '</div>' +
-      '</div></header>';
+      '<div class="menu-wrap"><button data-ui="menu" aria-expanded="' + ui.menu + '"><span>Backup ▾</span></button>' + (ui.menu ? '<div class="menu"><button data-ui="spareOpen" id="menuSpare">Spare backup…</button><button data-ui="openQuestions" id="menuQuestions">Family questions &amp; items…</button><button data-act="setHighContrast" data-args="' + args([!s.settings.highContrast]) + '" id="menuContrast">High contrast ' + (s.settings.highContrast ? 'On' : 'Off') + '</button><button data-act="setHostBig" data-args="' + args([!s.settings.hostBig]) + '" id="menuHostBig">Larger host text ' + (s.settings.hostBig ? 'On' : 'Off') + '</button><button data-ui="export">Export JSON backup</button><label class="filebtn">Import JSON backup<input type="file" accept="application/json,.json" data-ui-change="import"></label><button data-ui="reset" class="danger">Reset Game…</button></div>' : '') + '</div>' + '</div>' +
+      '<div class="hh-tools"><div class="hh-grp hh-launch" role="group" aria-label="Open the game">' +
+      '<button class="gold" data-ui="launchTV" title="Open the TV display window">' + ICON.tv + '<span>Launch TV Display</span></button>' +
+      '<button data-ui="tvMode" id="tvModeBtn" title="Run everything from one TV screen (controls on the TV)"><span>TV Mode (Single Screen)</span></button>' +
+      '<button data-ui="present" class="' + (ui.present ? 'on' : '') + '" title="Single-screen presentation mode (P)"><span>' + (ui.present ? 'Exit Presentation' : 'Presentation Mode') + '</span></button>' +
+      '</div><div class="hh-grp hh-game" role="group" aria-label="Game aids">' +
+      '<button data-ui="rules" title="Rules Cards (R)" id="rulesBtn">' + ICON.book + '<span>Rules Cards</span><kbd>R</kbd></button>' +
+      hostQuickHTML(s) +
+      '<button data-ui="undo" ' + (store.canUndo() ? '' : 'disabled') + ' title="Undo (Ctrl+Z)"><span>Undo</span></button>' +
+      '<button data-ui="chipOpen" id="hostChipsBtn" title="Count the real chips at the table and fix the totals — works in every round (C)"><span>Chip Totals…</span></button>' +
+      '</div></div></header>';
   }
+
   function hostCoachHTML(s) {
     var c = E.hostCoach(s, D);
     return '<section class="panel host-coach" id="hostCoach" data-host-coach><div class="hc-k">Say this <small>· host only</small></div><p class="hc-say">“' + esc(c.say) + '”</p>' +
@@ -3028,6 +3079,7 @@
     clearTimeout(liveTimers[k]); liveTimers[k] = setTimeout(function () { liveFlush(el); }, 250);
   }
   function bindEvents() {
+    startFsWatch();
     document.addEventListener('pointerdown', function () { SFX.unlock(); Music.unlock(); ui.pointerDown = true; ui.pointerAt = Date.now(); }, { capture: true });
     document.addEventListener('dragover', function (ev) { if (ev.dataTransfer && ev.dataTransfer.types && Array.prototype.indexOf.call(ev.dataTransfer.types, 'Files') >= 0) { ev.preventDefault(); } });
     document.addEventListener('drop', function (ev) {
@@ -3048,7 +3100,10 @@
     window.addEventListener('blur', release);
     document.addEventListener('input', function (ev) { var el = ev.target; if (el && el.hasAttribute && el.hasAttribute('data-live')) liveInput(el); });
     document.addEventListener('focusout', function (ev) { var el = ev.target; if (el && el.hasAttribute && el.hasAttribute('data-live')) liveFlush(el); }, true);
-    document.addEventListener('keydown', function (ev) { SFX.unlock(); if (ev.key === 'Escape' && document.getElementById('sheetBack')) closeSheet(); }, { capture: true });
+    document.addEventListener('keydown', function (ev) {
+      SFX.unlock(); if (ev.key === 'Escape' && document.getElementById('sheetBack')) closeSheet();
+      if ((ev.key === 'f' || ev.key === 'F') && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !/INPUT|TEXTAREA|SELECT/.test((ev.target || {}).tagName || '') && !(ev.target && ev.target.isContentEditable)) { ev.preventDefault(); toggleFullscreen(); }
+    }, { capture: true });
     document.addEventListener('click', function (ev) {
       var el = ev.target.closest('[data-act],[data-ui]');
       // v1.1.2: a click anywhere outside an open popover / Setup drawer dismisses it (the click still does its job)

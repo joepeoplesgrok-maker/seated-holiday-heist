@@ -1202,8 +1202,12 @@
     var out = [];
     var sp = maxAll(s.players, function (p) { return s.stats.spent[p.id] || 0; });
     if (sp) out.push({ key: 'spender', title: 'Biggest Spender', name: namesOf(sp.items, function (p) { return p.name; }), detail: sp.value + ' chips spent' });
-    var ms = maxBy(s.gifts, function (g) { return g.stolenCount || 0; });
-    if (ms) { var o = player(s, ms.item.ownerId); out.push({ key: 'stolen', title: 'Most Stolen Gift', name: 'Gift #' + ms.item.num + (ms.item.contents ? ' · ' + ms.item.contents : ''), detail: 'stolen ' + ms.value + '× — ' + (chainNames(ms.item).length > 1 ? chainNames(ms.item).join(' → ') : 'ends with ' + (o ? o.name : '—')), chain: chainNames(ms.item) }); }
+    var ms = maxAll(s.gifts, function (g) { return g.stolenCount || 0; }); // v1.4.1: ties list every tied gift
+    if (ms) {
+      var mv = ms.value, gl = function (g) { return 'Gift #' + g.num + (g.contents ? ' · ' + g.contents : ''); };
+      if (ms.items.length === 1) { var g1 = ms.items[0], o = player(s, g1.ownerId); out.push({ key: 'stolen', title: 'Most Stolen Gift', name: gl(g1), detail: 'stolen ' + mv + '× — ' + (chainNames(g1).length > 1 ? chainNames(g1).join(' → ') : 'ends with ' + (o ? o.name : '—')), chain: chainNames(g1) }); }
+      else out.push({ key: 'stolen', title: 'Most Stolen Gift', name: namesOf(ms.items, gl), detail: 'each stolen ' + mv + '×' + (ms.items.length <= 3 ? ' — ' + ms.items.map(function (g) { return '#' + g.num + ' ' + chainNames(g).join(' → '); }).join(' · ') : ''), chain: chainNames(ms.items[0]), chains: ms.items.map(chainNames), tied: ms.items.length });
+    }
     var cb = maxAll(s.players, function (p) { return p.chips; });
     if (cb) out.push({ key: 'baron', title: 'Chip Baron', name: namesOf(cb.items, function (p) { return p.name; }), detail: cb.value + ' chips left' });
     var sm = maxAll(s.players, function (p) { return s.stats.shields[p.id] || 0; });

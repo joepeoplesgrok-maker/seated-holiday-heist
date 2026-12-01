@@ -1850,3 +1850,15 @@ test('v1.4.0 C team icons are stable by seat order and exposed to the public vie
   v.teams.forEach((t, i) => assert.equal(t.icon, E.TEAM_ICONS[i])); assert.equal(new Set(v.teams.map((t) => t.icon)).size, 3);
   assert.equal(E.teamIcon(s, s.teams[1].id), E.TEAM_ICONS[1]);
 });
+
+test('v1.4.1 Most Stolen Gift lists every tied gift (and a single winner still shows its chain)', () => {
+  const s = E.createInitialState(); E.addPlayers(s, 'Ann, Bo, Cy, Di'); E.addGift(s, 'socks', 'single'); E.addGift(s, 'mug', 'single'); E.addGift(s, 'tie', 'single');
+  s.gifts[0].stolenCount = 3; s.gifts[1].stolenCount = 3; s.gifts[2].stolenCount = 1;
+  s.gifts[0].chain = [s.players[0].id, s.players[1].id]; s.gifts[1].chain = [s.players[2].id, s.players[3].id];
+  let m = E.superlatives(s, D).find((x) => x.key === 'stolen');
+  assert.match(m.name, /Gift #1.*&.*Gift #2/); assert.ok(!/Gift #3/.test(m.name)); assert.match(m.detail, /each stolen 3×/); assert.equal(m.tied, 2); assert.equal(m.chains.length, 2);
+  s.gifts[1].stolenCount = 2; m = E.superlatives(s, D).find((x) => x.key === 'stolen');
+  assert.match(m.name, /^Gift #1/); assert.ok(!/&/.test(m.name)); assert.match(m.detail, /stolen 3×/); assert.ok(!m.tied);
+  s.gifts.forEach((g) => { g.stolenCount = 0; }); assert.equal(E.superlatives(s, D).find((x) => x.key === 'stolen'), undefined);
+  s.gifts.forEach((g, i) => { g.stolenCount = 2; }); m = E.superlatives(s, D).find((x) => x.key === 'stolen'); assert.match(m.name, /\+ ?\d+ more|&/); assert.equal(m.tied, 3);
+});

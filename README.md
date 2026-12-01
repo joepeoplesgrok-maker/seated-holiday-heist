@@ -1,6 +1,6 @@
 # The Peoples Seated Holiday Heist 🎄
 
-**Version 1.4.0**
+**Version 1.4.1**
 
 An offline-first PWA for running a family Christmas gift exchange. The game master runs it from a laptop or phone, and a TV shows the big screen. Dice, chips, whiteboards and gifts all stay physical. The app keeps the round, a huge timer, the questions and clues, an optional chip ledger, the gift board and the rules.
 
@@ -93,6 +93,13 @@ npx playwright test                        # UI: sync/no-leak, timer, rules card
 ```
 
 ## Changelog
+- **v1.4.1**: Full Screen on every view, and a more game-like control layout.
+  - **Full Screen button (`⤢ Full Screen` / `⤡ Exit Full Screen`, also the `F` key):** on every TV round, in TV overlays (Rules card, chip prompt, Pause for Pie), on the TV with on-screen controls hidden, on the Host console (every round, plus a floating copy over the wizard, sheets and modals) and on the Clicker. It uses the Fullscreen API (with the `webkit` prefix), listens for `fullscreenchange` so every button shows the real state (`aria-pressed`, tooltip, label), and on browsers with no fullscreen support (iPhone Safari) shows a hint: Share → Add to Home Screen. A blocked request shows a message instead of failing silently. It is at least 44×44 px on touch.
+  - **TV controls:** the top-right corner is now a tidy cluster: `? Rules`, `Full Screen`, `⚙` in one row and Start / +15s / Reset / Set as one segmented timer pill. Long titles shrink to fit their column, which fixes the 1280×720 lobby title running under the timer buttons. The "Click to start music" prompt sits above the music chip instead of over the cards.
+  - **Host console:** the header is grouped: brand and a Display & sound cluster (spare-backup chip, Full Screen, Sound, Snow, Scenes, Clicker, Backup) on top, then *Open the game* (Launch TV hero button, TV Mode, Presentation) and *Game aids* (Rules, Pause for Pie, Late arrival, Sit out, Undo, Chip Totals) groups. Phones get full-width stretched rows with no orphan buttons.
+  - **Feel:** bevelled buttons with an edge and a real press, clear keyboard focus rings, and a gentle glow on the main gold action button on the TV (off with reduced motion). Button ids and data attributes are unchanged.
+  - **Fix:** *Most Stolen Gift* now lists every tied gift (`Gift #1 & Gift #2`, "each stolen 3×" with each chain).
+  - Service-worker cache is `holiday-heist-v1-4-1`.
 - **v1.4.0**: Recap awards and poster, house rules, Rehearsal mode, Pause for Pie, late arrivals, question lanes and last-year memory, spare backup, accessibility, and 300-item decks.
   - **Recap awards (data-backed, shown only if they happened):** Biggest Thief (most steals), Most Targeted (stolen from most), Most Shielded, Closest to Last Call (most chips under 6 when Last Call began), Best Trivia Team and Best Trivia Streak (3+ right in a row counts from 2), and Sharpest Price Guesser (closest winning under-bid; an exact price beats everything). Ties list every name. Awards are derived from saved results, so a v1.3.5 save simply shows the old awards.
   - **House rules (⚙, Lobby and the Setup drawer; OFF by default):** *Last Look*: gift holders on 4–5 chips who missed Last Call each get one optional 4-chip steal after regular Last Call (paid to the victim, no Counter-Shield, frozen gifts stay safe). It shows on the TV (banner, queue marks, "Last Look" kicker), the Host panel, the Rules Card, the footer tip and the printed cheat sheet. *Enforce minimum raise*: an auction bid below current bid + the raise step is rejected with a message, a shake cue and a short error tone; the TV shows the minimum next bid. The −1 correction and clearing to 0 are always allowed.

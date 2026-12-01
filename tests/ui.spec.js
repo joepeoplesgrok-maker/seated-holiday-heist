@@ -479,12 +479,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-4-0) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-4-1) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-4-0'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-4-0')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-4-1'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-4-1')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -3057,4 +3057,172 @@ test('v1.4.0 catalog integrity: 300 trivia + 300 price, unique ids, difficulty o
   const ids = new Set(rows.map((r) => r.id)); expect(ids.size).toBe(600);
   [...D.TRIVIA, ...D.PRICE].forEach((x) => expect(ids.has(x.id), x.id).toBe(true));
   expect(rows.every((r) => /^https?:\/\//.test(r.primary_source_url) && r.http_status === 200)).toBe(true);
+});
+
+/* ======================= v1.4.1: Full Screen everywhere + integrated controls ======================= */
+const S141 = path.resolve(__dirname, '../../screens/v1_4_1');
+fs.mkdirSync(S141, { recursive: true });
+// every visible Full Screen button: inside the viewport, not covered, and (optionally) a real touch target
+async function fsReport(page) {
+  return page.evaluate(() => [...document.querySelectorAll('.fs-btn')].map((b) => {
+    const r = b.getBoundingClientRect(), vis = r.width > 0 && r.height > 0 && getComputedStyle(b).visibility !== 'hidden';
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2, top = vis ? document.elementFromPoint(cx, cy) : null;
+    return { id: b.id, vis, w: r.width, h: r.height, inView: r.left >= -0.5 && r.top >= -0.5 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5, reachable: !!(top && top.closest('.fs-btn')), pressed: b.getAttribute('aria-pressed'), label: b.getAttribute('aria-label'), text: b.innerText };
+  }));
+}
+async function expectFs(page, where, { touch = false } = {}) {
+  await expect.poll(async () => (await fsReport(page)).some((b) => b.vis && b.inView && b.reachable), { message: 'Full Screen reachable: ' + where }).toBe(true);
+  const ok = (await fsReport(page)).filter((b) => b.vis && b.inView && b.reachable);
+  expect(ok.length, where).toBeGreaterThan(0);
+  ok.forEach((b) => { expect(b.label, where).toMatch(/Full Screen/); expect(b.pressed, where).toBe('false'); if (touch) { expect(Math.min(b.w, b.h), where + ' touch target ' + b.id).toBeGreaterThanOrEqual(43.5); } });
+  return ok;
+}
+
+test('v1.4.1 Full Screen is on every TV round and overlay (welcome → recap, Rules card, Pause for Pie), visible, reachable and unclipped', async ({ context }) => {
+  const tv = await soloTV(context, { width: 1280, height: 720 });
+  await expectFs(tv, 'tv welcome');
+  await soloSetup(tv);
+  for (const ph of ['lobby', 'lcr', 'trivia', 'price', 'truths', 'auction', 'swap', 'lastcall', 'recap']) {
+    await dispatch(tv, 'setPhase', ph); await expectFs(tv, 'tv ' + ph);
+  }
+  await dispatch(tv, 'setPhase', 'trivia');
+  await dispatch(tv, 'showRules', 'overview'); await expect(tv.locator('.tv-overlay')).toBeVisible(); await expectFs(tv, 'tv rules overlay');
+  await dispatch(tv, 'setOverlay', null);
+  await dispatch(tv, 'pieStart'); await expect(tv.locator('.pie-ov')).toBeVisible(); await expectFs(tv, 'tv pause for pie');
+  await tv.screenshot({ path: path.join(S141, 'tv-pie-fullscreen-1280x720.png') });
+  await dispatch(tv, 'pieEnd');
+  // with on-screen controls hidden (second-screen TV), a quiet Full Screen button remains
+  const tv2 = await context.newPage(); watch(tv2, 'tv-nodock'); await tv2.setViewportSize({ width: 1920, height: 1080 }); await tv2.goto('/?view=tv&dock=0&nosw=1');
+  await expect(tv2.locator('.tv-stage')).toBeVisible(); await expectFs(tv2, 'tv dock=0');
+  await tv2.screenshot({ path: path.join(S141, 'tv-nodock-fullscreen-1920x1080.png') });
+});
+
+test('v1.4.1 Full Screen is on the Host console in every round, in the wizard, in sheets and on the Clicker', async ({ context }) => {
+  const host = await openHost(context);
+  await expectFs(host, 'host welcome');
+  await setupSample(host);
+  for (const ph of ['lobby', 'lcr', 'trivia', 'price', 'truths', 'auction', 'swap', 'lastcall', 'recap']) { await dispatch(host, 'setPhase', ph); await expectFs(host, 'host ' + ph); }
+  await dispatch(host, 'setPhase', 'trivia');
+  await host.locator('#hostJoin').click(); await expect(host.locator('#sheetBack')).toBeVisible(); await expectFs(host, 'host sheet'); await host.keyboard.press('Escape');
+  await host.locator('.menu-wrap button[data-ui="menu"]').click(); await expectFs(host, 'host menu open'); await host.locator('.menu-wrap button[data-ui="menu"]').click();
+  await host.getByRole('tab', { name: 'Welcome' }).click();
+  const wiz = host.locator('[data-ui="wizardOpen"]').first(); if (await wiz.count()) { await wiz.click(); await expect(host.locator('.wizard-modal')).toBeVisible(); await expectFs(host, 'host wizard'); }
+  const rm = await context.newPage(); watch(rm, 'remote'); await rm.setViewportSize({ width: 390, height: 844 }); await rm.goto('/?view=remote&nosw=1');
+  await expect(rm.locator('#remoteApp')).toBeVisible(); await expectFs(rm, 'clicker');
+  await rm.screenshot({ path: path.join(S141, 'clicker-fullscreen-390x844.png') });
+});
+
+test('v1.4.1 Full Screen works: click toggles the browser fullscreen, every button reads Exit Full Screen, F toggles, Esc leaves; state syncs', async ({ context, browser }) => {
+  const host = await openHost(context); await setupSample(host);
+  const isFs = () => host.evaluate(() => !!(document.fullscreenElement || document.webkitFullscreenElement));
+  await host.locator('#hostFullscreen').click();
+  await expect.poll(isFs).toBe(true);
+  await expect(host.locator('#hostFullscreen')).toHaveAttribute('aria-pressed', 'true');
+  await expect(host.locator('#hostFullscreen')).toContainText('Exit Full Screen');
+  await dispatch(host, 'setPhase', 'lcr'); // a re-render keeps the pressed state
+  await expect(host.locator('#hostFullscreen')).toHaveAttribute('aria-pressed', 'true');
+  await host.locator('#hostFullscreen').click(); await expect.poll(isFs).toBe(false);
+  await expect(host.locator('#hostFullscreen')).toHaveAttribute('aria-pressed', 'false'); await expect(host.locator('#hostFullscreen')).toContainText(/^\s*⤢\s*Full Screen\s*$/);
+  await host.locator('body').click({ position: { x: 5, y: 5 } }); await host.keyboard.press('f'); await expect.poll(isFs).toBe(true);
+  await host.keyboard.press('f'); await expect.poll(isFs).toBe(false);
+  // a sheet's floating button also toggles it
+  await host.locator('#hostJoin').click(); await host.locator('#fsOverBtn').click(); await expect.poll(isFs).toBe(true);
+  await expect(host.locator('#fsOverBtn')).toHaveAttribute('aria-pressed', 'true');
+  await host.evaluate(() => document.exitFullscreen()); await expect.poll(isFs).toBe(false);
+  await expect(host.locator('#fsOverBtn')).toHaveAttribute('aria-pressed', 'false');
+  // TV page (its own window, like a TV-only setup)
+  const ctx2 = await browser.newContext(); const tv = await soloTV(ctx2, { width: 1280, height: 720 }); await soloSetup(tv);
+  await tv.locator('#dkFullscreen').click(); await expect.poll(() => tv.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  await expect(tv.locator('#dkFullscreen')).toHaveAttribute('aria-pressed', 'true'); await expect(tv.locator('#dkFullscreen')).toContainText('Exit Full Screen');
+  await tv.screenshot({ path: path.join(S141, 'tv-in-fullscreen-1280x720.png') });
+  await tv.locator('#dkFullscreen').click(); await expect.poll(() => tv.evaluate(() => !!document.fullscreenElement)).toBe(false);
+  await ctx2.close();
+});
+
+test('v1.4.1 Full Screen degrades gracefully: unsupported browsers (iPhone) get a hint toast, blocked requests get a message, no errors', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await ctx.addInitScript(() => { try { delete Element.prototype.requestFullscreen; delete Element.prototype.webkitRequestFullscreen; Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false }); } catch (e) {} });
+  const host = await ctx.newPage(); watch(host, 'ios-host'); await host.goto('/?nosw=1'); await host.evaluate(() => localStorage.clear()); await host.reload();
+  expect(await host.evaluate(() => typeof document.documentElement.requestFullscreen)).toBe('undefined');
+  await host.locator('#hostFullscreen').click();
+  await expect(host.locator('#hostToast')).toContainText(/Share → Add to Home Screen/); await expect(host.locator('#hostFullscreen')).toHaveAttribute('aria-pressed', 'false');
+  const tv = await ctx.newPage(); watch(tv, 'ios-tv'); await tv.goto('/?view=tv&nosw=1'); await expect(tv.locator('#dkFullscreen')).toBeVisible();
+  await tv.locator('#dkFullscreen').click(); await expect(tv.locator('#hostToast')).toContainText(/Add to Home Screen/);
+  const rm = await ctx.newPage(); watch(rm, 'ios-remote'); await rm.goto('/?view=remote&nosw=1'); await rm.locator('#rmFullscreen').click(); await expect(rm.locator('#hostToast')).toContainText(/Add to Home Screen/);
+  await host.screenshot({ path: path.join(S141, 'host-fullscreen-unsupported-toast-390x844.png') });
+  await ctx.close();
+  // supported but rejected (e.g. no user gesture / policy)
+  const c2 = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await c2.addInitScript(() => { Element.prototype.requestFullscreen = function () { return Promise.reject(new TypeError('denied')); }; });
+  const h2 = await c2.newPage(); watch(h2, 'denied'); await h2.goto('/?nosw=1'); await h2.evaluate(() => localStorage.clear()); await h2.reload();
+  await h2.locator('#hostFullscreen').click(); await expect(h2.locator('#hostToast')).toContainText(/blocked/i); await c2.close();
+});
+
+test('v1.4.1 Full Screen buttons are real touch targets (≥44px on screen) on phone Host, TV and Clicker, and on the Android landscape', async ({ browser }) => {
+  for (const vp of [{ width: 390, height: 844 }, { width: 1024, height: 459 }, { width: 320, height: 568 }]) {
+    const ctx = await browser.newContext({ viewport: vp, hasTouch: true, isMobile: vp.width < 500, deviceScaleFactor: 2 });
+    const host = await ctx.newPage(); watch(host, 'touch-host'); await host.goto('/?nosw=1'); await host.evaluate(() => localStorage.clear()); await host.reload();
+    await dispatch(host, 'loadSample'); await dispatch(host, 'setPhase', 'trivia');
+    await expectFs(host, `host ${vp.width}x${vp.height}`, { touch: true });
+    const tv = await ctx.newPage(); watch(tv, 'touch-tv'); await tv.goto('/?view=tv&nosw=1');
+    for (const ph of ['lobby', 'lcr', 'auction', 'recap']) { await dispatch(tv, 'setPhase', ph); await expectFs(tv, `tv ${ph} ${vp.width}x${vp.height}`, { touch: true }); }
+    await dispatch(tv, 'showRules', 'overview'); await expectFs(tv, `tv rules ${vp.width}x${vp.height}`, { touch: true }); await dispatch(tv, 'setOverlay', null);
+    await dispatch(tv, 'pieStart'); await expectFs(tv, `tv pie ${vp.width}x${vp.height}`, { touch: true });
+    const rm = await ctx.newPage(); watch(rm, 'touch-rm'); await rm.goto('/?view=remote&nosw=1'); await expectFs(rm, `clicker ${vp.width}x${vp.height}`, { touch: true });
+    await ctx.close();
+  }
+});
+
+test('v1.4.1 TV corner: title never runs under the controls, nothing overlaps, no clipping — 1280×720 lobby, 1920×1080, 1024×459, 390×844, 320×568', async ({ browser }) => {
+  const VP = [[1280, 720], [1920, 1080], [1024, 459], [390, 844], [320, 568], [568, 320]];
+  for (const [w, h] of VP) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: w < 1100, isMobile: w < 500 });
+    const tv = await ctx.newPage(); watch(tv, `tv-${w}`); await tv.goto('/?view=tv&nosw=1'); await tv.evaluate(() => localStorage.clear()); await tv.reload();
+    await dispatch(tv, 'loadSample');
+    for (const ph of ['lobby', 'lcr', 'trivia', 'price', 'auction', 'swap', 'recap']) {
+      await dispatch(tv, 'setPhase', ph);
+      await expect(tv.locator('#dkFullscreen')).toBeVisible();
+      const m = await tv.evaluate(() => {
+        const R = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+        const hit = (a, b) => a.l < b.r - 1.5 && b.l < a.r - 1.5 && a.t < b.b - 1.5 && b.t < a.b - 1.5;
+        const btns = [...document.querySelectorAll('.tv-corner button, .tv-head .round-pill')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => ({ id: b.id || b.textContent.trim(), ...R(b) }));
+        const out = { overlaps: [], clipped: [], titleHit: [] };
+        for (let i = 0; i < btns.length; i++) { for (let j = i + 1; j < btns.length; j++) if (hit(btns[i], btns[j])) out.overlaps.push(btns[i].id + ' × ' + btns[j].id); const b = btns[i]; if (b.l < -0.5 || b.t < -0.5 || b.r > innerWidth + 0.5 || b.b > innerHeight + 0.5) out.clipped.push(b.id); }
+        const title = document.querySelector('.tv-title'), ring = document.querySelector('.tv-timer');
+        if (title) { const tr = R(title); btns.forEach((b) => { if (!/Lobby|Trivia|Auction|Dice|Price|Steal|Last|Recap|Welcome|Truths|▾/.test(b.id) && hit(tr, b)) out.titleHit.push(b.id); }); out.titleOverflow = title.scrollWidth - title.clientWidth; if (ring && hit(tr, R(ring))) out.titleHit.push('ring'); }
+        if (ring) btns.forEach((b) => { if (hit(R(ring), b)) out.overlaps.push('ring × ' + b.id); });
+        out.scrollX = document.documentElement.scrollWidth - innerWidth;
+        return out;
+      });
+      expect(m.overlaps, `${w}x${h} ${ph} overlaps`).toEqual([]); expect(m.clipped, `${w}x${h} ${ph} clipped`).toEqual([]);
+      expect(m.titleHit, `${w}x${h} ${ph} title under controls`).toEqual([]); expect(m.titleOverflow || 0, `${w}x${h} ${ph} title overflow`).toBeLessThanOrEqual(1);
+      expect(m.scrollX, `${w}x${h} ${ph} sideways scroll`).toBeLessThanOrEqual(1);
+    }
+    await ctx.close();
+  }
+});
+
+test('v1.4.1 Host header is grouped and never overflows: launch / game aids / display cluster, equal heights, no horizontal scroll', async ({ browser }) => {
+  for (const [w, h] of [[1440, 900], [1280, 720], [1024, 459], [390, 844], [320, 568]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: w < 1100, isMobile: w < 500 });
+    const host = await ctx.newPage(); watch(host, `host-${w}`); await host.goto('/?nosw=1'); await host.evaluate(() => localStorage.clear()); await host.reload();
+    await dispatch(host, 'loadSample');
+    for (const ph of ['lobby', 'lcr', 'trivia', 'recap']) {
+      await dispatch(host, 'setPhase', ph);
+      await expect(host.locator('.hh-util')).toBeVisible(); await expect(host.locator('.hh-launch')).toBeVisible(); await expect(host.locator('.hh-game')).toBeVisible();
+      const m = await host.evaluate(() => {
+        const hh = document.querySelector('.host-head'), hr = hh.getBoundingClientRect();
+        const btns = [...hh.querySelectorAll('button, .spare-chip')].filter((b) => b.getBoundingClientRect().width > 0);
+        const bad = btns.filter((b) => { const r = b.getBoundingClientRect(); return r.left < -0.5 || r.right > innerWidth + 0.5; }).map((b) => b.id || b.textContent.trim());
+        const hit = (a, b) => a.left < b.right - 1.5 && b.left < a.right - 1.5 && a.top < b.bottom - 1.5 && b.top < a.bottom - 1.5;
+        const ov = []; for (let i = 0; i < btns.length; i++) for (let j = i + 1; j < btns.length; j++) { if (btns[i].contains(btns[j]) || btns[j].contains(btns[i])) continue; if (hit(btns[i].getBoundingClientRect(), btns[j].getBoundingClientRect())) ov.push((btns[i].id || btns[i].textContent.trim()) + ' × ' + (btns[j].id || btns[j].textContent.trim())); }
+        const hs = [...hh.querySelectorAll('.hh-grp button')].map((b) => Math.round(b.getBoundingClientRect().height));
+        return { bad, ov, scrollX: document.documentElement.scrollWidth - innerWidth, minH: Math.min(...hs), headW: hr.width };
+      });
+      expect(m.bad, `${w} ${ph} clipped`).toEqual([]); expect(m.ov, `${w} ${ph} overlaps`).toEqual([]); expect(m.scrollX, `${w} ${ph} sideways scroll`).toBeLessThanOrEqual(1);
+      if (w < 1100) expect(m.minH, `${w} ${ph} touch height`).toBeGreaterThanOrEqual(43);
+    }
+    if (w === 1440 || w === 390) await host.screenshot({ path: path.join(S141, `host-header-${w}x${h}.png`) });
+    await ctx.close();
+  }
 });
