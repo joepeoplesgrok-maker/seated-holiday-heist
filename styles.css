@@ -1459,7 +1459,7 @@ button:focus-visible, .tvc button:focus-visible { outline: 3px solid var(--gold-
 .tv-corner-min { margin-left: auto; }
 .fs-over { position: absolute; bottom: calc(1.4 * var(--u)); right: calc(1.6 * var(--u)); z-index: 60; }
 .fs-over .fs-btn { background: rgba(10,34,24,.92); border: calc(.1 * var(--u)) solid rgba(232,194,122,.6); color: var(--cream); font: 700 clamp(12px, calc(1.1 * var(--u)), 26px)/1 var(--sans); padding: calc(.6 * var(--u)) calc(1.1 * var(--u)); border-radius: calc(2 * var(--u)); min-height: 44px; min-width: 44px; }
-.fs-over.fs-fixed { position: fixed; top: 10px; right: 64px; z-index: 400; }
+.fs-over.fs-fixed { position: fixed; top: 10px; left: 10px; right: auto; bottom: auto; z-index: 400; }
 .fs-over.fs-fixed .fs-btn { font: 700 14px/1 var(--sans); padding: 8px 14px; border-radius: 10px; }
 @media (pointer: coarse), (max-width: 700px) { .fs-btn { min-height: 44px; min-width: 44px; } }
 .tv-mode .tv-stage[data-tiny] .tv-corner .fs-lab { display: none; }
