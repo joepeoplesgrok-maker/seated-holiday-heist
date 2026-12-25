@@ -1,11 +1,11 @@
 // v1.3.2 — fluid-scaling matrix. Real mobile emulation (isMobile, hasTouch, deviceScaleFactor, UA) at phone / tablet / laptop / TV sizes,
 // in portrait AND landscape ("with the browser UI showing" = shorter viewports). For every view: no horizontal overflow, no overlap between
 // header / ribbon / main card / team bar / footer / action rail, key controls visible and >=44px on touch, no clipped text.
-const { test, expect, chromium, webkit, firefox } = require('@playwright/test');
+const { test, expect, chromium, webkit, firefox } = require('./fixtures/all-games');
 const ENGINES = { chromium, webkit, firefox };
 const path = require('path');
 const fs = require('fs');
-const SHOTS = path.resolve(__dirname, '../../screens/v1_4_2'); // older screens/ folders are never written
+const SHOTS = path.resolve(__dirname, '../../screens/v1_4_3'); // older screens/ folders are never written
 fs.mkdirSync(path.join(SHOTS, 'suite'), { recursive: true });
 
 const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
@@ -72,7 +72,7 @@ function PAGE_CHECK(opts) {
     const loc = (e) => { const r = e.getBoundingClientRect(); return rot ? { top: W.right - r.right, bottom: W.right - r.left, left: r.top - W.top, right: r.bottom - W.top, width: r.height, height: r.width } : r; };
     const sr = stage.getBoundingClientRect();
     if (sr.left < -1 || sr.top < -1 || sr.right > vw + 1 || sr.bottom > vh + 1) out.push('stage outside viewport ' + [sr.left, sr.top, sr.right, sr.bottom].map(Math.round));
-    if (!opts.noFill && (sr.width < vw * 0.97 || sr.height < vh * 0.97)) out.push('stage does not fill the screen (letterbox) ' + Math.round(sr.width) + 'x' + Math.round(sr.height) + ' in ' + vw + 'x' + vh);
+    if (!opts.noFill && (sr.width < vw * 0.97 || sr.height < (vh - ((document.getElementById('tvTopbar') || {}).offsetHeight || 0)) * 0.97) /* v1.4.3: Back to Setup bar above the stage */) out.push('stage does not fill the screen (letterbox) ' + Math.round(sr.width) + 'x' + Math.round(sr.height) + ' in ' + vw + 'x' + vh);
     const q = (s) => { const e = document.querySelector(s); return e && vis(e) ? e : null; };
     const head = q('.tv-head'), rib = q('[data-ribbon]'), main = q('.tv-main'), rail = q('.action-rail');
     if (main) {
@@ -231,7 +231,7 @@ test('A phone held upright shows the TV page as a full-screen sideways stage; a 
   let { ctx, page } = await open(browser, phone, '/?view=tv&nosw=1');
   await page.waitForSelector('.tv-stage'); await D(page, 'loadSample'); await D(page, 'setPhase', 'trivia'); await D(page, 'triviaNext'); await page.waitForTimeout(350);
   const a = await page.evaluate(() => { const st = document.querySelector('.tv-stage').getBoundingClientRect(); return { rot: getComputedStyle(document.getElementById('tvWrap')).transform !== 'none', w: st.width, h: st.height, fs: parseFloat(getComputedStyle(document.querySelector('.jp-cat')).fontSize) }; });
-  expect(a.rot).toBe(true); expect(a.w).toBeGreaterThan(390 * 0.97); expect(a.h).toBeGreaterThan(844 * 0.97);
+  expect(a.rot).toBe(true); expect(a.w).toBeGreaterThan(390 * 0.97); expect(a.h).toBeGreaterThan((844 - 46 /* v1.4.3 Back to Setup bar (touch) */) * 0.97);
   await page.screenshot({ path: path.join(SHOTS, 'suite', 'iphone-390x844-portrait-sideways-stage-after.png') });
   await ctx.close();
   ({ ctx, page } = await open(browser, { w: 393, h: 852, dsf: 1 }, '/?view=tv&nosw=1'));

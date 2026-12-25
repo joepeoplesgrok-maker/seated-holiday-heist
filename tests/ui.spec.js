@@ -1,9 +1,9 @@
 // Playwright browser suite for The Seated Holiday Heist.  Run: npx playwright test
-const { test, expect } = require('@playwright/test');
+const { test, expect } = require('./fixtures/all-games');
 const path = require('path');
 const fs = require('fs');
-// Archived release folders (v1_0_1/ … v1_3_4/) are NEVER written by the suite. Legacy regression shots land under screens/v1_4_2/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
-const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_4_2'); // v1.3.5: older screens/v1_3_4 and earlier are never written
+// Archived release folders (v1_0_1/ … v1_3_4/) are NEVER written by the suite. Legacy regression shots land under screens/v1_4_3/suite/…; curated shots go to SCREENS_130 (= v1_3_1).
+const SCREENS_130 = path.resolve(__dirname, '../../screens/v1_4_3'); // v1.3.5: older screens/v1_3_4 and earlier are never written
 const SCREENS_ROOT = path.join(SCREENS_130, 'suite');
 const SCREENS = path.join(SCREENS_ROOT, 'v1_1_4', 'regression');
 fs.mkdirSync(SCREENS, { recursive: true });
@@ -404,7 +404,8 @@ for (const vp of [{ name: 'TV 1920x1080', w: 1920, h: 1080 }, { name: 'TV 1280x7
         const kids = [...main.querySelectorAll('*')].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
         const mr = main.getBoundingClientRect();
         const maxBottom = Math.max(...kids.map((r) => r.bottom));
-        return { fitsW: stage.width <= innerWidth + 1, fitsH: stage.height <= innerHeight + 1, fillW: stage.width / innerWidth, fillH: stage.height / innerHeight, overflowPx: Math.round(maxBottom - mr.bottom) };
+        const bar = (document.getElementById('tvTopbar') || { offsetHeight: 0 }).offsetHeight; // v1.4.3 Back to Setup bar sits above the stage
+        return { fitsW: stage.width <= innerWidth + 1, fitsH: stage.height <= innerHeight - bar + 1, fillW: stage.width / innerWidth, fillH: stage.height / (innerHeight - bar), overflowPx: Math.round(maxBottom - mr.bottom) };
       });
       expect(m.fitsW && m.fitsH, `${ph} stage fits viewport`).toBe(true);
       // v1.3.2: the stage fills the screen (no letterbox, no wasted margins) at every aspect ratio
@@ -481,12 +482,12 @@ for (const vp of [{ name: 'phone 393x852', w: 393, h: 852 }, { name: 'desktop 14
   });
 }
 
-test('Offline PWA: service worker (holiday-heist-v1-4-2) serves the app with the network off', async ({ context }) => {
+test('Offline PWA: service worker (holiday-heist-v1-4-3) serves the app with the network off', async ({ context }) => {
   const page = await context.newPage(); watch(page, 'pwa');
   await page.goto('/');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-4-2'))).toBe(true);
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-4-2')).keys()).length)).toBeGreaterThanOrEqual(8);
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('holiday-heist-v1-4-3'))).toBe(true);
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('holiday-heist-v1-4-3')).keys()).length)).toBeGreaterThanOrEqual(8);
   const manifest = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
   expect(manifest.icons[0].src).toBe('icon.svg');
   await context.setOffline(true);
@@ -1661,8 +1662,10 @@ test('v1.1.4 ⚙ Reset: Reset This Round + Reset Whole Game with 2-click confirm
   await openGear(tv); await tv.locator('#dkResetGame').click(); await expect(tv.locator('#dkResetGameGo')).toHaveText('Confirm Reset Game?');
   await tv.locator('#dkResetCancel').click(); expect((await state(tv)).players[0].chips).toBe(9);
   await tv.locator('#dkResetGame').click(); await tv.locator('#dkResetGameGo').click();
+  await expect(tv.locator('.host-head')).toBeVisible(); // v1.4.3: a reset in single-screen TV mode lands on the setup page
   st = await state(tv);
   expect(st.phase).toBe('lobby'); expect(st.players.map(p => p.name)).toEqual(names); expect(st.players.every(p => p.chips === 5)).toBe(true);
+  await tv.goto('/?view=tv&nosw=1');
   await expect(tv.locator('#tvWrap .tv-stage')).toHaveClass(/phase-lobby/);
   await openGear(tv); await tv.locator('#dkUndo').click(); expect((await state(tv)).phase).toBe('trivia'); expect((await state(tv)).players[0].chips).toBe(9);
   await closePop(tv);
@@ -2633,7 +2636,7 @@ test('v1.3.1 Host phone portrait 393x852: Chip Totals… is reachable too, and t
 });
 
 /* ======================= v1.4.0 ======================= */
-const S140 = path.resolve(__dirname, '../../screens/v1_4_2');
+const S140 = path.resolve(__dirname, '../../screens/v1_4_3');
 fs.mkdirSync(S140, { recursive: true });
 const objTxt = (tv) => tv.locator('#tvWrap .tv-objective').innerText();
 
@@ -3075,7 +3078,7 @@ test('v1.4.0 catalog integrity: 300 trivia + 300 price, unique ids, difficulty o
 });
 
 /* ======================= v1.4.1: Full Screen everywhere + integrated controls ======================= */
-const S141 = path.resolve(__dirname, '../../screens/v1_4_2'); // v1.4.1 tests now write into the v1.4.2 folder
+const S141 = path.resolve(__dirname, '../../screens/v1_4_3'); // v1.4.1 tests now write into the v1.4.2 folder
 fs.mkdirSync(S141, { recursive: true });
 // every visible Full Screen button: inside the viewport, not covered, and (optionally) a real touch target
 async function fsReport(page) {
@@ -3342,7 +3345,7 @@ test('v1.4.1 Clicker: no timer line off the questions, a live one on them', asyn
 /* =====================================================================================================================================
    v1.4.2 — Trivia Only (Side Quest), Welcome music hint clear of the Level cards, recap poster awards on a two-gift tie
    ===================================================================================================================================== */
-const S142 = path.resolve(__dirname, '../../screens/v1_4_2'); fs.mkdirSync(S142, { recursive: true });
+const S142 = path.resolve(__dirname, '../../screens/v1_4_3'); fs.mkdirSync(S142, { recursive: true });
 const NO_GAME_UI = ['[data-ribbon]', '.ts', '.team-strip', '.jp-lock', '.bonus-pot', '.tv-ledger', '#dkWagers', '#dkMore', '#dkAward', '.burst', '.tv-overlay', '[data-winner], .winner-banner', '#dkUpdateChips'];
 const gameUiLeft = (page) => page.evaluate((sel) => sel.filter((q) => document.querySelector('#tvWrap ' + q) || document.querySelector('.tv-stage ' + q)), NO_GAME_UI);
 const qNow = async (page) => { const st = await state(page); const id = st.quest.seen[st.quest.idx]; return { st, id, q: id ? [...D.TRIVIA, ...(st.quest.customQ || [])].find((x) => x.id === id) : null }; };

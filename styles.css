@@ -1171,7 +1171,7 @@ button.ts {
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @supports (height: 100dvh) { :root { --vh100: 100dvh; } }
 .tv-mode { height: var(--vh100); }
-.tv-mode .tv-wrap { width: 100%; height: 100%; aspect-ratio: auto; --u: min(calc((100vw - var(--sai-l) - var(--sai-r)) / 100), calc((var(--vh100) - var(--dock-h, 0px) - var(--sai-t) - var(--sai-b)) / 56.25)); }
+.tv-mode .tv-wrap { width: 100%; height: 100%; aspect-ratio: auto; --u: min(calc((100vw - var(--sai-l) - var(--sai-r)) / 100), calc((var(--vh100) - var(--dock-h, 0px) - var(--top-h, 0px) - var(--sai-t) - var(--sai-b)) / 56.25)); }
 .tv-mode .tv-stage { height: 100%; aspect-ratio: auto; }
 .tv-mode .tv-area { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); place-items: stretch; }
 .tv-mode .tv-wrap { min-height: 0; min-width: 0; }
@@ -1240,10 +1240,10 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
    (2x bigger than a letterboxed 16:9 strip). Rotating the phone gives the same view natively. */
 @media (max-width: 600px) and (orientation: portrait) and (pointer: coarse) {
   .tv-mode .tv-wrap {
-    position: fixed; top: var(--sai-t); left: var(--sai-l); margin: 0;
-    width: calc(var(--vh100) - var(--sai-t) - var(--sai-b)); height: calc(100vw - var(--sai-l) - var(--sai-r));
+    position: fixed; top: calc(var(--sai-t) + var(--top-h, 0px)); left: var(--sai-l); margin: 0;
+    width: calc(var(--vh100) - var(--sai-t) - var(--sai-b) - var(--top-h, 0px)); height: calc(100vw - var(--sai-l) - var(--sai-r));
     transform-origin: 0 0; transform: rotate(90deg) translateY(-100%);
-    --u: min(calc((var(--vh100) - var(--sai-t) - var(--sai-b)) / 100), calc((100vw - var(--sai-l) - var(--sai-r)) / 56.25));
+    --u: min(calc((var(--vh100) - var(--sai-t) - var(--sai-b) - var(--top-h, 0px)) / 100), calc((100vw - var(--sai-l) - var(--sai-r)) / 56.25));
   }
 }
 @media (pointer: coarse) {
@@ -1574,3 +1574,57 @@ button:focus-visible, .tvc button:focus-visible { outline: 3px solid var(--gold-
 .rehearsal-badge.host { flex-wrap: wrap; justify-content: center; max-width: 100%; box-sizing: border-box; border-radius: 22px; }
 .rehearsal-badge.host.quest-badge { width: 100%; }
 @media (max-width: 700px) { .rehearsal-badge.host button { flex: 1 1 100%; } }
+
+/* =====================================================================
+ * v1.4.3 — Back to Setup bar, game picker, one-gift-per-person marks, Rules card that always fits
+ * ===================================================================== */
+body.tv-mode { --top-h: 36px; }
+.tv-topbar { position: fixed; top: var(--sai-t, 0px); left: var(--sai-l, 0px); right: var(--sai-r, 0px); height: var(--top-h); z-index: 60; display: flex; align-items: center; padding: 0 8px; background: #06130d; border-bottom: 1px solid rgba(224, 178, 92, .45); }
+.tv-topbar button { font: 800 14px/1 var(--sans); min-height: 30px; padding: 5px 14px; border-radius: 999px; border: 2px solid var(--gold); background: #123524; color: var(--cream); cursor: pointer; }
+.tv-topbar button:hover, .tv-topbar button:focus-visible { background: #1f5a40; }
+@media (pointer: coarse) { body.tv-mode { --top-h: 46px; } .tv-topbar button { min-height: 44px; } }
+.tv-mode .tv-area { top: calc(var(--sai-t) + var(--top-h)); }
+.tv-mode .tv-drawer { top: var(--top-h); }
+
+.game-pick { border: 2px solid var(--gold); border-radius: 12px; padding: 8px 12px 6px; margin: 0 0 12px; min-width: 0; }
+.game-pick legend { font-weight: 800; padding: 0 6px; }
+.game-pick legend small { font-weight: 600; opacity: .75; }
+.gp-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px; }
+.gp-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(224, 178, 92, .4); cursor: pointer; }
+.gp-item.on { background: rgba(31, 90, 64, .55); border-color: var(--gold); }
+.gp-item input { width: 22px; height: 22px; flex: none; accent-color: #e0b25c; }
+.gp-item.locked { opacity: .55; cursor: not-allowed; }
+.gp-item small { display: block; font-size: 11px; }
+.gp-note { margin: 6px 0 0; font-size: 12px; opacity: .75; }
+.games-fold summary { cursor: pointer; font-weight: 800; min-height: 32px; line-height: 32px; }
+@media (pointer: coarse) { .games-fold summary { min-height: 44px; line-height: 44px; } }
+.games-fold .game-pick { margin-top: 8px; }
+
+.bidders { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: 100%; }
+.bdr { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--gold); background: rgba(31, 90, 64, .75); color: var(--cream); font-size: 13px; white-space: nowrap; }
+.bdr i { font-style: normal; font-weight: 800; }
+.bdr.lead { outline: 2px solid var(--gold-2); }
+.bdr.won, .bdr.watching { background: rgba(120, 120, 120, .28); border-color: rgba(180, 180, 180, .45); color: #b9b9b9; }
+.bdr.won b { filter: grayscale(1); }
+.bdr-sole { flex-basis: 100%; text-align: center; font-weight: 700; color: var(--gold-2); }
+.tv-stage .bdr { font-size: calc(1.25 * var(--u)); padding: calc(.25 * var(--u)) calc(.8 * var(--u)); gap: calc(.45 * var(--u)); }
+.tv-stage .bdr-sole { font-size: calc(1.35 * var(--u)); }
+.tv-stage .bidders { gap: calc(.45 * var(--u)); }
+.chip-ribbon li.won { filter: grayscale(1); opacity: .55; }
+.ledger-list .lr.won { opacity: .55; filter: grayscale(.9); }
+.remote-bidders .bidders { justify-content: flex-start; }
+
+/* Rules card: the overlay is a column that never exceeds the screen; the list scrolls, the tabs + Close and ✕ stay pinned */
+.tv-overlay.fit-ov { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.tv-overlay.fit-ov > .ov-box { display: flex; flex-direction: column; align-items: center; max-height: calc(100% - 8px); min-height: 0; flex: 0 1 auto; }
+.fit-ov .ov-box > .rules-card, .fit-ov .ov-box > .board-card { flex: 0 1 auto; min-height: 0; max-height: none; }
+.fit-ov .ov-box > .rules-card { display: flex; flex-direction: column; }
+.fit-ov .ov-box > .rules-card > .rc-head { flex: none; padding-right: max(44px, calc(4 * var(--u))); }
+.fit-ov .ov-box > .rules-card > .rc-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; grid-auto-rows: max-content; }
+.fit-ov .ov-box > .board-card { overflow-y: auto; }
+.fit-ov .ov-box > .ov-tabs { flex: none; }
+.tv-overlay.rules-ov .ov-x, .tv-overlay.fit-ov .ov-x { top: 6px; right: 6px; }
+.tv-overlay.rules-ov:not(.ov-live) > .rules-card { display: flex; flex-direction: column; }
+.tv-overlay.rules-ov:not(.ov-live) > .rules-card > .rc-list { min-height: 0; overflow-y: auto; }
+/* v1.4.3: tiny phones (320px class) have no height to spare — a slimmer bar; the button keeps its 44px touch height */
+@media (pointer: coarse) and (max-width: 340px), (pointer: coarse) and (max-height: 330px) { body.tv-mode { --top-h: 24px; } .tv-topbar { align-items: flex-start; } .tv-topbar button { font-size: 12px; padding: 2px 12px; } }

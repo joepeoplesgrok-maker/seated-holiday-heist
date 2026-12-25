@@ -1,6 +1,8 @@
 // Run: node --test tests/engine.test.js
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// The pre-1.4.3 tests play every game; the game-picker tests (tests/games.test.js) use the real default
+globalThis.HEIST_DEFAULT_GAMES = { dice: true, trivia: true, price: true, truths: true, auction: true, steal: true };
 const E = require('../engine.js');
 const D = require('../decks.js');
 
